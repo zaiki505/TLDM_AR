@@ -1,0 +1,917 @@
+#include "AR/TldmExhibitActor.h"
+#include "AR/TldmColors.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	// All values are in model space (cm at table scale, before the user's pinch scale).
+	constexpr float MaxSpeed = 35.f;          // cm/s
+	constexpr float TurnRate = 70.f;          // deg/s at full rudder
+	constexpr float BoundaryRadius = 110.f;   // vehicle steers home beyond this
+	constexpr float HoverAltitude = 28.f;
+	constexpr float PinBaseScale = 0.035f;    // 3.5 cm sphere
+	constexpr float PinPulseRange = 120.f;    // camera distance that makes pins pulse
+	constexpr float SonarDuration = 1.8f;
+
+	// Twin Pioneer (STOL). Lift-off speed as a fraction of MaxSpeed: flaps cut it sharply,
+	// which is what let the real aircraft use short jungle strips.
+	constexpr float PlaneLiftOffClean = 0.70f;
+	constexpr float PlaneLiftOffFlaps = 0.40f;
+	constexpr float PlaneMinAirSpeed = 0.45f;   // below this a real aircraft would stall
+	constexpr float PlaneAltitude = 32.f;
+	constexpr float PlaneGroundPitch = 4.f;     // tailwheel aircraft sit nose-up
+	constexpr float FlapDownAngle = 35.f;
+
+	FLinearColor C(uint8 R, uint8 G, uint8 B) { return FLinearColor(FColor(R, G, B)); }
+}
+
+ATldmExhibitActor::ATldmExhibitActor()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	// ConstructorHelpers create hard references, so the packager cooks these engine assets.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MaterialFinder(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	CubeMesh = CubeFinder.Object;
+	CylinderMesh = CylinderFinder.Object;
+	SphereMesh = SphereFinder.Object;
+	BaseMaterial = MaterialFinder.Object;
+
+	AnchorRoot = CreateDefaultSubobject<USceneComponent>(TEXT("AnchorRoot"));
+	AnchorRoot->SetMobility(EComponentMobility::Movable);
+	RootComponent = AnchorRoot;
+
+	ModelPivot = CreateDefaultSubobject<USceneComponent>(TEXT("ModelPivot"));
+	ModelPivot->SetupAttachment(AnchorRoot);
+
+	SimRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SimRoot"));
+	SimRoot->SetupAttachment(ModelPivot);
+
+	// Dark display base. Doubles as a cheap contact shadow so the model does not look like it floats.
+	BaseDisc = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BaseDisc"));
+	BaseDisc->SetupAttachment(ModelPivot);
+	BaseDisc->SetStaticMesh(CylinderMesh);
+	BaseDisc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BaseDisc->SetCastShadow(false);
+	BaseDisc->SetRelativeLocation(FVector(0.f, 0.f, 0.3f));
+}
+
+// ---------------------------------------------------------------------------
+// Building
+// ---------------------------------------------------------------------------
+
+void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview)
+{
+	ClearModel();
+	Data = InData;
+	bPreview = bInPreview;
+
+	if (!BuildCustomMesh())
+	{
+		if (Data.IsShip())
+		{
+			BuildShip();
+		}
+		else if (Data.IsPlane())
+		{
+			BuildPlane();
+		}
+		else
+		{
+			BuildHelicopter(Data.Variant.Equals(TEXT("Lynx"), ESearchCase::IgnoreCase));
+		}
+	}
+
+	if (Data.IsShip())
+	{
+		// Sonar ring is shared by placeholder and custom ships. Flat disc that expands from the bow.
+		SonarRing = AddPart(SimRoot, CylinderMesh, FVector(30.f, 0.f, 1.f), FVector(0.1f, 0.1f, 0.004f), FRotator::ZeroRotator, TldmColors::Cyan());
+		SonarRing->SetVisibility(false);
+	}
+
+	const float BaseSize = Data.IsShip() ? 0.85f : (Data.IsPlane() ? 0.95f : 0.62f);
+	BaseDisc->SetRelativeScale3D(FVector(BaseSize, BaseSize, 0.006f));
+	if (UMaterialInstanceDynamic* M = GetColorMaterial(C(24, 29, 38)))
+	{
+		BaseDisc->SetMaterial(0, M);
+	}
+
+	if (!bPreview)
+	{
+		BuildHotspots();
+	}
+}
+
+void ATldmExhibitActor::ClearModel()
+{
+	for (UStaticMeshComponent* Part : Parts)
+	{
+		if (Part) { Part->DestroyComponent(); }
+	}
+	for (USceneComponent* Pivot : Pivots)
+	{
+		if (Pivot) { Pivot->DestroyComponent(); }
+	}
+	Parts.Reset();
+	Pivots.Reset();
+	HotspotPins.Reset();
+	RotorPivot = nullptr;
+	TailRotorPivot = nullptr;
+	RadarPivot = nullptr;
+	SonarRing = nullptr;
+	PropPivots.Reset();
+	FlapPivot = nullptr;
+}
+
+UStaticMeshComponent* ATldmExhibitActor::AddPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location,
+	const FVector& Scale, const FRotator& Rotation, const FLinearColor& Color, bool bApplyColor)
+{
+	UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+	Part->SetMobility(EComponentMobility::Movable);
+	Part->SetStaticMesh(Mesh);
+	Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Part->SetGenerateOverlapEvents(false);
+	Part->SetCastShadow(false);
+	Part->SetRelativeLocation(Location);
+	Part->SetRelativeRotation(Rotation);
+	Part->SetRelativeScale3D(Scale);
+	Part->SetupAttachment(Parent);
+	Part->RegisterComponent();
+	AddInstanceComponent(Part);
+
+	if (bApplyColor)
+	{
+		if (UMaterialInstanceDynamic* M = GetColorMaterial(Color))
+		{
+			Part->SetMaterial(0, M);
+		}
+	}
+	Parts.Add(Part);
+	return Part;
+}
+
+USceneComponent* ATldmExhibitActor::AddPivot(USceneComponent* Parent, const FVector& Location)
+{
+	USceneComponent* Pivot = NewObject<USceneComponent>(this);
+	Pivot->SetMobility(EComponentMobility::Movable);
+	Pivot->SetRelativeLocation(Location);
+	Pivot->SetupAttachment(Parent);
+	Pivot->RegisterComponent();
+	AddInstanceComponent(Pivot);
+	Pivots.Add(Pivot);
+	return Pivot;
+}
+
+UMaterialInstanceDynamic* ATldmExhibitActor::GetColorMaterial(const FLinearColor& Color)
+{
+	if (!BaseMaterial)
+	{
+		return nullptr;
+	}
+	// One material instance per colour, shared by every part that uses it.
+	const uint32 Key = Color.ToFColor(true).ToPackedARGB();
+	if (TObjectPtr<UMaterialInstanceDynamic>* Found = MaterialCache.Find(Key))
+	{
+		return *Found;
+	}
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+	M->SetVectorParameterValue(TEXT("Color"), Color);
+	MaterialCache.Add(Key, M);
+	return M;
+}
+
+bool ATldmExhibitActor::BuildCustomMesh()
+{
+	if (Data.MeshPath.IsEmpty())
+	{
+		return false;
+	}
+	UStaticMesh* Body = LoadObject<UStaticMesh>(nullptr, *Data.MeshPath);
+	if (!Body)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("TLDM: could not load mesh %s, using placeholder shapes."), *Data.MeshPath);
+		return false;
+	}
+
+	// Custom meshes keep their own materials from Blender.
+	AddPart(SimRoot, Body, Data.MeshOffset, FVector(Data.MeshScale), Data.MeshRotation, FLinearColor::White, false);
+
+	if (!Data.RotorMeshPath.IsEmpty())
+	{
+		if (UStaticMesh* Rotor = LoadObject<UStaticMesh>(nullptr, *Data.RotorMeshPath))
+		{
+			RotorPivot = AddPivot(SimRoot, Data.RotorOffset);
+			AddPart(RotorPivot, Rotor, FVector::ZeroVector, FVector(Data.MeshScale), FRotator::ZeroRotator, FLinearColor::White, false);
+		}
+	}
+	return true;
+}
+
+void ATldmExhibitActor::BuildHelicopter(bool bLynx)
+{
+	// Nose points +X. Roughly 45 cm long at table scale.
+	const FLinearColor Body = bLynx ? C(84, 92, 102) : C(58, 72, 92);
+	const FLinearColor Dark = C(28, 30, 34);
+	const FLinearColor Glass = C(110, 162, 192);
+	const FLinearColor Store = bLynx ? C(214, 214, 218) : C(92, 100, 72);
+	const float L = bLynx ? 1.1f : 1.f;
+
+	// Fuselage
+	AddPart(SimRoot, SphereMesh, FVector(4.f, 0.f, 16.f), FVector(0.25f * L, 0.15f, 0.15f), FRotator::ZeroRotator, Body);
+	AddPart(SimRoot, CubeMesh, FVector(2.f, 0.f, 11.f), FVector(0.20f * L, 0.12f, 0.05f), FRotator::ZeroRotator, Body);
+	AddPart(SimRoot, SphereMesh, FVector(12.f * L, 0.f, 19.f), FVector(0.13f, 0.12f, 0.10f), FRotator::ZeroRotator, Glass);
+	AddPart(SimRoot, CubeMesh, FVector(-5.f, 0.f, 23.5f), FVector(0.15f, 0.09f, 0.06f), FRotator::ZeroRotator, Body);
+	AddPart(SimRoot, CylinderMesh, FVector(-13.f, 0.f, 24.f), FVector(0.04f, 0.04f, 0.04f), FRotator(90.f, 0.f, 0.f), Dark);
+
+	// Tail
+	AddPart(SimRoot, CylinderMesh, FVector(-21.f, 0.f, 19.f), FVector(0.035f, 0.035f, 0.26f), FRotator(90.f, 0.f, 0.f), Body);
+	AddPart(SimRoot, CubeMesh, FVector(-33.f, 0.f, 25.f), FVector(0.06f, 0.012f, 0.12f), FRotator::ZeroRotator, Body);
+	AddPart(SimRoot, CubeMesh, FVector(-29.f, 0.f, 20.f), FVector(0.03f, 0.13f, 0.006f), FRotator::ZeroRotator, Body);
+
+	TailRotorPivot = AddPivot(SimRoot, FVector(-33.f, 2.5f, 27.f));
+	AddPart(TailRotorPivot, CubeMesh, FVector::ZeroVector, FVector(0.11f, 0.004f, 0.014f), FRotator::ZeroRotator, Dark);
+	AddPart(TailRotorPivot, CubeMesh, FVector::ZeroVector, FVector(0.11f, 0.004f, 0.014f), FRotator(90.f, 0.f, 0.f), Dark);
+
+	// Main rotor
+	AddPart(SimRoot, CylinderMesh, FVector(2.f, 0.f, 28.5f), FVector(0.02f, 0.02f, 0.06f), FRotator::ZeroRotator, Dark);
+	RotorPivot = AddPivot(SimRoot, FVector(2.f, 0.f, 32.f));
+	AddPart(RotorPivot, CylinderMesh, FVector::ZeroVector, FVector(0.045f, 0.045f, 0.018f), FRotator::ZeroRotator, Dark);
+	const float BladeLength = bLynx ? 34.f : 30.f;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const float Yaw = 90.f * i;
+		const FVector Dir = FRotator(0.f, Yaw, 0.f).Vector();
+		AddPart(RotorPivot, CubeMesh, Dir * (BladeLength * 0.5f), FVector(BladeLength / 100.f, 0.024f, 0.004f), FRotator(0.f, Yaw, 0.f), Dark);
+	}
+
+	// Four-wheel undercarriage
+	for (const float SX : { 1.f, -1.f })
+	{
+		for (const float SY : { 1.f, -1.f })
+		{
+			AddPart(SimRoot, CylinderMesh, FVector(SX * 10.f, SY * 9.f, 3.f), FVector(0.055f, 0.055f, 0.022f), FRotator(0.f, 0.f, 90.f), Dark);
+			AddPart(SimRoot, CubeMesh, FVector(SX * 10.f, SY * 7.5f, 7.5f), FVector(0.012f, 0.012f, 0.08f), FRotator::ZeroRotator, Dark);
+		}
+	}
+
+	if (bLynx)
+	{
+		AddPart(SimRoot, SphereMesh, FVector(23.f, 0.f, 15.f), FVector(0.08f, 0.09f, 0.07f), FRotator::ZeroRotator, Dark);
+		AddPart(SimRoot, CylinderMesh, FVector(2.f, 13.f, 11.f), FVector(0.022f, 0.022f, 0.17f), FRotator(90.f, 0.f, 0.f), Store);
+		AddPart(SimRoot, CylinderMesh, FVector(2.f, -13.f, 11.f), FVector(0.022f, 0.022f, 0.17f), FRotator(90.f, 0.f, 0.f), Store);
+	}
+	else
+	{
+		AddPart(SimRoot, CylinderMesh, FVector(2.f, -12.f, 10.f), FVector(0.028f, 0.028f, 0.16f), FRotator(90.f, 0.f, 0.f), Store);
+	}
+}
+
+UStaticMeshComponent* ATldmExhibitActor::AddBeam(USceneComponent* Parent, const FVector& From, const FVector& To, float Thickness,
+	const FLinearColor& Color)
+{
+	// Engine cube is 100 cm, so the Z scale equals the length in metres.
+	const FVector Delta = To - From;
+	const FRotator Rotation = FRotationMatrix::MakeFromZ(Delta.GetSafeNormal()).Rotator();
+	return AddPart(Parent, CubeMesh, (From + To) * 0.5f, FVector(Thickness, Thickness, Delta.Size() / 100.f), Rotation, Color);
+}
+
+void ATldmExhibitActor::BuildPlane()
+{
+	// Scottish Aviation Twin Pioneer. Nose points +X, about 60 cm long and 84 cm span at table scale.
+	// Key shapes: boxy cabin, high wing on struts, two radial engines, triple fins, fixed tailwheel gear.
+	const FLinearColor Body = C(196, 200, 204);   // natural metal
+	const FLinearColor Dark = C(38, 40, 44);
+	const FLinearColor Glass = C(110, 162, 192);
+	const FLinearColor Stripe = C(34, 58, 120);   // cheatline
+	const FLinearColor Cowl = C(70, 74, 80);
+	const FLinearColor Flap = C(176, 180, 186);
+
+	// Fuselage: cabin box, rounded nose, rear section tapering up to the tail.
+	AddPart(SimRoot, CubeMesh, FVector(-2.f, 0.f, 15.f), FVector(0.40f, 0.11f, 0.13f), FRotator::ZeroRotator, Body);
+	AddPart(SimRoot, SphereMesh, FVector(18.f, 0.f, 15.f), FVector(0.14f, 0.11f, 0.13f), FRotator::ZeroRotator, Body);
+	AddPart(SimRoot, SphereMesh, FVector(19.f, 0.f, 18.5f), FVector(0.09f, 0.10f, 0.06f), FRotator::ZeroRotator, Glass);
+	AddPart(SimRoot, CubeMesh, FVector(-30.f, 0.f, 17.5f), FVector(0.18f, 0.08f, 0.08f), FRotator::ZeroRotator, Body);
+	AddPart(SimRoot, CubeMesh, FVector(-38.f, 0.f, 19.f), FVector(0.06f, 0.05f, 0.05f), FRotator::ZeroRotator, Body);
+	AddPart(SimRoot, CubeMesh, FVector(-6.f, 0.f, 13.f), FVector(0.62f, 0.113f, 0.012f), FRotator::ZeroRotator, Stripe);
+
+	// Cabin windows, both sides.
+	for (const float SY : { 1.f, -1.f })
+	{
+		for (int32 i = 0; i < 5; ++i)
+		{
+			AddPart(SimRoot, CubeMesh, FVector(-14.f + 5.5f * i, SY * 5.6f, 17.5f), FVector(0.03f, 0.004f, 0.03f), FRotator::ZeroRotator, Dark);
+		}
+	}
+
+	// High wing with leading-edge slats.
+	AddPart(SimRoot, CubeMesh, FVector(2.f, 0.f, 24.f), FVector(0.12f, 0.84f, 0.016f), FRotator::ZeroRotator, Body);
+	AddPart(SimRoot, CubeMesh, FVector(8.6f, 0.f, 24.2f), FVector(0.012f, 0.84f, 0.01f), FRotator::ZeroRotator, Cowl);
+
+	// Fowler flaps hinge at the trailing edge and swing down (positive pitch drops the -X edge).
+	FlapPivot = AddPivot(SimRoot, FVector(-4.f, 0.f, 24.f));
+	for (const float SY : { 1.f, -1.f })
+	{
+		AddPart(FlapPivot, CubeMesh, FVector(-2.5f, SY * 19.f, 0.f), FVector(0.05f, 0.22f, 0.01f), FRotator::ZeroRotator, Flap);
+	}
+
+	// Struts from the lower fuselage to the wing.
+	for (const float SY : { 1.f, -1.f })
+	{
+		AddBeam(SimRoot, FVector(2.f, SY * 5.f, 10.f), FVector(2.f, SY * 22.f, 23.f), 0.012f, Dark);
+	}
+
+	// Two Alvis Leonides radial engines with three-blade propellers.
+	for (const float SY : { 1.f, -1.f })
+	{
+		AddPart(SimRoot, CylinderMesh, FVector(10.f, SY * 14.f, 21.5f), FVector(0.07f, 0.07f, 0.17f), FRotator(90.f, 0.f, 0.f), Body);
+		AddPart(SimRoot, CylinderMesh, FVector(18.5f, SY * 14.f, 21.5f), FVector(0.085f, 0.085f, 0.03f), FRotator(90.f, 0.f, 0.f), Cowl);
+
+		USceneComponent* Prop = AddPivot(SimRoot, FVector(20.5f, SY * 14.f, 21.5f));
+		AddPart(Prop, SphereMesh, FVector::ZeroVector, FVector(0.035f), FRotator::ZeroRotator, Dark);
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const FRotator BladeRot(0.f, 0.f, 120.f * i);
+			AddPart(Prop, CubeMesh, BladeRot.RotateVector(FVector(0.f, 0.f, 4.5f)), FVector(0.006f, 0.022f, 0.09f), BladeRot, Dark);
+		}
+		PropPivots.Add(Prop);
+	}
+
+	// Tailplane and the three fins that give the type its look.
+	AddPart(SimRoot, CubeMesh, FVector(-37.f, 0.f, 22.f), FVector(0.08f, 0.34f, 0.01f), FRotator::ZeroRotator, Body);
+	for (const float FinY : { 0.f, 16.f, -16.f })
+	{
+		AddPart(SimRoot, CubeMesh, FVector(-38.f, FinY, 27.f), FVector(0.07f, 0.01f, 0.11f), FRotator::ZeroRotator, Body);
+	}
+
+	// Fixed main gear under the engines and a tail wheel.
+	for (const float SY : { 1.f, -1.f })
+	{
+		AddPart(SimRoot, CylinderMesh, FVector(6.f, SY * 13.f, 4.f), FVector(0.08f, 0.08f, 0.03f), FRotator(0.f, 0.f, 90.f), Dark);
+		AddBeam(SimRoot, FVector(6.f, SY * 13.f, 5.f), FVector(8.f, SY * 14.f, 18.f), 0.014f, Dark);
+		AddBeam(SimRoot, FVector(6.f, SY * 13.f, 5.f), FVector(3.f, SY * 5.f, 9.f), 0.01f, Dark);
+	}
+	AddPart(SimRoot, CylinderMesh, FVector(-37.f, 0.f, 4.5f), FVector(0.04f, 0.04f, 0.015f), FRotator(0.f, 0.f, 90.f), Dark);
+	AddBeam(SimRoot, FVector(-37.f, 0.f, 5.f), FVector(-35.f, 0.f, 14.f), 0.01f, Dark);
+}
+
+void ATldmExhibitActor::BuildShip()
+{
+	// Bow points +X. Roughly 70 cm long at table scale.
+	const FLinearColor Hull = C(118, 126, 134);
+	const FLinearColor Deck = C(86, 92, 100);
+	const FLinearColor AntiFoul = C(140, 42, 40);
+	const FLinearColor Super = C(204, 208, 212);
+	const FLinearColor Dark = C(36, 40, 46);
+	const FLinearColor Glass = C(40, 70, 96);
+	const FLinearColor Orange = C(232, 116, 40);
+
+	// Hull
+	AddPart(SimRoot, CubeMesh, FVector(0.f, 0.f, 2.f), FVector(0.62f, 0.13f, 0.04f), FRotator::ZeroRotator, AntiFoul);
+	AddPart(SimRoot, CubeMesh, FVector(0.f, 0.f, 7.f), FVector(0.62f, 0.14f, 0.07f), FRotator::ZeroRotator, Hull);
+	AddPart(SimRoot, CubeMesh, FVector(31.f, 0.f, 7.f), FVector(0.099f, 0.099f, 0.07f), FRotator(0.f, 45.f, 0.f), Hull);
+	AddPart(SimRoot, CubeMesh, FVector(2.f, 0.f, 10.8f), FVector(0.60f, 0.13f, 0.008f), FRotator::ZeroRotator, Deck);
+
+	// Superstructure and bridge
+	AddPart(SimRoot, CubeMesh, FVector(-4.f, 0.f, 15.f), FVector(0.22f, 0.11f, 0.08f), FRotator::ZeroRotator, Super);
+	AddPart(SimRoot, CubeMesh, FVector(4.f, 0.f, 21.f), FVector(0.10f, 0.12f, 0.05f), FRotator::ZeroRotator, Super);
+	AddPart(SimRoot, CubeMesh, FVector(9.2f, 0.f, 22.f), FVector(0.006f, 0.11f, 0.015f), FRotator::ZeroRotator, Glass);
+	AddPart(SimRoot, CubeMesh, FVector(-14.f, 0.f, 20.f), FVector(0.07f, 0.06f, 0.07f), FRotator::ZeroRotator, Dark);
+
+	// Mast and rotating radar
+	AddPart(SimRoot, CylinderMesh, FVector(-2.f, 0.f, 28.f), FVector(0.015f, 0.015f, 0.16f), FRotator::ZeroRotator, Dark);
+	RadarPivot = AddPivot(SimRoot, FVector(-2.f, 0.f, 35.5f));
+	AddPart(RadarPivot, CubeMesh, FVector::ZeroVector, FVector(0.03f, 0.14f, 0.02f), FRotator::ZeroRotator, Dark);
+	AddPart(RadarPivot, CubeMesh, FVector(0.f, 0.f, -1.5f), FVector(0.02f, 0.02f, 0.02f), FRotator::ZeroRotator, Super);
+
+	// Weapons
+	AddPart(SimRoot, CylinderMesh, FVector(20.f, 0.f, 13.f), FVector(0.07f, 0.07f, 0.035f), FRotator::ZeroRotator, Super);
+	AddPart(SimRoot, CylinderMesh, FVector(26.f, 0.f, 14.f), FVector(0.012f, 0.012f, 0.14f), FRotator(90.f, 0.f, 0.f), Dark);
+	AddPart(SimRoot, CylinderMesh, FVector(-26.f, 0.f, 12.5f), FVector(0.04f, 0.04f, 0.025f), FRotator::ZeroRotator, Super);
+
+	// Lifeboats
+	AddPart(SimRoot, CubeMesh, FVector(-6.f, 7.f, 17.f), FVector(0.06f, 0.025f, 0.02f), FRotator::ZeroRotator, Orange);
+	AddPart(SimRoot, CubeMesh, FVector(-6.f, -7.f, 17.f), FVector(0.06f, 0.025f, 0.02f), FRotator::ZeroRotator, Orange);
+}
+
+void ATldmExhibitActor::BuildHotspots()
+{
+	const FLinearColor Brass = TldmColors::Brass();
+	for (const FTldmHotspot& Spot : Data.Hotspots)
+	{
+		UStaticMeshComponent* Pin = AddPart(SimRoot, SphereMesh, Spot.Offset, FVector(PinBaseScale), FRotator::ZeroRotator, Brass);
+		HotspotPins.Add(Pin);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// User transform
+// ---------------------------------------------------------------------------
+
+void ATldmExhibitActor::SetUserScale(float InScale)
+{
+	UserScale = FMath::Clamp(InScale, 0.25f, 4.f);
+	ModelPivot->SetRelativeScale3D(FVector(UserScale));
+}
+
+void ATldmExhibitActor::SetUserLift(float InLift)
+{
+	UserLift = FMath::Clamp(InLift, 0.f, 60.f);
+}
+
+void ATldmExhibitActor::ResetView()
+{
+	SetUserScale(1.f);
+	SetUserYaw(0.f);
+	SetUserLift(0.f);
+	CenterVehicle();
+}
+
+void ATldmExhibitActor::SetBaseVisible(bool bVisible)
+{
+	BaseDisc->SetVisibility(bVisible);
+}
+
+void ATldmExhibitActor::SetUserYaw(float InYaw)
+{
+	UserYaw = FRotator::NormalizeAxis(InYaw);
+	ModelPivot->SetRelativeRotation(FRotator(0.f, UserYaw, 0.f));
+}
+
+// ---------------------------------------------------------------------------
+// Hotspots
+// ---------------------------------------------------------------------------
+
+int32 ATldmExhibitActor::FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx) const
+{
+	// Screen-space distance instead of a physics ray: a 3.5 cm sphere is too small to hit
+	// reliably with a fingertip, but "nearest pin within a thumb's width" always feels right.
+	if (!PC || !bHotspotsVisible)
+	{
+		return INDEX_NONE;
+	}
+	int32 Best = INDEX_NONE;
+	float BestDist = MaxDistancePx;
+	for (int32 i = 0; i < HotspotPins.Num(); ++i)
+	{
+		FVector2D Projected;
+		if (HotspotPins[i] && PC->ProjectWorldLocationToScreen(HotspotPins[i]->GetComponentLocation(), Projected, false))
+		{
+			const float Dist = static_cast<float>(FVector2D::Distance(Projected, ScreenPos));
+			if (Dist < BestDist)
+			{
+				BestDist = Dist;
+				Best = i;
+			}
+		}
+	}
+	return Best;
+}
+
+void ATldmExhibitActor::SetSelectedHotspot(int32 Index)
+{
+	SelectedHotspot = Index;
+	for (int32 i = 0; i < HotspotPins.Num(); ++i)
+	{
+		const FLinearColor Color = (i == SelectedHotspot) ? TldmColors::Cyan() : TldmColors::Brass();
+		if (UMaterialInstanceDynamic* M = GetColorMaterial(Color))
+		{
+			HotspotPins[i]->SetMaterial(0, M);
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+
+TArray<ETldmAction> ATldmExhibitActor::GetAvailableActions() const
+{
+	if (IsShip())
+	{
+		return { ETldmAction::Radar, ETldmAction::Sonar, ETldmAction::Patrol };
+	}
+	if (IsPlane())
+	{
+		return { ETldmAction::Rotor, ETldmAction::Flaps, ETldmAction::TakeOff, ETldmAction::Patrol };
+	}
+	return { ETldmAction::Rotor, ETldmAction::TakeOff, ETldmAction::Patrol };
+}
+
+void ATldmExhibitActor::TriggerAction(ETldmAction Action)
+{
+	switch (Action)
+	{
+	case ETldmAction::Rotor:
+		bRotorOn = !bRotorOn;
+		if (!bRotorOn)
+		{
+			bAirborne = false;
+			bAutoPatrol = false;
+		}
+		break;
+	case ETldmAction::TakeOff:
+		if (!bAirborne)
+		{
+			bRotorOn = true; // Spool up first; altitude only rises once the rotor is at speed.
+			bAirborne = true;
+		}
+		else
+		{
+			bAirborne = false;
+			bAutoPatrol = false;
+		}
+		break;
+	case ETldmAction::Radar:
+		bRadarOn = !bRadarOn;
+		break;
+	case ETldmAction::Sonar:
+		if (SonarRing)
+		{
+			SonarTime = 0.f;
+			SonarRing->SetVisibility(true);
+		}
+		break;
+	case ETldmAction::Patrol:
+		SetAutoPatrol(!bAutoPatrol);
+		if (bAutoPatrol && IsPlane())
+		{
+			bRotorOn = true; // A circuit starts with a take-off run.
+		}
+		break;
+	case ETldmAction::Flaps:
+		bFlapsDown = !bFlapsDown;
+		break;
+	}
+}
+
+bool ATldmExhibitActor::IsActionActive(ETldmAction Action) const
+{
+	switch (Action)
+	{
+	case ETldmAction::Rotor:   return bRotorOn;
+	case ETldmAction::TakeOff: return bAirborne;
+	case ETldmAction::Radar:   return bRadarOn;
+	case ETldmAction::Sonar:   return SonarTime >= 0.f;
+	case ETldmAction::Patrol:  return bAutoPatrol;
+	case ETldmAction::Flaps:   return bFlapsDown;
+	}
+	return false;
+}
+
+FString ATldmExhibitActor::GetActionLabel(ETldmAction Action, bool bActive) const
+{
+	if (IsPlane())
+	{
+		switch (Action)
+		{
+		case ETldmAction::Rotor:   return bActive ? TEXT("Stop engines") : TEXT("Start engines");
+		case ETldmAction::Flaps:   return bActive ? TEXT("Flaps up") : TEXT("Flaps down");
+		case ETldmAction::TakeOff: return bActive ? TEXT("Land") : TEXT("Take off");
+		case ETldmAction::Patrol:  return bActive ? TEXT("Stop circuit") : TEXT("Fly circuit");
+		default: break;
+		}
+	}
+	switch (Action)
+	{
+	case ETldmAction::Rotor:   return bActive ? TEXT("Stop rotor") : TEXT("Start rotor");
+	case ETldmAction::TakeOff: return bActive ? TEXT("Land") : TEXT("Take off");
+	case ETldmAction::Radar:   return bActive ? TEXT("Radar off") : TEXT("Radar on");
+	case ETldmAction::Sonar:   return TEXT("Sonar ping");
+	case ETldmAction::Patrol:  return bActive ? TEXT("Stop patrol") : TEXT("Patrol");
+	case ETldmAction::Flaps:   return bActive ? TEXT("Flaps up") : TEXT("Flaps down");
+	}
+	return FString();
+}
+
+// ---------------------------------------------------------------------------
+// Simulation
+// ---------------------------------------------------------------------------
+
+void ATldmExhibitActor::SetSimulationActive(bool bActive)
+{
+	bSimActive = bActive;
+	if (!bActive)
+	{
+		Throttle = 0.f;
+		Rudder = 0.f;
+	}
+}
+
+void ATldmExhibitActor::SetSimInput(float InThrottle, float InRudder)
+{
+	Throttle = FMath::Clamp(InThrottle, 0.f, 1.f);
+	Rudder = FMath::Clamp(InRudder, -1.f, 1.f);
+}
+
+void ATldmExhibitActor::SetAutoPatrol(bool bEnable)
+{
+	bAutoPatrol = bEnable;
+}
+
+void ATldmExhibitActor::CenterVehicle()
+{
+	SimPosition = FVector2D::ZeroVector;
+	Heading = 0.f;
+	Speed = 0.f;
+	Throttle = 0.f;
+	Rudder = 0.f;
+	bAutoPatrol = false;
+	if (IsPlane())
+	{
+		// A plane cannot hover, so re-centring puts it back on the ground.
+		bAirborne = false;
+		Altitude = 0.f;
+	}
+}
+
+float ATldmExhibitActor::GetSpeedKnots() const
+{
+	// Display scale only, close to each type's real top speed:
+	// patrol vessel about 28 kn, Wasp about 104 kn, Twin Pioneer about 143 kn (165 mph).
+	const float TopKnots = IsShip() ? 28.f : (IsPlane() ? 143.f : 104.f);
+	return (Speed / MaxSpeed) * TopKnots;
+}
+
+float ATldmExhibitActor::GetHeadingDegrees() const
+{
+	return FRotator::ClampAxis(Heading);
+}
+
+// ---------------------------------------------------------------------------
+// Tick
+// ---------------------------------------------------------------------------
+
+void ATldmExhibitActor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Time += DeltaSeconds;
+
+	TickAnimations(DeltaSeconds);
+	TickMovement(DeltaSeconds);
+	TickHotspots(DeltaSeconds);
+}
+
+void ATldmExhibitActor::TickAnimations(float DeltaSeconds)
+{
+	// Rotor spools up and down over two seconds instead of snapping.
+	RotorSpeed = FMath::FInterpConstantTo(RotorSpeed, bRotorOn ? 1.f : 0.f, DeltaSeconds, 0.5f);
+	if (RotorPivot)
+	{
+		RotorPivot->AddLocalRotation(FRotator(0.f, RotorSpeed * 1080.f * DeltaSeconds, 0.f));
+	}
+	if (TailRotorPivot)
+	{
+		TailRotorPivot->AddLocalRotation(FRotator(RotorSpeed * 1600.f * DeltaSeconds, 0.f, 0.f));
+	}
+
+	for (USceneComponent* Prop : PropPivots)
+	{
+		if (Prop)
+		{
+			Prop->AddLocalRotation(FRotator(0.f, 0.f, RotorSpeed * 1500.f * DeltaSeconds));
+		}
+	}
+	FlapAngle = FMath::FInterpConstantTo(FlapAngle, bFlapsDown ? FlapDownAngle : 0.f, DeltaSeconds, 30.f);
+	if (FlapPivot)
+	{
+		FlapPivot->SetRelativeRotation(FRotator(FlapAngle, 0.f, 0.f));
+	}
+
+	if (IsPlane())
+	{
+		// Altitude for a plane is driven by airspeed in TickMovement.
+	}
+	else
+	{
+		const float TargetAltitude = (bAirborne && RotorSpeed > 0.8f) ? HoverAltitude : 0.f;
+		Altitude = FMath::FInterpTo(Altitude, TargetAltitude, DeltaSeconds, 1.2f);
+	}
+
+	if (RadarPivot && bRadarOn)
+	{
+		RadarPivot->AddLocalRotation(FRotator(0.f, 120.f * DeltaSeconds, 0.f));
+	}
+
+	if (SonarRing && SonarTime >= 0.f)
+	{
+		SonarTime += DeltaSeconds;
+		const float Alpha = SonarTime / SonarDuration;
+		if (Alpha >= 1.f)
+		{
+			SonarTime = -1.f;
+			SonarRing->SetVisibility(false);
+		}
+		else
+		{
+			const float Size = FMath::Lerp(0.1f, 2.2f, FMath::Sqrt(Alpha));
+			SonarRing->SetRelativeScale3D(FVector(Size, Size, 0.004f));
+		}
+	}
+}
+
+void ATldmExhibitActor::TickMovement(float DeltaSeconds)
+{
+	if (IsPlane())
+	{
+		TickPlaneMovement(DeltaSeconds);
+		return;
+	}
+	const bool bHeli = !IsShip();
+
+	float EffThrottle = 0.f;
+	float EffRudder = 0.f;
+	if (bAutoPatrol)
+	{
+		// A steady throttle and rudder produce a calm circular patrol.
+		EffThrottle = 0.55f;
+		EffRudder = 0.45f;
+	}
+	else if (bSimActive)
+	{
+		EffThrottle = Throttle;
+		EffRudder = Rudder;
+	}
+
+	if (bHeli && EffThrottle > 0.05f)
+	{
+		bRotorOn = true;
+		bAirborne = true;
+	}
+
+	// Helicopters only move once they have lifted off.
+	const float Lift = bHeli ? FMath::Clamp(Altitude / 20.f, 0.f, 1.f) : 1.f;
+	Speed = FMath::FInterpTo(Speed, EffThrottle * MaxSpeed * Lift, DeltaSeconds, 1.5f);
+	const float SpeedFactor = FMath::Clamp(Speed / MaxSpeed, 0.f, 1.f);
+
+	// Ships need way on to turn. Helicopters can turn on the spot.
+	const float TurnScale = bHeli ? 1.f : (0.25f + 0.75f * SpeedFactor);
+	Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
+
+	// Soft boundary keeps the vehicle on the table.
+	if (SimPosition.Size() > BoundaryRadius)
+	{
+		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-SimPosition.Y, -SimPosition.X)));
+		Heading = FMath::FixedTurn(Heading, HomeHeading, 90.f * DeltaSeconds);
+	}
+	Heading = FRotator::NormalizeAxis(Heading);
+
+	const float HeadingRad = FMath::DegreesToRadians(Heading);
+	SimPosition += FVector2D(FMath::Cos(HeadingRad), FMath::Sin(HeadingRad)) * Speed * DeltaSeconds;
+	if (SimPosition.Size() > BoundaryRadius * 1.25f)
+	{
+		SimPosition = SimPosition.GetSafeNormal() * BoundaryRadius * 1.25f;
+	}
+
+	float Z = 0.f;
+	float Pitch = 0.f;
+	float Roll = 0.f;
+	if (bHeli)
+	{
+		const float HoverBlend = Altitude / HoverAltitude;
+		Z = Altitude + HoverBlend * 1.2f * FMath::Sin(Time * 2.f);
+		Pitch = -8.f * SpeedFactor;              // Nose down when flying forward.
+		Roll = 10.f * EffRudder * SpeedFactor;   // Bank into turns.
+	}
+	else
+	{
+		Z = 0.6f * FMath::Sin(Time * 1.6f);      // Gentle swell.
+		Pitch = 0.8f * FMath::Sin(Time * 0.9f);
+		Roll = 1.5f * FMath::Sin(Time * 1.1f) - 6.f * EffRudder * SpeedFactor; // Heel out of turns.
+	}
+
+	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, Z + UserLift), FRotator(Pitch, Heading, Roll));
+}
+
+void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
+{
+	// A fixed-wing aircraft needs airspeed to fly. On the ground it rolls along its heading;
+	// it lifts off once speed passes the lift-off speed, which is much lower with flaps down.
+	float EffThrottle = 0.f;
+	float EffRudder = 0.f;
+	if (bAutoPatrol)
+	{
+		EffThrottle = 0.75f;
+		EffRudder = bAirborne ? 0.4f : 0.f; // straight take-off run, then a left-hand circuit
+		bRotorOn = true;
+	}
+	else if (bSimActive)
+	{
+		EffThrottle = Throttle;
+		EffRudder = Rudder;
+		if (EffThrottle > 0.05f)
+		{
+			bRotorOn = true;
+		}
+	}
+	else if (bAirborne)
+	{
+		EffThrottle = PlaneMinAirSpeed + 0.1f; // Explore mode: hold a gentle orbit at safe speed
+		EffRudder = 0.35f;
+	}
+
+	// The Take off button sets bAirborne as a request. Treat it as full power until the wheels leave.
+	const bool bOnGround = Altitude < 1.f;
+	if (bAirborne && bOnGround)
+	{
+		EffThrottle = FMath::Max(EffThrottle, 0.9f);
+	}
+	if (RotorSpeed < 0.6f)
+	{
+		EffThrottle = 0.f; // engines still spooling up
+	}
+
+	float TargetSpeed = EffThrottle * MaxSpeed;
+	if (bAirborne && !bOnGround)
+	{
+		TargetSpeed = FMath::Max(TargetSpeed, PlaneMinAirSpeed * MaxSpeed);
+	}
+	Speed = FMath::FInterpTo(Speed, TargetSpeed, DeltaSeconds, bOnGround ? 0.9f : 1.5f);
+	const float SpeedFactor = FMath::Clamp(Speed / MaxSpeed, 0.f, 1.f);
+
+	// Wheels leave the ground automatically once there is enough speed.
+	const float LiftOff = bFlapsDown ? PlaneLiftOffFlaps : PlaneLiftOffClean;
+	if (!bAirborne && bOnGround && SpeedFactor >= LiftOff && EffThrottle > 0.5f)
+	{
+		bAirborne = true;
+	}
+	const bool bClimbing = bAirborne && SpeedFactor >= LiftOff * 0.95f;
+	const float TargetAltitude = bClimbing ? PlaneAltitude : 0.f;
+	const float PrevAltitude = Altitude;
+	Altitude = FMath::FInterpConstantTo(Altitude, TargetAltitude, DeltaSeconds, bClimbing ? 9.f : 7.f);
+	const float ClimbRate = (Altitude - PrevAltitude) / FMath::Max(DeltaSeconds, 0.001f);
+
+	// Planes turn with airspeed. On the ground, steering is limited to taxi turns.
+	const float TurnScale = bOnGround ? 0.5f * SpeedFactor : (0.4f + 0.6f * SpeedFactor);
+	Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
+
+	if (SimPosition.Size() > BoundaryRadius)
+	{
+		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-SimPosition.Y, -SimPosition.X)));
+		Heading = FMath::FixedTurn(Heading, HomeHeading, (bOnGround ? 60.f : 90.f) * DeltaSeconds);
+	}
+	Heading = FRotator::NormalizeAxis(Heading);
+
+	const float HeadingRad = FMath::DegreesToRadians(Heading);
+	SimPosition += FVector2D(FMath::Cos(HeadingRad), FMath::Sin(HeadingRad)) * Speed * DeltaSeconds;
+	if (SimPosition.Size() > BoundaryRadius * 1.25f)
+	{
+		SimPosition = SimPosition.GetSafeNormal() * BoundaryRadius * 1.25f;
+	}
+
+	// Attitude: tail down at rest, tail up as the take-off run builds speed, nose up while climbing,
+	// banked in turns once flying.
+	const float AirBlend = FMath::Clamp(Altitude / 6.f, 0.f, 1.f);
+	const float TailUp = FMath::Clamp(SpeedFactor / FMath::Max(LiftOff, 0.01f), 0.f, 1.f);
+	float Pitch = FMath::Lerp(PlaneGroundPitch * (1.f - TailUp), 0.f, AirBlend);
+	Pitch += FMath::Clamp(ClimbRate * 0.6f, -6.f, 8.f) * AirBlend;
+	const float Roll = 22.f * EffRudder * SpeedFactor * AirBlend;
+	const float Z = Altitude + AirBlend * 0.8f * FMath::Sin(Time * 1.3f);
+
+	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, Z + UserLift), FRotator(Pitch, Heading, Roll));
+}
+
+void ATldmExhibitActor::TickHotspots(float DeltaSeconds)
+{
+	if (HotspotPins.Num() == 0)
+	{
+		return;
+	}
+
+	FVector CameraLocation = FVector::ZeroVector;
+	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		CameraLocation = Cam->GetCameraLocation();
+	}
+
+	// Counter part of the pinch scale so pins stay tappable on tiny or huge models.
+	const float Compensation = 1.f / FMath::Sqrt(FMath::Max(UserScale, 0.2f));
+	const bool bVisible = bHotspotsVisible && !bPreview;
+
+	for (int32 i = 0; i < HotspotPins.Num(); ++i)
+	{
+		UStaticMeshComponent* Pin = HotspotPins[i];
+		Pin->SetVisibility(bVisible);
+		if (!bVisible)
+		{
+			continue;
+		}
+		float Pulse = 1.f;
+		if (i == SelectedHotspot)
+		{
+			Pulse = 1.35f;
+		}
+		else if (FVector::Dist(CameraLocation, Pin->GetComponentLocation()) < PinPulseRange)
+		{
+			Pulse = 1.f + 0.25f * (0.5f + 0.5f * FMath::Sin(Time * 5.f + i));
+		}
+		Pin->SetRelativeScale3D(FVector(PinBaseScale * Compensation * Pulse));
+	}
+}

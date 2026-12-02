@@ -1,0 +1,674 @@
+#include "UI/TldmARScreen.h"
+#include "UI/TldmTouchPad.h"
+#include "UI/TldmGestureLayer.h"
+#include "AR/TldmColors.h"
+#include "AR/TldmARManager.h"
+#include "AR/TldmExhibitActor.h"
+#include "Core/TldmPlayerController.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/ButtonSlot.h"
+#include "Components/CanvasPanel.h"
+#include "Components/HorizontalBox.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/SafeZone.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+
+namespace
+{
+	constexpr float MaxHelmAngle = 120.f;
+	constexpr float ThrottleTrackHeight = 300.f;
+	constexpr float ThrottleFillMax = 280.f;
+	constexpr float ModeBarHeight = 132.f;
+	constexpr float HelmSize = 250.f;
+	constexpr float AboveBar = -(24.f + ModeBarHeight + 18.f);
+
+	const TCHAR* ActionIconName(ETldmAction Action, bool bPlane)
+	{
+		switch (Action)
+		{
+		case ETldmAction::Rotor:   return bPlane ? TEXT("engine") : TEXT("rotor");
+		case ETldmAction::Flaps:   return TEXT("flaps");
+		case ETldmAction::TakeOff: return TEXT("takeoff");
+		case ETldmAction::Radar:   return TEXT("radar");
+		case ETldmAction::Sonar:   return TEXT("sonar");
+		case ETldmAction::Patrol:  return TEXT("patrol");
+		}
+		return TEXT("interact");
+	}
+
+	/** Text drawn straight over the camera feed needs a shadow to stay legible (XR heuristic 7). */
+	void AddShadow(UTextBlock* Text)
+	{
+		Text->SetShadowOffset(FVector2D(1.5f, 1.5f));
+		Text->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.75f));
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Build
+// ---------------------------------------------------------------------------
+
+void UTldmARScreen::BuildUI(UCanvasPanel* Root)
+{
+	// Empty areas must let touches through to the gesture layer underneath.
+	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+
+	// Gesture layer first, so it sits behind every HUD element and only gets touches on empty screen.
+	UTldmGestureLayer* Gestures = CreateWidget<UTldmGestureLayer>(this, UTldmGestureLayer::StaticClass());
+	Gestures->SetController(GetAppController());
+	AddToCanvas(Root, Gestures, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+
+	USafeZone* Safe = WidgetTree->ConstructWidget<USafeZone>(USafeZone::StaticClass());
+	Safe->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	AddToCanvas(Root, Safe, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+
+	UCanvasPanel* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass());
+	Canvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	Safe->AddChild(Canvas);
+
+	BuildOperatePanel(Canvas);
+	BuildExplorePanel(Canvas);
+	BuildTopBar(Canvas);
+	BuildCoachAndHint(Canvas);
+	BuildFloatingButtons(Canvas);
+	BuildModeSwitch(Canvas);
+
+	OnModeChanged();
+}
+
+void UTldmARScreen::BuildTopBar(UCanvasPanel* Canvas)
+{
+	ATldmPlayerController* PC = GetAppController();
+	const FTldmExhibit* Exhibit = PC ? PC->GetSelectedExhibit() : nullptr;
+
+	UHorizontalBox* Row = MakeHBox();
+	AddH(Row, MakeSizeBox(MakeIconButton(TEXT("back"), TEXT(""), 0, 40.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 40.f,
+		[PC]() { if (PC) { PC->GoBack(); } }), 80.f, 80.f));
+
+	// Exhibit name above a live status line.
+	BadgeDot = MakeBox(TldmColors::Brass(), 7.f, FMargin(0.f));
+	BadgeText = MakeText(TEXT(""), 19, TldmColors::White(0.85f), false, false);
+	UHorizontalBox* Status = MakeHBox();
+	AddH(Status, MakeSizeBox(BadgeDot, 14.f, 14.f));
+	AddH(Status, BadgeText, FMargin(10.f, 0.f, 0.f, 0.f));
+
+	UVerticalBox* Titles = MakeVBox();
+	AddV(Titles, MakeText(Exhibit ? Exhibit->GetShortName() : FString(), 25, TldmColors::White(), true, false));
+	AddV(Titles, Status, FMargin(0.f, 4.f, 0.f, 0.f));
+	AddH(Row, Titles, FMargin(18.f, 0.f, 0.f, 0.f), true);
+
+	AddToCanvas(Canvas, MakeBox(TldmColors::Glass(), 30.f, FMargin(14.f, 12.f, 24.f, 12.f), Row),
+		FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(24.f, 20.f, 24.f, 104.f));
+}
+
+void UTldmARScreen::BuildCoachAndHint(UCanvasPanel* Canvas)
+{
+	// Camera coaching overlay (XR heuristic 1: visibility of tracking status).
+	UVerticalBox* Coach = MakeVBox();
+	if (UWidget* Icon = MakeIconBadge(TEXT("camera"), 44.f, 84.f, 42.f, TldmColors::White(0.12f), TldmColors::Amber()))
+	{
+		AddV(Coach, Icon, FMargin(0.f, 0.f, 0.f, 14.f), HAlign_Center);
+	}
+	CoachTitle = MakeText(TEXT("Scan the surface"), 32, TldmColors::White(), true, false, ETextJustify::Center);
+	CoachBody = MakeText(TEXT("Move your phone slowly over a well lit table or floor until the ring turns cyan."),
+		22, TldmColors::White(0.85f), false, true, ETextJustify::Center);
+	CoachDots = MakeText(TEXT("O   o   o"), 26, TldmColors::Amber(), true, false, ETextJustify::Center);
+	AddV(Coach, CoachTitle, FMargin(0.f), HAlign_Center);
+	AddV(Coach, MakeSizeBox(CoachBody, 500.f, 0.f), FMargin(0.f, 10.f, 0.f, 14.f), HAlign_Center);
+	AddV(Coach, CoachDots, FMargin(0.f), HAlign_Center);
+	UBorder* CoachBox = MakeBox(TldmColors::Glass(0.8f), 34.f, FMargin(40.f, 32.f), Coach);
+	CoachBox->SetVisibility(ESlateVisibility::Collapsed); // Shown by UpdateStatus.
+	CoachPanel = CoachBox;
+	AddToCanvas(Canvas, CoachBox, FAnchors(0.5f, 0.62f), FMargin(0.f), FVector2D(0.5f, 0.5f), true);
+
+	HintText = MakeText(TEXT(""), 22, TldmColors::White(), false, false, ETextJustify::Center);
+	UBorder* Hint = MakeBox(TldmColors::Glass(0.62f), 999.f, FMargin(28.f, 12.f), HintText);
+	Hint->SetVisibility(ESlateVisibility::Collapsed); // Shown by UpdateStatus.
+	HintBox = Hint;
+	AddToCanvas(Canvas, Hint, FAnchors(0.5f, 0.f), FMargin(0.f, 144.f, 0.f, 0.f), FVector2D(0.5f, 0.f), true);
+}
+
+void UTldmARScreen::BuildFloatingButtons(UCanvasPanel* Canvas)
+{
+	// Right edge, vertically centred: clear of both the Explore and the Operate controls.
+	FloatingColumn = MakeVBox();
+	FloatingColumn->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	AddToCanvas(Canvas, FloatingColumn, FAnchors(1.f, 0.42f), FMargin(-24.f, 0.f, 0.f, 0.f), FVector2D(1.f, 0.5f), true);
+}
+
+void UTldmARScreen::BuildExplorePanel(UCanvasPanel* Canvas)
+{
+	ATldmPlayerController* PC = GetAppController();
+
+	InfoTitle = MakeText(TEXT(""), 30, TldmColors::White(), true);
+	InfoBody = MakeText(TEXT(""), 22, TldmColors::White(0.9f));
+	InfoPage = MakeText(TEXT(""), 21, TldmColors::Cyan(), true, false, ETextJustify::Center);
+
+	UHorizontalBox* Head = MakeHBox();
+	UVerticalBox* HeadText = MakeVBox();
+	AddV(HeadText, MakeText(TEXT("INTERPRETIVE OVERLAY"), 16, TldmColors::Brass(), true, false));
+	AddV(HeadText, InfoTitle, FMargin(0.f, 4.f, 0.f, 0.f));
+	AddH(Head, HeadText, FMargin(0.f), true, VAlign_Top);
+	AddH(Head, MakeSizeBox(MakeIconButton(TEXT("close"), TEXT(""), 0, 34.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 36.f,
+		[PC]() { if (PC) { PC->ClearHotspot(); } }), 72.f, 72.f), FMargin(16.f, 0.f, 0.f, 0.f), false, VAlign_Top);
+
+	// Pagination steps through hotspots without hunting for the next pin.
+	auto Step = [PC](int32 Direction)
+	{
+		if (!PC || !PC->GetPlacedExhibit())
+		{
+			return;
+		}
+		const int32 Count = PC->GetPlacedExhibit()->GetHotspotCount();
+		if (Count > 0)
+		{
+			PC->SelectHotspot((PC->GetSelectedHotspot() + Direction + Count) % Count);
+		}
+	};
+	UHorizontalBox* Nav = MakeHBox();
+	AddH(Nav, MakeSizeBox(MakeIconButton(TEXT("prev"), TEXT(""), 0, 42.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 36.f,
+		[Step]() { Step(-1); }), 110.f, 72.f));
+	AddH(Nav, InfoPage, FMargin(0.f), true);
+	AddH(Nav, MakeSizeBox(MakeIconButton(TEXT("next"), TEXT(""), 0, 42.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 36.f,
+		[Step]() { Step(1); }), 110.f, 72.f));
+
+	UVerticalBox* Body = MakeVBox();
+	AddV(Body, Head);
+	AddV(Body, InfoBody, FMargin(0.f, 12.f, 0.f, 18.f));
+	AddV(Body, Nav);
+
+	UBorder* Card = MakeBox(TldmColors::Glass(0.9f), 30.f, FMargin(28.f, 24.f), Body);
+	InfoCard = Card;
+	AddToCanvas(Canvas, Card, FAnchors(0.f, 1.f, 1.f, 1.f), FMargin(24.f, AboveBar, 24.f, 0.f), FVector2D(0.f, 1.f), true);
+
+	ActionRow = MakeHBox();
+	ActionRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	AddToCanvas(Canvas, ActionRow, FAnchors(0.5f, 1.f), FMargin(0.f, AboveBar, 0.f, 0.f), FVector2D(0.5f, 1.f), true);
+}
+
+void UTldmARScreen::BuildOperatePanel(UCanvasPanel* Canvas)
+{
+	ATldmPlayerController* PC = GetAppController();
+	const FTldmExhibit* Exhibit = PC ? PC->GetSelectedExhibit() : nullptr;
+
+	OperateLayer = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass());
+	OperateLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	AddToCanvas(Canvas, OperateLayer, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+
+	// ---- Status banner ---------------------------------------------------------
+	SimTitle = MakeText(FString::Printf(TEXT("OPERATING  |  %s"), Exhibit ? *Exhibit->GetShortName().ToUpper() : TEXT("")),
+		20, TldmColors::White(), true, false);
+	SimStats = MakeText(TEXT(""), 20, TldmColors::Cyan(), true, false, ETextJustify::Right);
+	UHorizontalBox* Banner = MakeHBox();
+	AddH(Banner, SimTitle, FMargin(0.f), true);
+	AddH(Banner, SimStats);
+	UBorder* BannerBox = MakeBox(TldmColors::Glass(0.7f), 24.f, FMargin(24.f, 14.f), Banner);
+	BannerBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+	AddToCanvas(OperateLayer, BannerBox, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(24.f, 140.f, 24.f, 70.f));
+
+	// ---- Throttle (left thumb) -------------------------------------------------
+	UOverlay* Track = MakeOverlay();
+	AddToOverlay(Track, MakeBox(TldmColors::Glass(0.75f), 26.f, FMargin(0.f)), HAlign_Fill, VAlign_Fill);
+	ThrottleFill = MakeSizeBox(MakeBox(TldmColors::Brass(), 18.f, FMargin(0.f)), 0.f, 0.f);
+	ThrottleFill->SetHeightOverride(1.f);
+	AddToOverlay(Track, ThrottleFill, HAlign_Fill, VAlign_Bottom, FMargin(10.f));
+	for (int32 i = 1; i < 4; ++i) // Notch marks at 25 % steps.
+	{
+		const float FromBottom = 10.f + ThrottleFillMax * (i * 0.25f);
+		AddToOverlay(Track, MakeSizeBox(MakeBox(TldmColors::White(0.35f), 0.f, FMargin(0.f)), 0.f, 2.f), HAlign_Fill, VAlign_Bottom,
+			FMargin(22.f, 0.f, 22.f, FromBottom));
+	}
+	UTldmTouchPad* ThrottlePad = MakeTouchPad();
+	ThrottlePad->OnPad = [this, PC](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
+	{
+		const float Raw = 1.f - FMath::Clamp(static_cast<float>(Local.Y) / FMath::Max(1.f, static_cast<float>(Size.Y)), 0.f, 1.f);
+		if (Event == ETldmPadEvent::Pressed && PC && PC->GetPlacedExhibit())
+		{
+			PC->GetPlacedExhibit()->SetAutoPatrol(false); // Touching the throttle takes manual control.
+		}
+		// Notched lever: snaps to the nearest quarter on release.
+		SetThrottle(Event == ETldmPadEvent::Released ? FMath::RoundToFloat(ThrottleValue * 4.f) / 4.f : Raw);
+	};
+	AddToOverlay(Track, ThrottlePad, HAlign_Fill, VAlign_Fill);
+
+	ThrottleText = MakeText(TEXT("STOP"), 21, TldmColors::White(), true, false, ETextJustify::Center);
+	AddShadow(ThrottleText);
+	UTextBlock* ThrottleLabel = MakeText(TEXT("THROTTLE"), 17, TldmColors::Brass(), true, false, ETextJustify::Center);
+	AddShadow(ThrottleLabel);
+	UVerticalBox* ThrottleCol = MakeVBox();
+	AddV(ThrottleCol, ThrottleLabel, FMargin(0.f, 0.f, 0.f, 10.f), HAlign_Center);
+	AddV(ThrottleCol, MakeSizeBox(Track, 110.f, ThrottleTrackHeight), FMargin(0.f), HAlign_Center);
+	AddV(ThrottleCol, ThrottleText, FMargin(0.f, 10.f, 0.f, 0.f), HAlign_Center);
+	AddToCanvas(OperateLayer, ThrottleCol, FAnchors(0.f, 1.f), FMargin(28.f, AboveBar, 0.f, 0.f), FVector2D(0.f, 1.f), true);
+
+	// ---- Helm (right thumb) ------------------------------------------------------
+	UOverlay* Spokes = MakeOverlay();
+	AddToOverlay(Spokes, MakeSizeBox(MakeBox(TldmColors::Brass(), 7.f, FMargin(0.f)), 14.f, HelmSize - 30.f), HAlign_Center, VAlign_Center);
+	AddToOverlay(Spokes, MakeSizeBox(MakeBox(TldmColors::Brass(), 7.f, FMargin(0.f)), HelmSize - 30.f, 14.f), HAlign_Center, VAlign_Center);
+	AddToOverlay(Spokes, MakeSizeBox(MakeBox(TldmColors::BrassDark(), 38.f, FMargin(0.f)), 76.f, 76.f), HAlign_Center, VAlign_Center);
+	AddToOverlay(Spokes, MakeSizeBox(MakeBox(TldmColors::Cyan(), 10.f, FMargin(0.f)), 20.f, 20.f), HAlign_Center, VAlign_Top, FMargin(0.f, 14.f, 0.f, 0.f));
+	UBorder* Wheel = MakeOutlineBox(TldmColors::Glass(0.7f), TldmColors::Brass(), HelmSize * 0.5f, FMargin(0.f), Spokes);
+	HelmWheel = Wheel;
+
+	UOverlay* HelmStack = MakeOverlay();
+	AddToOverlay(HelmStack, Wheel, HAlign_Fill, VAlign_Fill);
+	UTldmTouchPad* HelmPad = MakeTouchPad();
+	HelmPad->OnPad = [this](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
+	{
+		const FVector2D FromCenter = Local - Size * 0.5f;
+		const float PointerAngle = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(FromCenter.Y, FromCenter.X)));
+		switch (Event)
+		{
+		case ETldmPadEvent::Pressed:
+			bHelmHeld = true;
+			HelmGrabAngle = PointerAngle;
+			HelmStartAngle = HelmAngle;
+			break;
+		case ETldmPadEvent::Moved:
+			HelmAngle = FMath::Clamp(HelmStartAngle + FMath::FindDeltaAngleDegrees(HelmGrabAngle, PointerAngle), -MaxHelmAngle, MaxHelmAngle);
+			break;
+		case ETldmPadEvent::Released:
+			bHelmHeld = false; // Springs back to midships in UpdateSimulation.
+			break;
+		}
+	};
+	AddToOverlay(HelmStack, HelmPad, HAlign_Fill, VAlign_Fill);
+
+	RudderText = MakeText(TEXT("Midships"), 19, TldmColors::White(), true, false, ETextJustify::Center);
+	AddShadow(RudderText);
+	UTextBlock* HelmLabel = MakeText(TEXT("HELM"), 17, TldmColors::Brass(), true, false, ETextJustify::Center);
+	AddShadow(HelmLabel);
+	UVerticalBox* HelmCol = MakeVBox();
+	AddV(HelmCol, HelmLabel, FMargin(0.f, 0.f, 0.f, 10.f), HAlign_Center);
+	AddV(HelmCol, MakeSizeBox(HelmStack, HelmSize, HelmSize), FMargin(0.f), HAlign_Center);
+	AddV(HelmCol, RudderText, FMargin(0.f, 10.f, 0.f, 0.f), HAlign_Center);
+	AddToCanvas(OperateLayer, HelmCol, FAnchors(1.f, 1.f), FMargin(-28.f, AboveBar, 0.f, 0.f), FVector2D(1.f, 1.f), true);
+
+	// ---- Mechanical triggers (centre, between the thumbs) -------------------------
+	SimTriggers = MakeVBox();
+	SimTriggers->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	AddToCanvas(OperateLayer, SimTriggers, FAnchors(0.5f, 1.f), FMargin(0.f, AboveBar - 20.f, 0.f, 0.f), FVector2D(0.5f, 1.f), true);
+}
+
+void UTldmARScreen::BuildModeSwitch(UCanvasPanel* Canvas)
+{
+	ModeRow = MakeHBox();
+	AddToCanvas(Canvas, MakeBox(TldmColors::Glass(0.82f), 40.f, FMargin(10.f), ModeRow),
+		FAnchors(0.f, 1.f, 1.f, 1.f), FMargin(24.f, -24.f, 24.f, ModeBarHeight), FVector2D(0.f, 1.f));
+}
+
+// ---------------------------------------------------------------------------
+// Dynamic content
+// ---------------------------------------------------------------------------
+
+void UTldmARScreen::RebuildModeSwitch()
+{
+	if (!ModeRow)
+	{
+		return;
+	}
+	ModeRow->ClearChildren();
+	ATldmPlayerController* PC = GetAppController();
+	const ETldmARMode Current = PC ? PC->GetMode() : ETldmARMode::Explore;
+	const bool bCanOperate = PC && PC->HasPlacedExhibit();
+
+	struct FModeItem { const TCHAR* Icon; const TCHAR* Label; ETldmARMode Mode; };
+	const FModeItem Items[] = {
+		{ TEXT("explore"), TEXT("Explore"), ETldmARMode::Explore },
+		{ TEXT("operate"), TEXT("Operate"), ETldmARMode::Operate },
+	};
+	for (const FModeItem& Item : Items)
+	{
+		const bool bActive = (Item.Mode == Current);
+		const bool bDimmed = (Item.Mode == ETldmARMode::Operate && !bCanOperate);
+		const FLinearColor Color = bActive ? TldmColors::White() : (bDimmed ? TldmColors::White(0.35f) : TldmColors::White(0.85f));
+		const ETldmARMode Target = Item.Mode;
+		UButton* Button = MakeIconButton(Item.Icon, Item.Label, 25, 46.f, bActive ? TldmColors::Brass() : TldmColors::Clear(),
+			Color, FMargin(0.f), 32.f, [PC, Target]() { if (PC) { PC->SetMode(Target); } });
+		AddH(ModeRow, Button, FMargin(4.f, 0.f), true, VAlign_Fill);
+	}
+}
+
+void UTldmARScreen::RebuildFloatingButtons()
+{
+	if (!FloatingColumn)
+	{
+		return;
+	}
+	FloatingColumn->ClearChildren();
+	ATldmPlayerController* PC = GetAppController();
+	const bool bCameraOn = PC && PC->IsCameraOn();
+
+	auto AddRound = [this](const FString& Icon, const FString& Label, float Size, const FLinearColor& Background,
+		const FLinearColor& Foreground, TFunction<void()> OnClick)
+	{
+		UButton* Button = MakeIconButton(Icon, TEXT(""), 0, Size * 0.46f, Background, Foreground, FMargin(0.f), Size * 0.5f, MoveTemp(OnClick));
+		UTextBlock* Text = MakeText(Label, 17, TldmColors::White(), true, false, ETextJustify::Center);
+		AddShadow(Text);
+		AddV(FloatingColumn, MakeSizeBox(Button, Size, Size), FMargin(0.f), HAlign_Center);
+		AddV(FloatingColumn, Text, FMargin(0.f, 6.f, 0.f, 22.f), HAlign_Center);
+	};
+
+	// Camera: cyan when live, so the state is visible at a glance.
+	AddRound(bCameraOn ? TEXT("camera") : TEXT("camera_off"), bCameraOn ? TEXT("Camera on") : TEXT("Camera"),
+		104.f, bCameraOn ? TldmColors::Cyan() : TldmColors::Glass(0.82f), bCameraOn ? TldmColors::OnAccent() : TldmColors::White(),
+		[PC]() { if (PC) { PC->ToggleCamera(); } });
+	AddRound(TEXT("reset"), TEXT("Reset"), 84.f, TldmColors::Glass(0.82f), TldmColors::White(),
+		[PC]() { if (PC) { PC->ResetView(); } });
+}
+
+void UTldmARScreen::RebuildActions(UPanelWidget* Container, bool bVertical, bool bIncludePatrol)
+{
+	ActionButtons.Reset();
+	ActionLabels.Reset();
+	ActionIcons.Reset();
+	ActionTypes.Reset();
+	if (ActionRow) { ActionRow->ClearChildren(); }
+	if (SimTriggers) { SimTriggers->ClearChildren(); }
+
+	ATldmPlayerController* PC = GetAppController();
+	ATldmExhibitActor* Exhibit = PC ? PC->GetPlacedExhibit() : nullptr;
+	if (!Exhibit || !Container)
+	{
+		return;
+	}
+
+	TArray<ETldmAction> Actions = Exhibit->GetAvailableActions();
+	if (!bIncludePatrol)
+	{
+		Actions.Remove(ETldmAction::Patrol); // Patrol is a driving mode, so it lives in Operate.
+	}
+	// Three buttons in one row need to be more compact to fit a phone's width.
+	const bool bCompact = !bVertical && Actions.Num() > 2;
+	const int32 FontSize = bCompact ? 19 : 21;
+	const float IconSize = bCompact ? 30.f : 36.f;
+	const FMargin ButtonPadding = bCompact ? FMargin(16.f, 16.f) : FMargin(24.f, 18.f);
+
+	for (const ETldmAction Action : Actions)
+	{
+		UTextBlock* Label = MakeText(Exhibit->GetActionLabel(Action, false), FontSize, TldmColors::White(), true, false, ETextJustify::Center);
+		UImage* ActionIcon = MakeIcon(ActionIconName(Action, Exhibit->IsPlane()), IconSize, TldmColors::White());
+		UHorizontalBox* Content = MakeHBox();
+		if (ActionIcon) { AddH(Content, ActionIcon, FMargin(0.f, 0.f, 10.f, 0.f)); }
+		AddH(Content, Label);
+		// White brush tinted per state in UpdateActionButtons, so labels and colours update without rebuilding.
+		UButton* Button = MakeButton(Content, TldmColors::White(), 999.f, ButtonPadding,
+			[this, PC, Action]()
+			{
+				if (PC) { PC->TriggerAction(Action); }
+				UpdateActionButtons();
+			});
+		if (UButtonSlot* ContentSlot = Cast<UButtonSlot>(Content->Slot))
+		{
+			ContentSlot->SetHorizontalAlignment(HAlign_Center);
+		}
+		ActionButtons.Add(Button);
+		ActionLabels.Add(Label);
+		ActionIcons.Add(ActionIcon);
+		ActionTypes.Add(Action);
+
+		if (bVertical)
+		{
+			AddV(Cast<UVerticalBox>(Container), MakeSizeBox(Button, 220.f, 0.f), FMargin(0.f, 0.f, 0.f, 12.f), HAlign_Center);
+		}
+		else
+		{
+			AddH(Cast<UHorizontalBox>(Container), Button, FMargin(bCompact ? 5.f : 8.f, 0.f));
+		}
+	}
+	UpdateActionButtons();
+}
+
+void UTldmARScreen::OnModeChanged()
+{
+	ATldmPlayerController* PC = GetAppController();
+	const ETldmARMode Mode = PC ? PC->GetMode() : ETldmARMode::Explore;
+
+	RebuildModeSwitch();
+	RebuildFloatingButtons();
+	if (Mode == ETldmARMode::Operate)
+	{
+		SetThrottle(0.f);
+		HelmAngle = 0.f;
+		RebuildActions(SimTriggers, true, true);
+	}
+	else
+	{
+		RebuildActions(ActionRow, false, false);
+	}
+	UpdateVisibility();
+}
+
+void UTldmARScreen::ShowHotspot(int32 Index)
+{
+	ATldmPlayerController* PC = GetAppController();
+	const ATldmExhibitActor* Exhibit = PC ? PC->GetPlacedExhibit() : nullptr;
+	if (!Exhibit || !Exhibit->GetData().Hotspots.IsValidIndex(Index) || !InfoTitle)
+	{
+		return;
+	}
+	const FTldmHotspot& Spot = Exhibit->GetData().Hotspots[Index];
+	InfoTitle->SetText(FText::FromString(Spot.Title));
+	InfoBody->SetText(FText::FromString(Spot.Body));
+	InfoPage->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), Index + 1, Exhibit->GetHotspotCount())));
+	UpdateVisibility();
+}
+
+void UTldmARScreen::HideHotspot()
+{
+	UpdateVisibility();
+}
+
+void UTldmARScreen::UpdateVisibility()
+{
+	ATldmPlayerController* PC = GetAppController();
+	if (!PC || !OperateLayer || !InfoCard || !ActionRow)
+	{
+		return;
+	}
+	const bool bOperate = (PC->GetMode() == ETldmARMode::Operate);
+	const bool bCard = PC->GetSelectedHotspot() != INDEX_NONE;
+
+	OperateLayer->SetVisibility(bOperate ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	InfoCard->SetVisibility(bCard && !bOperate ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	ActionRow->SetVisibility(!bOperate && !bCard && PC->HasPlacedExhibit() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+}
+
+void UTldmARScreen::SetThrottle(float Value)
+{
+	ThrottleValue = FMath::Clamp(Value, 0.f, 1.f);
+	if (ThrottleFill)
+	{
+		ThrottleFill->SetHeightOverride(FMath::Max(1.f, ThrottleValue * ThrottleFillMax));
+	}
+	if (ThrottleText)
+	{
+		const FString Label = ThrottleValue < 0.01f ? TEXT("STOP") : (ThrottleValue > 0.99f ? TEXT("FULL")
+			: FString::Printf(TEXT("%d%%"), FMath::RoundToInt(ThrottleValue * 100.f)));
+		ThrottleText->SetText(FText::FromString(Label));
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Tick
+// ---------------------------------------------------------------------------
+
+void UTldmARScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	Time += InDeltaTime;
+
+	UpdateStatus(InDeltaTime);
+	UpdateActionButtons();
+	UpdateSimulation(InDeltaTime);
+}
+
+void UTldmARScreen::UpdateStatus(float DeltaTime)
+{
+	ATldmPlayerController* PC = GetAppController();
+	if (!PC || !BadgeText)
+	{
+		return;
+	}
+	const ATldmARManager* AR = PC->GetARManager();
+	const bool bCameraOn = PC->IsCameraOn();
+	const ETldmTracking Tracking = (bCameraOn && AR) ? AR->GetTracking() : ETldmTracking::NotStarted;
+	const ETldmARMode Mode = PC->GetMode();
+	const ATldmExhibitActor* Exhibit = PC->GetPlacedExhibit();
+	const FTldmExhibit* Selected = PC->GetSelectedExhibit();
+
+	// ---- Status line -------------------------------------------------------------
+	if (Tracking != LastTracking || bCameraOn != bLastCameraOn)
+	{
+		LastTracking = Tracking;
+		bLastCameraOn = bCameraOn;
+		FString Label;
+		FLinearColor DotColor = TldmColors::Amber();
+		if (!bCameraOn)
+		{
+			const ETldmModelKind Kind = Selected ? Selected->GetKind() : ETldmModelKind::Helicopter;
+			Label = Kind == ETldmModelKind::Ship ? TEXT("Virtual scene: open sea")
+				: (Kind == ETldmModelKind::Plane ? TEXT("Virtual scene: airfield") : TEXT("Virtual scene: flight deck"));
+			DotColor = TldmColors::Brass();
+		}
+		else
+		{
+			switch (Tracking)
+			{
+			case ETldmTracking::NotStarted:   Label = TEXT("Camera starting"); break;
+			case ETldmTracking::Initializing: Label = TEXT("Camera starting"); break;
+			case ETldmTracking::Scanning:     Label = TEXT("Scanning surface"); break;
+			case ETldmTracking::Locked:       Label = TEXT("Surface locked"); DotColor = TldmColors::Cyan(); break;
+			case ETldmTracking::Limited:      Label = TEXT("Tracking limited"); break;
+			case ETldmTracking::Unsupported:  Label = TEXT("AR unavailable"); DotColor = TldmColors::Danger(); break;
+			}
+			if (AR && AR->IsDesktopMode())
+			{
+				Label += TEXT(" (preview)");
+			}
+		}
+		BadgeText->SetText(FText::FromString(Label));
+		BadgeDot->SetBrushColor(DotColor);
+
+		if (Tracking == ETldmTracking::Unsupported)
+		{
+			CoachTitle->SetText(FText::FromString(TEXT("AR is not available")));
+			CoachBody->SetText(FText::FromString(TEXT("This phone could not start ARCore. Turn the camera off to use the virtual scene.")));
+		}
+		else if (Tracking == ETldmTracking::Limited)
+		{
+			CoachTitle->SetText(FText::FromString(TEXT("Tracking limited")));
+			CoachBody->SetText(FText::FromString(TEXT("Move more slowly and point at a surface with more texture and light.")));
+		}
+		else
+		{
+			CoachTitle->SetText(FText::FromString(TEXT("Scan the surface")));
+			CoachBody->SetText(FText::FromString(TEXT("Move your phone slowly over a well lit table or floor until the ring turns cyan.")));
+		}
+	}
+
+	// ---- Coaching overlay --------------------------------------------------------------
+	const bool bShowCoach = bCameraOn && !Exhibit && Tracking != ETldmTracking::Locked;
+	if (bShowCoach != bCoachVisible)
+	{
+		bCoachVisible = bShowCoach;
+		CoachPanel->SetVisibility(bShowCoach ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (bShowCoach)
+	{
+		static const TCHAR* Frames[] = { TEXT("O   o   o"), TEXT("o   O   o"), TEXT("o   o   O") };
+		CoachDots->SetText(FText::FromString(Frames[static_cast<int32>(Time * 3.f) % 3]));
+	}
+
+	// ---- Contextual hint -------------------------------------------------------------
+	FString Hint;
+	if (!PC->GetActiveToast(Hint))
+	{
+		if (!Exhibit)
+		{
+			if (bCameraOn && Tracking == ETldmTracking::Locked && Selected)
+			{
+				Hint = FString::Printf(TEXT("Tap to place the %s"), *Selected->GetShortName());
+			}
+		}
+		else if (Mode == ETldmARMode::Explore && PC->GetSelectedHotspot() == INDEX_NONE)
+		{
+			// Two instructions take turns, so the pill never needs to be long.
+			Hint = (static_cast<int32>(Time / 4.f) % 2 == 0)
+				? TEXT("Drag to rotate  \u00B7  Two fingers to resize or lift")
+				: TEXT("Tap a brass pin to learn more");
+		}
+		if (bShowCoach)
+		{
+			Hint.Reset();
+		}
+	}
+	if (Hint != LastHint)
+	{
+		LastHint = Hint;
+		HintText->SetText(FText::FromString(Hint));
+		HintBox->SetVisibility(Hint.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+}
+
+void UTldmARScreen::UpdateActionButtons()
+{
+	ATldmPlayerController* PC = GetAppController();
+	const ATldmExhibitActor* Exhibit = PC ? PC->GetPlacedExhibit() : nullptr;
+	if (!Exhibit)
+	{
+		return;
+	}
+	for (int32 i = 0; i < ActionButtons.Num(); ++i)
+	{
+		const bool bActive = Exhibit->IsActionActive(ActionTypes[i]);
+		const FLinearColor Foreground = bActive ? TldmColors::OnAccent() : TldmColors::White();
+		ActionButtons[i]->SetBackgroundColor(bActive ? TldmColors::Cyan() : TldmColors::Glass(0.85f));
+		ActionLabels[i]->SetText(FText::FromString(Exhibit->GetActionLabel(ActionTypes[i], bActive)));
+		ActionLabels[i]->SetColorAndOpacity(FSlateColor(Foreground));
+		if (ActionIcons.IsValidIndex(i) && ActionIcons[i])
+		{
+			ActionIcons[i]->SetColorAndOpacity(Foreground);
+		}
+	}
+}
+
+void UTldmARScreen::UpdateSimulation(float DeltaTime)
+{
+	ATldmPlayerController* PC = GetAppController();
+	if (!PC || PC->GetMode() != ETldmARMode::Operate)
+	{
+		return;
+	}
+	const ATldmExhibitActor* Exhibit = PC->GetPlacedExhibit();
+
+	if (!bHelmHeld)
+	{
+		HelmAngle = FMath::FInterpTo(HelmAngle, 0.f, DeltaTime, 4.f);
+	}
+	if (HelmWheel)
+	{
+		HelmWheel->SetRenderTransformAngle(HelmAngle);
+	}
+	if (RudderText)
+	{
+		const int32 Degrees = FMath::RoundToInt(FMath::Abs(HelmAngle) / MaxHelmAngle * 35.f); // Real rudders max out near 35 degrees.
+		const FString Label = Degrees == 0 ? FString(TEXT("Midships"))
+			: FString::Printf(TEXT("%s %d deg"), HelmAngle > 0.f ? TEXT("Starboard") : TEXT("Port"), Degrees);
+		RudderText->SetText(FText::FromString(Label));
+	}
+
+	PC->SetSimInput(ThrottleValue, HelmAngle / MaxHelmAngle);
+
+	if (SimStats && Exhibit)
+	{
+		SimStats->SetText(FText::FromString(FString::Printf(TEXT("%d FPS   %.0f kn   HDG %03d"),
+			FMath::RoundToInt(PC->GetSmoothedFPS()), Exhibit->GetSpeedKnots(), FMath::RoundToInt(Exhibit->GetHeadingDegrees()) % 360)));
+	}
+}

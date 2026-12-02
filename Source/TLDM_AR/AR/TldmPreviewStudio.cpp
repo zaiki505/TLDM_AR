@@ -1,0 +1,131 @@
+#include "AR/TldmPreviewStudio.h"
+#include "AR/TldmExhibitActor.h"
+#include "AR/TldmColors.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	constexpr int32 RenderSize = 640;
+	constexpr float AutoRotateSpeed = 14.f; // deg/s
+}
+
+ATldmPreviewStudio::ATldmPreviewStudio()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+
+	Capture = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("Capture"));
+	Capture->SetupAttachment(Root);
+	Capture->FOVAngle = 35.f;
+	Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+	Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+	Capture->bCaptureEveryFrame = false;
+	Capture->bCaptureOnMovement = false;
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	Backdrop = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Backdrop"));
+	Backdrop->SetupAttachment(Root);
+	Backdrop->SetStaticMesh(CubeFinder.Object);
+	Backdrop->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Backdrop->SetCastShadow(false);
+}
+
+void ATldmPreviewStudio::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	RenderTarget = NewObject<UTextureRenderTarget2D>(this);
+	RenderTarget->ClearColor = TldmColors::Navy();
+	RenderTarget->InitCustomFormat(RenderSize, RenderSize, PF_B8G8R8A8, false);
+	RenderTarget->UpdateResourceImmediate(true);
+	Capture->TextureTarget = RenderTarget;
+
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+	{
+		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
+		M->SetVectorParameterValue(TEXT("Color"), TldmColors::NavySoft());
+		Backdrop->SetMaterial(0, M);
+	}
+	Capture->ShowOnlyComponents.Add(Backdrop.Get());
+}
+
+void ATldmPreviewStudio::ShowExhibit(const FTldmExhibit& Exhibit)
+{
+	if (Model && CurrentId == Exhibit.Id)
+	{
+		return;
+	}
+	if (Model)
+	{
+		Capture->ShowOnlyActors.Remove(Model.Get());
+		Model->Destroy();
+		Model = nullptr;
+	}
+
+	FActorSpawnParameters Params;
+	Params.Owner = this;
+	Model = GetWorld()->SpawnActor<ATldmExhibitActor>(ATldmExhibitActor::StaticClass(), GetActorTransform(), Params);
+	if (!Model)
+	{
+		return;
+	}
+	Model->Build(Exhibit, true);
+	Model->SetUserYaw(Yaw);
+	CurrentId = Exhibit.Id;
+
+	Capture->ShowOnlyActors.Add(Model.Get());
+	FrameCamera(Exhibit.GetKind());
+}
+
+void ATldmPreviewStudio::FrameCamera(ETldmModelKind Kind)
+{
+	// Three-quarter view from slightly above. Longer or wider models need the camera further back.
+	const bool bShip = Kind == ETldmModelKind::Ship;
+	const bool bPlane = Kind == ETldmModelKind::Plane;
+	const FVector Target(0.f, 0.f, bShip ? 12.f : (bPlane ? 17.f : 16.f));
+	const float Distance = bShip ? 135.f : (bPlane ? 150.f : 105.f);
+	const FVector ViewDir = FVector(-1.f, 0.f, 0.42f).GetSafeNormal();
+	const FVector CameraLocation = Target + ViewDir * Distance;
+	const FRotator LookAt = (Target - CameraLocation).Rotation();
+	Capture->SetRelativeLocationAndRotation(CameraLocation, LookAt);
+
+	// Backdrop: a large flat panel behind the model, square to the camera.
+	Backdrop->SetRelativeLocationAndRotation(Target - ViewDir * 160.f, LookAt);
+	Backdrop->SetRelativeScale3D(FVector(0.02f, 4.f, 4.f));
+}
+
+void ATldmPreviewStudio::SetCaptureEnabled(bool bEnabled)
+{
+	Capture->bCaptureEveryFrame = bEnabled;
+	SetActorTickEnabled(bEnabled);
+	if (Model)
+	{
+		Model->SetActorTickEnabled(bEnabled);
+	}
+}
+
+void ATldmPreviewStudio::AddYaw(float Delta)
+{
+	Yaw = FRotator::ClampAxis(Yaw + Delta);
+	if (Model)
+	{
+		Model->SetUserYaw(Yaw);
+	}
+}
+
+void ATldmPreviewStudio::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (bAutoRotate)
+	{
+		AddYaw(AutoRotateSpeed * DeltaSeconds);
+	}
+}

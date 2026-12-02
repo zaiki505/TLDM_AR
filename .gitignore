@@ -1,0 +1,44 @@
+# Unreal generated folders
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# Build output. Keep Build/Android/res (launch image and icons), ignore everything else in Build.
+Build/*
+!Build/Android/
+Build/Android/*
+!Build/Android/res/
+!Build/Android/app_icon_512.png
+
+# Packaged apps and archives
+*.apk
+*.aab
+*.obb
+*.zip
+
+# Signing keys (share privately, never commit)
+*.keystore
+*.jks
+
+# IDE files
+.vs/
+.vscode/
+.idea/
+*.sln
+*.VC.db
+*.opensdf
+*.opendb
+*.sdf
+*.suo
+*.xcworkspace
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Package output folders and Windows folder settings
+Android_ASTC/
+Android_*/
+Windows/
+desktop.ini
