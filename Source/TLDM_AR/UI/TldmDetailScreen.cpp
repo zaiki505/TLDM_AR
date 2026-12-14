@@ -187,6 +187,14 @@ UWidget* UTldmDetailScreen::MakeSkinsCard(const FTldmExhibit& Exhibit)
 		FLinearColor Secondary = TldmColors::Line();
 		Skin.GetPrimary(Primary);
 		Skin.GetSecondary(Secondary);
+		if (!bUnlocked)
+		{
+			// Locked skins are greyed out: the swatch loses its colour and the whole row fades.
+			const float PrimaryGrey = Primary.GetLuminance();
+			const float SecondaryGrey = Secondary.GetLuminance();
+			Primary = FLinearColor(PrimaryGrey, PrimaryGrey, PrimaryGrey, 1.f);
+			Secondary = FLinearColor(SecondaryGrey, SecondaryGrey, SecondaryGrey, 1.f);
+		}
 		UHorizontalBox* Swatch = MakeHBox();
 		AddH(Swatch, MakeSizeBox(MakeBox(Primary, 10.f, FMargin(0.f)), 34.f, 52.f));
 		AddH(Swatch, MakeSizeBox(MakeBox(Secondary, 10.f, FMargin(0.f)), 18.f, 52.f), FMargin(4.f, 0.f, 0.f, 0.f));
@@ -194,7 +202,7 @@ UWidget* UTldmDetailScreen::MakeSkinsCard(const FTldmExhibit& Exhibit)
 		UVerticalBox* Text = MakeVBox();
 		AddV(Text, MakeText(Skin.Name, 24, bUnlocked ? TldmColors::Heading() : TldmColors::Muted(), true, false));
 		const FString Status = bChosen ? FString(TEXT("In use"))
-			: (bUnlocked ? FString(TEXT("Tap to use")) : FString::Printf(TEXT("%d more points"), Skin.Points - Points));
+			: (bUnlocked ? FString(TEXT("Tap to use")) : FString::Printf(TEXT("Locked  \u00B7  %d more points"), Skin.Points - Points));
 		AddV(Text, MakeText(Status, 19, bChosen ? TldmColors::BrassDark() : TldmColors::Muted(), bChosen, false));
 
 		UHorizontalBox* Row = MakeHBox();
@@ -203,6 +211,10 @@ UWidget* UTldmDetailScreen::MakeSkinsCard(const FTldmExhibit& Exhibit)
 
 		UWidget* Item = MakeOutlineBox(bChosen ? TldmColors::BrassTint() : TldmColors::Clear(), bChosen ? TldmColors::Brass() : TldmColors::Line(),
 			18.f, FMargin(18.f, 14.f), Row);
+		if (!bUnlocked)
+		{
+			Item->SetRenderOpacity(0.45f);
+		}
 		if (bUnlocked && !bChosen)
 		{
 			const FString SkinId = Skin.Id;
