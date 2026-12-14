@@ -184,12 +184,13 @@ UWidget* UTldmDetailScreen::MakeProgressCard(const FTldmExhibit& Exhibit)
 
 	const bool bExplore = Progress->IsExploreDone(Exhibit.Id);
 	AddLevel(TEXT("explore"), TEXT("Level 1  \u00B7  Explore"),
-		bExplore ? TEXT("Done. Discover is unlocked.") : TEXT("Place, resize and rotate the model to unlock Discover."), bExplore);
+		bExplore ? FString(TEXT("Done. Every hotspot read."))
+			: FString::Printf(TEXT("%d of %d hotspots read. Place, resize, rotate and read them all."), Progress->GetReadCount(Exhibit.Id), Exhibit.Hotspots.Num()),
+		bExplore);
 
 	const int32 Total = Exhibit.Hotspots.Num();
 	AddLevel(TEXT("search"), TEXT("Level 2  \u00B7  Discover"),
-		bExplore ? FString::Printf(TEXT("%d of %d hotspots found, %d correct answers."), Progress->GetFoundCount(Exhibit.Id), Total, Progress->GetCorrectCount(Exhibit))
-			: FString(TEXT("Locked until Explore is done.")),
+		FString::Printf(TEXT("%d of %d correct answers. Open at any time."), Progress->GetCorrectCount(Exhibit), Total),
 		Total > 0 && Progress->GetCorrectCount(Exhibit) >= Total);
 
 	const int32 Best = Progress->GetBestMissionScore(Exhibit.Id);

@@ -19,6 +19,15 @@ class ATldmVirtualStage;
 class UARPin;
 struct FARTraceResult;
 
+/** Where the visitor is in a Level 2 (Discover) round. */
+enum class ETldmDiscoverStage : uint8
+{
+	Idle,       // no round yet
+	Finding,    // the app names a part; the visitor taps it from memory
+	Answering,  // the part is shown; its question is open
+	Finished    // every part of the round has been asked
+};
+
 /**
  * App controller. Owns page navigation, the AR page state and gesture handling.
  *
@@ -69,7 +78,7 @@ public:
 	void ResetView();
 
 	ETldmARMode GetMode() const { return Mode; }
-	/** Switches level. Discover stays locked until Explore is finished for this exhibit. */
+	/** Switches level. Every level is open at any time. Command stands the model upright again. */
 	void SetMode(ETldmARMode NewMode);
 	/** Explore and Discover both let the visitor move, resize and rotate the model. */
 	bool IsInspectMode() const { return Mode == ETldmARMode::Explore || Mode == ETldmARMode::Discover; }
@@ -81,11 +90,43 @@ public:
 	bool HasPlacedOnce() const { return bDidPlace; }
 	bool HasScaledOnce() const { return bDidScale; }
 	bool HasRotatedOnce() const { return bDidRotate; }
+	/** Level 1: hotspots read so far for this exhibit (saved across visits). */
+	int32 GetReadCount() const;
+
 	/**
 	 * Level 2: answers the question of a hotspot. Plays the success or failure cue, saves the best result
 	 * and announces any skin the new total unlocks. Returns the points result.
 	 */
 	FTldmPointsResult AnswerQuiz(int32 HotspotIndex, int32 Choice, bool& bOutCorrect);
+
+	// ---- Level 2 round: find the part from memory, then answer its question --------------
+	/** New round: every hotspot once, in a random order. Best results stay saved. */
+	void StartDiscoverRound();
+	/** Moves on to the next part. Used by Skip, by Continue after a question, and by closing the card. */
+	void NextDiscoverTarget();
+	ETldmDiscoverStage GetDiscoverStage() const { return DiscoverStage; }
+	/** Hotspot index the visitor must find now, or INDEX_NONE. */
+	int32 GetDiscoverTarget() const;
+	int32 GetDiscoverStep() const { return DiscoverStep; }
+	int32 GetDiscoverCount() const { return DiscoverOrder.Num(); }
+	/** True when the last part was found on the first try (the only find that earns points). */
+	bool WasLastFindCorrect() const { return bLastFindCorrect; }
+	/** Misses on the part asked for now. A miss costs nothing; it brings a tip. */
+	int32 GetDiscoverMisses() const { return DiscoverMisses; }
+	/** Tip after the last miss, empty before any miss. */
+	const FString& GetDiscoverTip() const { return DiscoverTip; }
+	int32 GetLastFindAward() const { return LastFindAward; }
+	int32 GetRoundFound() const { return RoundFound; }
+	int32 GetRoundCorrect() const { return RoundCorrect; }
+	int32 GetRoundPoints() const { return RoundPoints; }
+
+	// ---- Drift prompt (camera on) -------------------------------------------------------
+	/** True while the "Model drifted. Reset?" card should show. */
+	bool IsDriftPromptVisible() const { return bDriftPrompt; }
+	/** Reset button on the drift card: same as the Reset button. */
+	void AcceptDriftReset();
+	/** Keep button on the drift card: hides it and stays quiet for a short while. */
+	void DismissDriftPrompt();
 	/** Saves the skin choice and rebuilds the model and the turntable in it. */
 	void SelectSkin(const FString& SkinId);
 	const FTldmSkin* GetSelectedSkin() const;
@@ -100,6 +141,8 @@ public:
 	void TriggerAction(ETldmAction Action);
 
 	void SelectHotspot(int32 Index);
+	/** Level 1: opens the card of a hotspot, plays its part animation and counts it as read. */
+	void OpenHotspot(int32 Index);
 	void ClearHotspot();
 	int32 GetSelectedHotspot() const { return SelectedHotspot; }
 
@@ -110,8 +153,8 @@ public:
 
 	// ---- Gestures (sent by UTldmGestureLayer) -------------------------------
 	void OnGestureTap(const FVector2D& ViewportPixels);
-	/** Horizontal one-finger drag, as a fraction of screen width. */
-	void OnGestureDrag(float DeltaFraction);
+	/** One-finger drag, both axes as a fraction of screen width. Turns the model like a trackball. */
+	void OnGestureDrag(float DeltaX, float DeltaY);
 	void OnGesturePinchStart();
 	/** Two-finger update: pinch ratio, twist in degrees, vertical travel as a fraction of screen height (up = positive). */
 	void OnGesturePinch(float ScaleRatio, float AngleDeltaDegrees, float LiftFraction);
@@ -136,8 +179,15 @@ private:
 	void TickExploreChecklist();
 	void TickMission(float DeltaTime);
 	void AnnounceNewSkins(const FTldmPointsResult& Result);
-	/** Reveals in the model the hotspots this visitor already found on an earlier visit. */
-	void ApplySavedHotspots();
+	/** Level 1 shows every pin. Level 2 hides them, except the part just tapped. */
+	void ApplyHotspotMode();
+	/** Level 2: a tap while a part is being asked for. */
+	void HandleDiscoverTap(const FVector2D& ScreenPos);
+	/** Tip after a miss: first the general area, then the way to look from the part tapped, then the pin shows. */
+	FString MakeDiscoverTip(const FTldmExhibit& Exhibit, int32 Target, int32 Tapped, int32 Misses) const;
+	/** Free rotation, in degrees around the camera's up, right and forward axes. */
+	void RotateFree(float YawDegrees, float PitchDegrees, float RollDegrees);
+	void TickDrift(float DeltaTime);
 	UTldmARScreen* GetARScreen() const;
 	float GetViewportWidth() const;
 
@@ -166,7 +216,7 @@ private:
 
 	// Gesture state
 	float PinchStartScale = 1.f;
-	float PinchStartYaw = 0.f;
+	float PinchLastAngle = 0.f;   // twist so far in this pinch, for incremental roll
 	float PinchStartLift = 0.f;
 
 	FString ToastMessage;
@@ -177,6 +227,24 @@ private:
 	bool bDidScale = false;
 	bool bDidRotate = false;
 	float RotateTotal = 0.f;     // degrees turned by the visitor this visit
+
+	// Level 2 round
+	TArray<int32> DiscoverOrder;
+	int32 DiscoverStep = 0;
+	ETldmDiscoverStage DiscoverStage = ETldmDiscoverStage::Idle;
+	bool bLastFindCorrect = false;
+	int32 LastFindAward = 0;
+	int32 DiscoverMisses = 0;
+	FString DiscoverTip;
+	int32 RoundFound = 0;
+	int32 RoundCorrect = 0;
+	int32 RoundPoints = 0;
+
+	// Drift prompt
+	float DriftSeconds = 0.f;
+	float CalmSeconds = 0.f;
+	double DriftSnoozeUntil = 0.0;
+	bool bDriftPrompt = false;
 
 	// Level 3
 	FTldmMissionRun MissionRun;

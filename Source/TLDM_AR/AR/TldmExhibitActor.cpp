@@ -115,6 +115,28 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 		BuildHotspots();
 	}
 	RevealedHotspots.Init(false, Data.Hotspots.Num());
+	ComputePivotHeight();
+}
+
+void ATldmExhibitActor::ComputePivotHeight()
+{
+	// Measured once after building, while the user rotation is still upright.
+	FBox Box(ForceInit);
+	TArray<USceneComponent*> Below;
+	SimRoot->GetChildrenComponents(true, Below);
+	const FTransform PivotToWorld = ModelPivot->GetComponentTransform();
+	for (USceneComponent* Child : Below)
+	{
+		UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(Child);
+		if (!Prim || !Prim->IsVisible() || HotspotPins.Contains(Cast<UStaticMeshComponent>(Prim)))
+		{
+			continue;
+		}
+		const FBox WorldBox = Prim->CalcBounds(Prim->GetComponentTransform()).GetBox();
+		Box += PivotToWorld.InverseTransformPosition(WorldBox.Min);
+		Box += PivotToWorld.InverseTransformPosition(WorldBox.Max);
+	}
+	PivotHeight = Box.IsValid ? FMath::Clamp(static_cast<float>(Box.GetCenter().Z), 0.f, 80.f) : 15.f;
 }
 
 FLinearColor ATldmExhibitActor::Skinned(const FLinearColor& Default, bool bPrimary) const
@@ -477,6 +499,7 @@ void ATldmExhibitActor::SetUserScale(float InScale)
 {
 	UserScale = FMath::Clamp(InScale, 0.25f, 4.f);
 	ModelPivot->SetRelativeScale3D(FVector(UserScale));
+	ApplyUserRotation(); // the pivot point moves with the scale
 }
 
 void ATldmExhibitActor::SetUserLift(float InLift)
@@ -500,7 +523,31 @@ void ATldmExhibitActor::SetBaseVisible(bool bVisible)
 void ATldmExhibitActor::SetUserYaw(float InYaw)
 {
 	UserYaw = FRotator::NormalizeAxis(InYaw);
-	ModelPivot->SetRelativeRotation(FRotator(0.f, UserYaw, 0.f));
+	UserRotation = FRotator(0.f, UserYaw, 0.f).Quaternion();
+	ApplyUserRotation();
+}
+
+void ATldmExhibitActor::RotateUserWorld(const FQuat& WorldDelta)
+{
+	// Apply the turn in world space, then store it relative to the anchor, which ARCore keeps moving.
+	const FQuat ParentWorld = AnchorRoot->GetComponentQuat();
+	const FQuat NewWorld = WorldDelta * ParentWorld * UserRotation;
+	UserRotation = (ParentWorld.Inverse() * NewWorld).GetNormalized();
+	UserYaw = static_cast<float>(UserRotation.Rotator().Yaw);
+	ApplyUserRotation();
+}
+
+void ATldmExhibitActor::ApplyUserRotation()
+{
+	// Turn around the middle of the model, so tipping it forward does not swing it into the table.
+	// Upright, the offset is zero, so Command and the base disc are unchanged.
+	const FVector Middle(0.f, 0.f, PivotHeight * UserScale);
+	ModelPivot->SetRelativeLocationAndRotation(Middle - UserRotation.RotateVector(Middle), UserRotation);
+}
+
+void ATldmExhibitActor::LevelUserRotation()
+{
+	SetUserYaw(static_cast<float>(UserRotation.Rotator().Yaw));
 }
 
 // ---------------------------------------------------------------------------

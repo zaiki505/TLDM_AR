@@ -56,7 +56,7 @@ bool UTldmProgressSubsystem::IsLevelUnlocked(const FTldmExhibit& Exhibit, ETldmA
 	{
 	case ETldmARMode::Explore:  return true;
 	case ETldmARMode::Operate:  return true; // Level 3 is open from the start.
-	case ETldmARMode::Discover: return IsExploreDone(Exhibit.Id);
+	case ETldmARMode::Discover: return true; // Zaiki, 14 Dec: never lock a level.
 	}
 	return false;
 }
@@ -79,18 +79,18 @@ bool UTldmProgressSubsystem::MarkExploreDone(const FString& ExhibitId)
 }
 
 // ---------------------------------------------------------------------------
-// Level 2
+// Level 1
 // ---------------------------------------------------------------------------
 
-bool UTldmProgressSubsystem::IsHotspotFound(const FString& ExhibitId, int32 Index) const
+bool UTldmProgressSubsystem::IsHotspotRead(const FString& ExhibitId, int32 Index) const
 {
 	const FTldmExhibitProgress* P = Find(ExhibitId);
 	return P && P->FoundHotspots.Contains(Index);
 }
 
-bool UTldmProgressSubsystem::MarkHotspotFound(const FString& ExhibitId, int32 Index)
+bool UTldmProgressSubsystem::MarkHotspotRead(const FString& ExhibitId, int32 Index)
 {
-	if (!SaveData || Index < 0 || IsHotspotFound(ExhibitId, Index))
+	if (!SaveData || Index < 0 || IsHotspotRead(ExhibitId, Index))
 	{
 		return false;
 	}
@@ -99,10 +99,40 @@ bool UTldmProgressSubsystem::MarkHotspotFound(const FString& ExhibitId, int32 In
 	return true;
 }
 
-int32 UTldmProgressSubsystem::GetFoundCount(const FString& ExhibitId) const
+int32 UTldmProgressSubsystem::GetReadCount(const FString& ExhibitId) const
 {
 	const FTldmExhibitProgress* P = Find(ExhibitId);
 	return P ? P->FoundHotspots.Num() : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Level 2
+// ---------------------------------------------------------------------------
+
+int32 UTldmProgressSubsystem::GetFindPoints(const FString& ExhibitId, int32 Index) const
+{
+	const FTldmExhibitProgress* P = Find(ExhibitId);
+	return (P && P->FindPoints.IsValidIndex(Index)) ? P->FindPoints[Index] : -1;
+}
+
+FTldmPointsResult UTldmProgressSubsystem::RecordFind(const FTldmExhibit& Exhibit, int32 Index, bool bCorrect)
+{
+	const int32 OldTotal = GetTotalPoints();
+	if (!SaveData || !Exhibit.Hotspots.IsValidIndex(Index))
+	{
+		return FinishAward(OldTotal, 0);
+	}
+	const int32 Earned = bCorrect ? FMath::Max(0, Exhibit.Hotspots[Index].Quiz.FindPoints) : 0;
+	FTldmExhibitProgress& P = Edit(Exhibit.Id);
+	while (P.FindPoints.Num() <= Index)
+	{
+		P.FindPoints.Add(-1);
+	}
+	const int32 Old = P.FindPoints[Index];
+	const int32 Awarded = FMath::Max(0, Earned - FMath::Max(0, Old));
+	P.FindPoints[Index] = FMath::Max(Old, Earned);
+	Save();
+	return FinishAward(OldTotal, Awarded);
 }
 
 int32 UTldmProgressSubsystem::GetAnswerPoints(const FString& ExhibitId, int32 Index) const
@@ -207,6 +237,10 @@ int32 UTldmProgressSubsystem::GetExhibitPoints(const FString& ExhibitId) const
 	}
 	int32 Sum = P->BestMissionScore;
 	for (const int32 Points : P->AnswerPoints)
+	{
+		Sum += FMath::Max(0, Points);
+	}
+	for (const int32 Points : P->FindPoints)
 	{
 		Sum += FMath::Max(0, Points);
 	}

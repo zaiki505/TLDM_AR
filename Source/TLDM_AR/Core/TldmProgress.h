@@ -12,11 +12,17 @@ struct FTldmExhibitProgress
 {
 	GENERATED_BODY()
 
-	/** Level 1 finished: placed, resized and rotated once. Unlocks Level 2. */
+	/** Level 1 checklist finished: placed, resized, rotated and every hotspot read. Levels never lock. */
 	UPROPERTY(SaveGame) bool bExploreDone = false;
 
-	/** Level 2: hotspot indices the visitor has revealed. */
+	/** Level 1: hotspot indices the visitor has opened and read. (Name kept so older saves still load.) */
 	UPROPERTY(SaveGame) TArray<int32> FoundHotspots;
+
+	/**
+	 * Level 2: best result for finding each part from memory. -1 = not tried, 0 = wrong first tap,
+	 * > 0 = points earned for a right first tap.
+	 */
+	UPROPERTY(SaveGame) TArray<int32> FindPoints;
 
 	/**
 	 * Level 2: best result per hotspot index. -1 = not answered yet, 0 = answered wrong, > 0 = points earned.
@@ -55,7 +61,8 @@ struct FTldmPointsResult
 };
 
 /**
- * Level manager (CR-01): unlock state, points and skins for every exhibit, saved on the device.
+ * Level manager (CR-01): level progress, points and skins for every exhibit, saved on the device.
+ * All three levels are open from the start; progress only guides the visitor and earns points.
  * Reset in the AR page never touches this. Progress is only cleared by "Reset progress" in About.
  */
 UCLASS()
@@ -69,14 +76,20 @@ public:
 	// ---- Levels ---------------------------------------------------------------
 	bool IsLevelUnlocked(const FTldmExhibit& Exhibit, ETldmARMode Level) const;
 	bool IsExploreDone(const FString& ExhibitId) const;
-	/** Returns true the first time, when Level 2 becomes unlocked. */
+	/** Returns true the first time the Level 1 checklist is finished. */
 	bool MarkExploreDone(const FString& ExhibitId);
 
-	// ---- Level 2: hotspots and questions ----------------------------------------
-	bool IsHotspotFound(const FString& ExhibitId, int32 Index) const;
-	/** Returns true if the hotspot was hidden until now. */
-	bool MarkHotspotFound(const FString& ExhibitId, int32 Index);
-	int32 GetFoundCount(const FString& ExhibitId) const;
+	// ---- Level 1: reading hotspots -------------------------------------------------
+	bool IsHotspotRead(const FString& ExhibitId, int32 Index) const;
+	/** Returns true if the visitor had not read this hotspot before. */
+	bool MarkHotspotRead(const FString& ExhibitId, int32 Index);
+	int32 GetReadCount(const FString& ExhibitId) const;
+
+	// ---- Level 2: find the part, then answer its question ---------------------------
+	/** -1 = not tried, 0 = wrong first tap, > 0 = points earned. */
+	int32 GetFindPoints(const FString& ExhibitId, int32 Index) const;
+	/** Records a find attempt. Points are only added when this beats the saved result for that part. */
+	FTldmPointsResult RecordFind(const FTldmExhibit& Exhibit, int32 Index, bool bCorrect);
 	/** -1 = not answered, 0 = answered wrong, > 0 = points earned. */
 	int32 GetAnswerPoints(const FString& ExhibitId, int32 Index) const;
 	int32 GetAnsweredCount(const FTldmExhibit& Exhibit) const;

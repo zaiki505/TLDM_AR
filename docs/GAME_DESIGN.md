@@ -4,23 +4,41 @@ Change request CR-01 turns the AR viewer into a three-level game. Every exhibit 
 
 | Level | Tab | Visitor goal | Unlock | Reward |
 |---|---|---|---|---|
-| 1 | Explore | Learn the AR controls | Open | Unlocks Level 2 |
-| 2 | Discover | Find hidden hotspots, answer one question each | Finish Level 1 | 100 points per correct answer |
-| 3 | Command | Finish a timed mission | Open from the start | Up to 500 points per mission |
+| 1 | Explore | Learn and explore: move the model freely and read every hotspot | Open | No points; prepares the visitor for Level 2 |
+| 2 | Discover | Find each named part from memory, then answer its question | Open | 50 points for a first-try find, 100 per correct answer |
+| 3 | Command | Finish a timed mission | Open | Up to 500 points per mission |
+
+No level ever locks. The visitor can switch between all three tabs at any time.
 
 Points from Level 2 and Level 3 add up across all exhibits. More points unlock more skin options. There are no stars, ranks or badges.
 
 ## Level 1: Explore
 
-A checklist on the HUD ticks off three steps: place the model, pinch to resize (12 % change or more) and rotate (30 degrees or more, by drag or twist). In the virtual scene the model is placed automatically, so that step is already ticked. When all three are done, Discover unlocks for that exhibit and the unlock cue plays. The visitor cannot fail this level. No pins are shown in Level 1.
+Brass pins are visible on the model. Tapping a pin opens the interpretive card, plays the part animation and counts the hotspot as read. The arrows on the card step through every hotspot. A checklist on the HUD ticks off four steps: place the model, pinch to resize (12 % change or more), rotate (30 degrees or more in total) and read all five hotspots. In the virtual scene the model is placed automatically, so that step is already ticked. When all four are done the cue plays and the panel suggests Discover. Nothing is locked or unlocked, and the visitor cannot fail this level. Read hotspots are saved, so a returning visitor keeps them.
+
+### Free movement (Explore and Discover)
+
+- One-finger drag turns the model like a trackball: sideways turns it left and right, up and down tips it towards or away from the viewer. The turn uses the camera's axes, so it follows the finger from any viewing angle. The model turns around its middle, not its base.
+- Two-finger twist rolls the model around the line of sight. Pinch resizes it (0.25x to 4x), and moving two fingers up or down lifts it (0 to 60 cm).
+- Command stands the vehicle upright again and keeps its facing, because the vehicle has to drive on the surface.
+- Placing works as before: aim at a surface and tap. Reset also works as before.
+- With the camera on, a card asks "Model drifted. Reset?" when the model's anchor stays more than 30 cm from every tracked floor or table for 2 seconds, when ARCore stops tracking the anchor, or when the anchor leaves the camera view. **Reset** clears the placement, as the Reset button does. **Keep** hides the card for 15 seconds. The card also hides by itself once the model is back in place. The app never resets on its own.
 
 ## Level 2: Discover
 
-The five hotspots on each vehicle start hidden. Tapping near a part reveals the nearest hidden hotspot within 16 % of the screen width. The part animation plays, the info card opens, and the visitor can answer one multiple-choice question.
+The pins are hidden. Each round asks for every hotspot once, in a random order. The panel names one part, for example "Tap the Radar Mast". The visitor turns the model as needed and taps that part from memory. The nearest part within 16 % of the screen width counts as the tap.
+
+- Found on the first tap: +50 points (`findPoints` in the quiz, default 50). The part animation plays and the card opens with the part's question.
+- A wrong tap costs nothing. The panel names the part that was tapped and gives a tip. The first tip gives the general area (towards the bow or nose, the middle, the stern or tail, or high up). The second tip gives the direction from the tapped part. After the third miss the brass pin of the right part appears. A find after a miss earns no find points but the question still counts in full.
+- **Skip** moves to the next part. Closing the card also moves on.
+- The card text stays hidden until the question is answered, since it would give the answer away.
+
+After the find, the multiple-choice question for that part:
 
 - Correct: +100 points (the `points` value of the quiz).
 - Wrong: the correct answer is shown and no points are given, so the fact is still learned.
-- Only the best result per question counts, so replaying cannot farm points. A missed question can be retried for its points.
+- Only the best result per find and per question counts, so replaying cannot farm points. A missed find or question can be retried in a later round for its points.
+- When every part has been asked, the panel shows the round result (first-try finds, correct answers, new points) and a **Play again** button.
 
 Part animations, set per hotspot with `animation`:
 
@@ -83,10 +101,10 @@ Progress is saved on the phone (save slot `TldmProgress`) with `UTldmProgressSub
 | File | Role |
 |---|---|
 | `Core/TldmTypes.h` | Level enum, quiz, mission and skin data |
-| `Core/TldmProgress.*` | Level manager: unlocks, points, skins, save file |
+| `Core/TldmProgress.*` | Level manager: read hotspots, finds, answers, points, skins, save file |
 | `Core/TldmMission.*` | Runs a timed mission and scores it |
-| `Core/TldmPlayerController.cpp` | Level switching, Level 1 checklist, tap to reveal, quiz answers, mission events and sounds |
-| `AR/TldmExhibitActor.cpp` | Hidden pins, part animations, mission markers, skin colours |
-| `UI/TldmARScreen.cpp` | Level tabs, checklist, quiz card, mission card, points chip |
+| `Core/TldmPlayerController.cpp` | Level switching, free rotation, drift prompt, Level 1 checklist, Level 2 rounds and tips, quiz answers, mission events and sounds |
+| `AR/TldmExhibitActor.cpp` | Free rotation around the model's middle, hidden pins, part animations, mission markers, skin colours |
+| `UI/TldmARScreen.cpp` | Level tabs, checklist, part prompt and tips, quiz card, drift card, mission card, points chip |
 | `UI/TldmDetailScreen.cpp` | Progress and skin picker on the exhibit page |
 | `Core/TldmGameInstance.cpp` | Sound cues and music (see [AUDIO.md](AUDIO.md)) |

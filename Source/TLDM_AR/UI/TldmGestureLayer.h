@@ -14,7 +14,7 @@ class ATldmPlayerController;
  * own pointer index, reliably, on every platform. HUD buttons sit on top of this layer,
  * so they still get their own taps; only touches on empty screen reach the gestures.
  *
- * Recognises: tap, one-finger horizontal drag, two-finger pinch + twist + vertical lift, mouse wheel.
+ * Recognises: tap, one-finger drag in any direction, two-finger pinch + twist + vertical lift, mouse wheel.
  */
 UCLASS()
 class TLDM_AR_API UTldmGestureLayer : public UUserWidget

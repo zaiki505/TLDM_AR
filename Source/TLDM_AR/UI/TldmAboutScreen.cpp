@@ -45,16 +45,16 @@ void UTldmAboutScreen::BuildUI(UCanvasPanel* Root)
 	AddV(Guide, MakeInfoRow(TEXT("camera"), TEXT("Camera"),
 		TEXT("Off: the exhibit appears in a virtual scene. On: aim at a floor, wait for the cyan ring, then tap to place.")));
 	AddV(Guide, MakeInfoRow(TEXT("explore"), TEXT("Level 1: Explore"),
-		TEXT("Learn the controls. Place the model, pinch to resize and drag or twist to rotate. Finishing the checklist unlocks Discover.")),
+		TEXT("Learn and explore. Place the model, pinch to resize, drag to turn it any way and twist to roll it. Tap the brass pins to read about each part.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
 	AddV(Guide, MakeInfoRow(TEXT("search"), TEXT("Level 2: Discover"),
-		TEXT("Five hotspots are hidden on each vehicle. Tap a part to reveal one and watch it move, then answer its question. Each correct answer earns 100 points.")),
+		TEXT("Test your memory. The pins are hidden and the app names a part. Tap it on the model, then answer its question. A first-try find earns 50 points and a correct answer earns 100. A miss costs nothing and brings a tip.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
 	AddV(Guide, MakeInfoRow(TEXT("operate"), TEXT("Level 3: Command"),
-		TEXT("Open from the start. Left thumb sets the throttle, right thumb turns the helm. Start the timed mission to earn points, or drive freely.")),
+		TEXT("Left thumb sets the throttle, right thumb turns the helm. Start the timed mission to earn points, or drive freely.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
 	AddV(Guide, MakeInfoRow(TEXT("ar"), TEXT("Points and skins"),
-		TEXT("Points from Discover and Command add up across all exhibits. More points unlock more skin options on each exhibit page.")),
+		TEXT("Every level is open from the start. Points from Discover and Command add up across all exhibits. More points unlock more skin options on each exhibit page.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
 	AddV(Guide, MakeInfoRow(TEXT("reset"), TEXT("Reset"),
 		TEXT("Clears the placement if tracking drifts. In the virtual scene it restores the original view. In Command it brings the vehicle back to centre. It never clears your progress.")),
@@ -131,7 +131,7 @@ UWidget* UTldmAboutScreen::MakeSettings()
 
 	// Game progress
 	AddV(Box, MakeText(TEXT("Game progress"), 24, TldmColors::Heading(), true));
-	AddV(Box, MakeText(TEXT("Points, unlocked levels and skins are saved on this phone. Clearing them starts every exhibit again from Level 1."),
+	AddV(Box, MakeText(TEXT("Points, level progress and skins are saved on this phone. Clearing them starts every exhibit again from Level 1."),
 		20, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 14.f));
 	// Two taps, so a stray touch cannot wipe a visitor's progress.
 	UTextBlock* ResetLabel = MakeText(TEXT("Reset progress"), 21, TldmColors::Danger(), true, false);

@@ -51,6 +51,12 @@ public:
 
 	void SetReticleWanted(bool bWanted) { bReticleWanted = bWanted; }
 
+	/**
+	 * True if a tracked floor or table plane lies within MaxDistance (cm) of WorldPoint.
+	 * Used to notice a model that has drifted away from the real surface. Always true on desktop.
+	 */
+	bool IsNearTrackedSurface(const FVector& WorldPoint, float MaxDistance) const;
+
 private:
 	void UpdateTracking(float DeltaSeconds);
 	void UpdateReticle();

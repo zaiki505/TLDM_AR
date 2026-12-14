@@ -21,9 +21,10 @@ class UImage;
  *   Top bar       back, exhibit name, scene / tracking status
  *   Hint pill     one contextual instruction at a time
  *   Right edge    floating Camera and Reset buttons (shared by both modes)
- *   Level panel   Level 1 checklist or Level 2 progress (top left, below the hint)
+ *   Level panel   Level 1 checklist, or the Level 2 part to find with tips (top left, below the hint)
  *   Explore       animation buttons, above the level switch
- *   Discover      interpretive card with the hotspot question (Level 2)
+ *   Card          interpretive card: hotspot text (Level 1), or found part and its question (Level 2)
+ *   Drift card    "Model drifted. Reset?" when the camera is on and the model left its surface or the view
  *   Command       status banner, mission card, throttle (left thumb), helm (right thumb), triggers (centre)
  *   Bottom        three-level switch: Explore | Discover | Command
  *
@@ -55,7 +56,7 @@ private:
 	void RefreshPoints();
 	void RebuildQuizArea();
 	void UpdateMissionHud();
-	/** Next or previous hotspot the visitor has already found. */
+	/** Next or previous hotspot (Level 1). */
 	void StepHotspot(int32 Direction);
 	/** Pill button that squashes under the thumb. */
 	UWidget* MakeHudButton(const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, TFunction<void()> OnClick);
@@ -66,6 +67,8 @@ private:
 	void BuildExplorePanel(UCanvasPanel* Canvas);
 	void BuildOperatePanel(UCanvasPanel* Canvas);
 	void BuildModeSwitch(UCanvasPanel* Canvas);
+	/** "Model drifted. Reset?" card, camera on only. */
+	void BuildDriftCard(UCanvasPanel* Canvas);
 
 	void RebuildModeSwitch();
 	void RebuildFloatingButtons();
@@ -102,6 +105,9 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> CoachDots;
 	UPROPERTY() TObjectPtr<UWidget> HintBox;
 	UPROPERTY() TObjectPtr<UTextBlock> HintText;
+
+	// Drift prompt
+	UPROPERTY() TObjectPtr<UWidget> DriftCard;
 
 	// Floating camera / reset
 	UPROPERTY() TObjectPtr<UVerticalBox> FloatingColumn;

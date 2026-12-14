@@ -40,8 +40,16 @@ public:
 	// User transform (Transform mode)
 	void SetUserScale(float InScale);
 	float GetUserScale() const { return UserScale; }
+	/** Upright model facing InYaw. Clears any tilt. */
 	void SetUserYaw(float InYaw);
 	float GetUserYaw() const { return UserYaw; }
+	/**
+	 * Free rotation (Explore and Discover): turns the model by a rotation given in world space,
+	 * for example around the camera's up, right or forward axis.
+	 */
+	void RotateUserWorld(const FQuat& WorldDelta);
+	/** Removes tilt and roll and keeps the facing. Used before driving in Command. */
+	void LevelUserRotation();
 	/** Raises the model above its base, in model-space cm (Explore mode, two-finger drag). */
 	void SetUserLift(float InLift);
 	float GetUserLift() const { return UserLift; }
@@ -115,6 +123,10 @@ private:
 	bool BuildCustomMesh();
 	void BuildHotspots();
 	void ClearModel();
+	/** Height of the middle of the model above its base, so free rotation turns it in place. */
+	void ComputePivotHeight();
+	/** Applies UserRotation and keeps the pivot point still while the model tips or rolls. */
+	void ApplyUserRotation();
 
 	void TickAnimations(float DeltaSeconds);
 	void TickMovement(float DeltaSeconds);
@@ -165,7 +177,9 @@ private:
 	// User transform
 	float UserScale = 1.f;
 	float UserYaw = 0.f;
+	FQuat UserRotation = FQuat::Identity;  // ModelPivot relative rotation
 	float UserLift = 0.f;
+	float PivotHeight = 15.f;              // model-space cm: free rotation turns around this point, not the base
 
 	// Animation state
 	float Time = 0.f;

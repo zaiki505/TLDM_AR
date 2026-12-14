@@ -17,10 +17,10 @@ enum class ETldmScreen : uint8
 
 /**
  * The three AR page modes. Each one is a game level (CR-01, v1.3.0).
- * Explore  (Level 1): learn the AR controls. Place, resize and rotate the model; a checklist tracks each step.
- * Discover (Level 2): tap parts of the model to reveal hidden hotspots, watch the part move, answer one question each.
- *                     Unlocked by finishing Explore for that exhibit.
- * Operate  (Level 3, shown as "Command"): drive the vehicle, with an optional timed mission. Open from the start.
+ * All three are open from the start.
+ * Explore  (Level 1): learn and explore. Place, resize and rotate the model freely; brass pins are visible, tap to read.
+ * Discover (Level 2): pins are hidden. The app names a part; the visitor taps it from memory, then answers its question.
+ * Operate  (Level 3, shown as "Command"): drive the vehicle, with an optional timed mission.
  */
 UENUM(BlueprintType)
 enum class ETldmARMode : uint8
@@ -120,6 +120,10 @@ struct FTldmQuiz
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quiz")
 	int32 Points = 100;
 
+	/** Level 2: points for tapping the right part on the first try, before the question. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quiz")
+	int32 FindPoints = 50;
+
 	bool IsValid() const { return !Question.IsEmpty() && Choices.Num() >= 2 && Choices.IsValidIndex(Answer); }
 };
 
@@ -140,7 +144,7 @@ struct FTldmHotspot
 	FVector Offset = FVector::ZeroVector;
 
 	/**
-	 * Part animation played when the hotspot is found in Discover:
+	 * Part animation played when the hotspot is opened in Explore or found in Discover:
 	 * "Rotor", "Radar", "Sonar", "Flaps", "Gun", "Lift" or "Pulse" (default, a glow on the pin).
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hotspot")
