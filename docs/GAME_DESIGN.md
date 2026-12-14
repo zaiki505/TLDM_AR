@@ -1,0 +1,110 @@
+# Game levels (CR-01, version 1.3.0)
+
+Change request CR-01 turns the AR viewer into a three-level game. Every exhibit follows the same path, and all of it is set up in `Content/Data/Exhibits.json`, so a fourth exhibit needs data and a model, not new code.
+
+| Level | Tab | Visitor goal | Unlock | Reward |
+|---|---|---|---|---|
+| 1 | Explore | Learn and explore: move the model freely and read every hotspot | Open | No points; prepares the visitor for Level 2 |
+| 2 | Discover | Find each named part from memory, then answer its question | Open | 50 points for a first-try find, 100 per correct answer |
+| 3 | Command | Finish a timed mission | Open | Up to 500 points per mission |
+
+No level ever locks. The visitor can switch between all three tabs at any time.
+
+Each vehicle has its own points pool. Points from Level 2 and Level 3 on a vehicle count only for that vehicle, and only they unlock that vehicle's skins. The thresholds are the same for every vehicle (0, 300, 700 and 1200). The most one vehicle can earn is 5 x 150 + 500 = 1250 points, so Gold needs a fast mission run. There are no stars, ranks or badges. About > Your profile shows the sum over all vehicles, what the visitor has learned and what to try next.
+
+## Level 1: Explore
+
+Brass pins are visible on the model. Tapping a pin opens the interpretive card, plays the part animation and counts the hotspot as read. The arrows on the card step through every hotspot. A checklist on the HUD ticks off four steps: place the model, pinch to resize (12 % change or more), rotate (30 degrees or more in total) and read all five hotspots. In the virtual scene the model is placed automatically, so that step is already ticked. When all four are done the cue plays and the panel suggests Discover. Nothing is locked or unlocked, and the visitor cannot fail this level. Read hotspots are saved, so a returning visitor keeps them.
+
+### Moving the model (Explore and Discover)
+
+- One-finger sideways drag turns the model left and right. The model always stays upright on its surface.
+- Two-finger twist also turns it left and right. Pinch resizes it (0.25x to 4x), and moving two fingers up or down lifts it (0 to 60 cm).
+- Placing works as before: aim at a surface and tap. Reset also works as before.
+- With the camera on, a card asks "Model drifted. Reset?" when the model's anchor stays more than 30 cm from every tracked floor or table for 2 seconds, when ARCore stops tracking the anchor, or when the anchor leaves the camera view. **Reset** clears the placement, as the Reset button does. **Keep** hides the card for 15 seconds. The card also hides by itself once the model is back in place. The app never resets on its own.
+
+## Level 2: Discover
+
+The pins are hidden. Each round asks for every hotspot once, in a random order. The panel names one part, for example "Tap the Radar Mast". The visitor turns the model as needed and taps that part from memory. The nearest part within 16 % of the screen width counts as the tap.
+
+- Found on the first tap: +50 points (`findPoints` in the quiz, default 50). The part animation plays and the card opens with the part's question.
+- A wrong tap costs nothing. The panel names the part that was tapped and gives a tip. The first tip gives the general area (towards the bow or nose, the middle, the stern or tail, or high up). The second tip gives the direction from the tapped part. After the third miss the brass pin of the right part appears. A find after a miss earns no find points but the question still counts in full.
+- **Skip** moves to the next part. Closing the card also moves on.
+- The card text stays hidden until the question is answered, since it would give the answer away.
+
+After the find, the multiple-choice question for that part:
+
+- Correct: +100 points (the `points` value of the quiz).
+- Wrong: the correct answer is shown and no points are given, so the fact is still learned.
+- Only the best result per find and per question counts, so replaying cannot farm points. A missed find or question can be retried in a later round for its points.
+- When every part has been asked, the panel shows the round result (first-try finds, correct answers, new points) and a **Play again** button.
+
+Part animations, set per hotspot with `animation`:
+
+| Value | What moves | Exhibits |
+|---|---|---|
+| `Rotor` | Main and tail rotor, or both propellers | Wasp, Twin Pioneer |
+| `Radar` | Radar antenna sweeps | Patrol vessel |
+| `Sonar` | Sonar ring pulses out | Patrol vessel |
+| `Gun` | Forward gun trains left and right | Patrol vessel |
+| `Flaps` | Flaps lower, then rise again | Twin Pioneer |
+| `Pulse` (default) | The pin glows and swells | Any |
+
+Only one part animation runs at a time, to protect the 30 FPS target.
+
+## Level 3: Command
+
+Command is the v1.2.0 Operate mode with a mission card on top. **Start mission** re-centres the vehicle, shows the markers and starts the timer. The active marker turns cyan. Finished markers disappear. **Free drive** hides the card for normal driving.
+
+Score = `points` + `timeBonus` x (time left / time limit). The best score per exhibit is kept.
+
+| Exhibit | Mission | Steps | Time |
+|---|---|---|---|
+| RMN Patrol Vessel | Harbour Patrol | 4 buoys, then radar on near the target ship | 120 s |
+| Westland Wasp HAS.1 | Deck Landing | Take off, hover 3 s over the marker, land on the deck | 90 s |
+| Twin Pioneer CC Mk1 | Short Field Landing | 4 aerial markers, then land and stop in the strip | 150 s |
+
+### Mission step types
+
+Positions are centimetres in model space, measured from where the vehicle starts. X points ahead of the start, Y to the right. The vehicle steers home beyond about 110 cm, so keep markers inside 90 cm.
+
+| `type` | Done when | Fields used |
+|---|---|---|
+| `Reach` | Within `radius` of `location`. With `minAltitude` above 0 it must be flying, and the marker is an aerial hoop at `location.z`. Without it, the marker is a buoy. | `location`, `radius`, `minAltitude` |
+| `TakeOff` | Altitude above `minAltitude` (default 15) | `minAltitude` |
+| `Hover` | Airborne within `radius` for `holdSeconds` | `location`, `radius`, `minAltitude`, `holdSeconds` |
+| `Land` | On the ground, nearly stopped, within `radius` | `location`, `radius` |
+| `Radar` | Radar on and within `radius` of the target ship | `location`, `radius` |
+
+Any step can also use `holdSeconds`. Tune `timeLimit` after testing with visitors (risk register: at least 3 people outside the team).
+
+## Skins
+
+Skins are listed once in `Exhibits.json` under `skins` and offered on every exhibit. Each exhibit unlocks them with its own points. The first one should need 0 points.
+
+```json
+{ "id": "gold", "name": "Gold", "points": 1200, "primary": "#C9A24A", "secondary": "#2A2A2A",
+  "materials": { "westland-wasp": "/Game/Models/MI_Wasp_Gold.MI_Wasp_Gold" } }
+```
+
+- Placeholder models: `primary` recolours the hull or body, `secondary` the superstructure, stores or cheatline.
+- Blender models: if `materials` has an entry for the exhibit id, that material replaces every slot on the mesh. Otherwise any material with a vector parameter named `SkinColor` is tinted with `primary`. Materials without that parameter keep their look.
+- Visitors choose a skin on the exhibit page, which also previews it on the turntable, or tap the Skin button in AR to switch to the next unlocked skin on the placed model.
+
+## Saved progress
+
+Progress is saved on the phone (save slot `TldmProgress`) with `UTldmProgressSubsystem` in `Source/TLDM_AR/Core/TldmProgress.cpp`. The app stays offline. The AR Reset button never clears progress. **About > Settings > Reset progress** (two taps) clears it, for example between museum demo sessions.
+
+## Code map
+
+| File | Role |
+|---|---|
+| `Core/TldmTypes.h` | Level enum, quiz, mission and skin data |
+| `Core/TldmProgress.*` | Level manager: read hotspots, finds, answers, points, skins, save file |
+| `Core/TldmMission.*` | Runs a timed mission and scores it |
+| `Core/TldmPlayerController.cpp` | Level switching, turning, drift prompt, Level 1 checklist, Level 2 rounds and tips, quiz answers, mission events and sounds |
+| `AR/TldmExhibitActor.cpp` | Hidden pins, part animations, mission markers, skin colours |
+| `UI/TldmARScreen.cpp` | Level tabs, checklist, part prompt and tips, quiz card, drift card, mission card, points chip |
+| `UI/TldmDetailScreen.cpp` | This vehicle's progress, points and skin picker on the exhibit page |
+| `UI/TldmAboutScreen.cpp` | About main page and its sub pages: Your profile, How to play, Settings, Team and course |
+| `Core/TldmGameInstance.cpp` | Sound cues and music (see [AUDIO.md](AUDIO.md)) |

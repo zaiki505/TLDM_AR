@@ -6,6 +6,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Components/BackgroundBlur.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
@@ -26,6 +27,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Styling/SlateTypes.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 
 namespace
 {
@@ -68,14 +70,25 @@ void UTldmScreen::InitScreen(ATldmPlayerController* InController)
 
 namespace
 {
-	constexpr float TransitionSeconds = 0.28f;
-	constexpr float SlideDistance = 80.f;
+	constexpr float FadeSeconds = 0.28f;
+	constexpr float SlideSeconds = 0.38f;
 	constexpr float RiseDistance = 36.f;
+	/** The page underneath moves a little the other way, which reads as depth (parallax). */
+	constexpr float UnderParallax = 0.28f;
 
-	float EaseOutCubic(float T)
+	constexpr float PressScale = 0.92f;
+
+	constexpr float GlassBlurStrength = 14.f;
+
+	float EaseOutQuart(float T)
 	{
 		const float U = 1.f - FMath::Clamp(T, 0.f, 1.f);
-		return 1.f - U * U * U;
+		return 1.f - U * U * U * U;
+	}
+
+	bool IsSlide(ETldmTransition Transition)
+	{
+		return Transition == ETldmTransition::SlideForward || Transition == ETldmTransition::SlideBack;
 	}
 }
 
@@ -107,41 +120,70 @@ void UTldmScreen::PlayExit(ETldmTransition Transition)
 	TransitionTime = 0.f;
 }
 
+float UTldmScreen::GetPageWidth() const
+{
+	// Viewport size in slate units, so the slide covers exactly one screen width at any DPI.
+	const float Scale = UWidgetLayoutLibrary::GetViewportScale(this);
+	const FVector2D Size = UWidgetLayoutLibrary::GetViewportSize(const_cast<UTldmScreen*>(this));
+	if (Scale > 0.f && Size.X > 0.f)
+	{
+		return static_cast<float>(Size.X) / Scale;
+	}
+	const float Cached = static_cast<float>(GetCachedGeometry().GetLocalSize().X);
+	return Cached > 0.f ? Cached : 1080.f;
+}
+
 void UTldmScreen::ApplyTransition(float Alpha)
 {
 	// Alpha 0 -> 1 is the progress of the current enter or exit.
-	const float Eased = EaseOutCubic(Alpha);
-	const float Visible = bExiting ? 1.f - Eased : Eased;
-	SetRenderOpacity(Visible);
-
+	// Slide-over: the page on top covers the whole screen width; the page under it shifts slightly.
+	const float Eased = EaseOutQuart(Alpha);
+	const float Width = GetPageWidth();
+	float Opacity = 1.f;
 	FVector2D Offset = FVector2D::ZeroVector;
+	bool bOnTop = false;
+
 	switch (ActiveTransition)
 	{
 	case ETldmTransition::SlideForward:
-		// Enter from the right, leave to the left.
-		Offset.X = bExiting ? -SlideDistance * 0.5f * Eased : SlideDistance * (1.f - Eased);
+		// New page slides in from the right over the old one.
+		bOnTop = !bExiting;
+		Offset.X = bExiting ? -UnderParallax * Width * Eased : Width * (1.f - Eased);
 		break;
 	case ETldmTransition::SlideBack:
-		Offset.X = bExiting ? SlideDistance * 0.5f * Eased : -SlideDistance * (1.f - Eased);
+		// Old page slides away to the right, uncovering the new one underneath.
+		bOnTop = bExiting;
+		Offset.X = bExiting ? Width * Eased : -UnderParallax * Width * (1.f - Eased);
 		break;
 	case ETldmTransition::Rise:
+		Opacity = bExiting ? 1.f - Eased : Eased;
 		Offset.Y = bExiting ? 0.f : RiseDistance * (1.f - Eased);
 		break;
 	default:
+		Opacity = bExiting ? 1.f - Eased : Eased;
 		break;
 	}
+	SetRenderOpacity(Opacity);
 	SetRenderTranslation(Offset);
+
+	if (EdgeShadow)
+	{
+		EdgeShadow->SetVisibility(bOnTop && Alpha < 1.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 }
 
 void UTldmScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	TickSprings(InDeltaTime);
+	TickGlass();
+
 	if (TransitionTime < 0.f)
 	{
 		return;
 	}
 	TransitionTime += InDeltaTime;
-	const float Alpha = TransitionTime / TransitionSeconds;
+	const float Alpha = TransitionTime / (IsSlide(ActiveTransition) ? SlideSeconds : FadeSeconds);
 	ApplyTransition(Alpha);
 	if (Alpha >= 1.f)
 	{
@@ -149,6 +191,272 @@ void UTldmScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		if (bExiting)
 		{
 			RemoveFromParent();
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Springs
+// ---------------------------------------------------------------------------
+
+FTldmSpringState& UTldmScreen::FindOrAddSpring(UWidget* Widget)
+{
+	for (FTldmSpringState& State : Springs)
+	{
+		if (State.Widget.Get() == Widget)
+		{
+			return State;
+		}
+	}
+	Springs.RemoveAll([](const FTldmSpringState& State) { return !State.Widget.IsValid(); });
+	FTldmSpringState& NewState = Springs.AddDefaulted_GetRef();
+	NewState.Widget = Widget;
+	return NewState;
+}
+
+void UTldmScreen::SetSpringTarget(UWidget* Widget, const FVector2D& Scale, const FVector2D& Offset)
+{
+	if (!Widget)
+	{
+		return;
+	}
+	FTldmSpringState& State = FindOrAddSpring(Widget);
+	State.ScaleTarget = Scale;
+	State.OffsetTarget = Offset;
+	State.bSettled = false;
+}
+
+void UTldmScreen::KickSpring(UWidget* Widget, const FVector2D& ScaleVelocity)
+{
+	if (!Widget)
+	{
+		return;
+	}
+	FTldmSpringState& State = FindOrAddSpring(Widget);
+	State.ScaleVelocity += ScaleVelocity;
+	State.bSettled = false;
+}
+
+void UTldmScreen::SetSpringFeel(UWidget* Widget, float Stiffness, float Damping)
+{
+	if (!Widget)
+	{
+		return;
+	}
+	FTldmSpringState& State = FindOrAddSpring(Widget);
+	State.Stiffness = Stiffness;
+	State.Damping = Damping;
+}
+
+void UTldmScreen::SnapSpring(UWidget* Widget, const FVector2D& Scale, const FVector2D& Offset)
+{
+	if (!Widget)
+	{
+		return;
+	}
+	FTldmSpringState& State = FindOrAddSpring(Widget);
+	State.Scale = State.ScaleTarget = Scale;
+	State.Offset = State.OffsetTarget = Offset;
+	State.ScaleVelocity = State.OffsetVelocity = FVector2D::ZeroVector;
+	State.bSettled = true;
+	FWidgetTransform Transform = Widget->GetRenderTransform();
+	Transform.Scale = Scale;
+	Transform.Translation = Offset;
+	Widget->SetRenderTransform(Transform);
+}
+
+void UTldmScreen::TickSprings(float DeltaTime)
+{
+	// Fixed small steps keep the spring stable when a frame takes long (for example while a page loads).
+	const float Step = 1.f / 120.f;
+	const int32 Steps = FMath::Clamp(FMath::CeilToInt(DeltaTime / Step), 1, 8);
+	const float Dt = FMath::Min(DeltaTime, Step * 8.f) / Steps;
+
+	for (FTldmSpringState& State : Springs)
+	{
+		UWidget* Widget = State.Widget.Get();
+		if (!Widget || State.bSettled)
+		{
+			continue;
+		}
+		// A press spring must never stay squashed if the button lost its press without a release event.
+		if (const UButton* Button = Cast<UButton>(Widget))
+		{
+			if (State.ScaleTarget.X < 1.f && Button->GetVisibility() != ESlateVisibility::HitTestInvisible && !Button->IsPressed())
+			{
+				State.ScaleTarget = FVector2D(1.f, 1.f);
+			}
+		}
+		for (int32 i = 0; i < Steps; ++i)
+		{
+			State.ScaleVelocity += ((State.ScaleTarget - State.Scale) * State.Stiffness - State.ScaleVelocity * State.Damping) * Dt;
+			State.Scale += State.ScaleVelocity * Dt;
+			State.OffsetVelocity += ((State.OffsetTarget - State.Offset) * State.Stiffness - State.OffsetVelocity * State.Damping) * Dt;
+			State.Offset += State.OffsetVelocity * Dt;
+		}
+		const bool bScaleRest = (State.Scale - State.ScaleTarget).GetAbsMax() < 0.001f && State.ScaleVelocity.GetAbsMax() < 0.01f;
+		const bool bOffsetRest = (State.Offset - State.OffsetTarget).GetAbsMax() < 0.1f && State.OffsetVelocity.GetAbsMax() < 1.f;
+		if (bScaleRest && bOffsetRest)
+		{
+			State.Scale = State.ScaleTarget;
+			State.Offset = State.OffsetTarget;
+			State.ScaleVelocity = FVector2D::ZeroVector;
+			State.OffsetVelocity = FVector2D::ZeroVector;
+			State.bSettled = true;
+		}
+		// Keep any rotation the widget already has (the helm wheel turns with its own angle).
+		FWidgetTransform Transform = Widget->GetRenderTransform();
+		Transform.Scale = State.Scale;
+		Transform.Translation = State.Offset;
+		Widget->SetRenderTransform(Transform);
+	}
+}
+
+UButton* UTldmScreen::Springy(UButton* Button)
+{
+	if (!Button)
+	{
+		return Button;
+	}
+	TWeakObjectPtr<UButton> Weak(Button);
+	UTldmClickProxy* Proxy = NewObject<UTldmClickProxy>(this);
+	Proxy->OnPress = [this, Weak]()
+	{
+		SetSpringTarget(Weak.Get(), FVector2D(PressScale, PressScale));
+	};
+	Proxy->OnRelease = [this, Weak]()
+	{
+		SetSpringTarget(Weak.Get(), FVector2D(1.f, 1.f));
+		KickSpring(Weak.Get(), FVector2D(0.9f, 0.9f));
+	};
+	Proxies.Add(Proxy);
+	Button->OnPressed.AddDynamic(Proxy, &UTldmClickProxy::HandlePress);
+	Button->OnReleased.AddDynamic(Proxy, &UTldmClickProxy::HandleRelease);
+	return Button;
+}
+
+UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget)
+{
+	UOverlay* Stack = MakeOverlay();
+	AddToOverlay(Stack, Visual, HAlign_Fill, VAlign_Fill);
+	if (ClickTarget)
+	{
+		ClickTarget->SetVisibility(ESlateVisibility::HitTestInvisible); // The pad takes the input instead.
+	}
+
+	TWeakObjectPtr<UWidget> WeakVisual(Visual);
+	TWeakObjectPtr<UButton> WeakButton(ClickTarget);
+	TSharedRef<FVector2D> PressPoint = MakeShared<FVector2D>(FVector2D::ZeroVector);
+
+	UTldmTouchPad* Pad = MakeTouchPad();
+	Pad->OnPad = [this, WeakVisual, WeakButton, PressPoint](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
+	{
+		UWidget* Target = WeakVisual.Get();
+		switch (Event)
+		{
+		case ETldmPadEvent::Pressed:
+			*PressPoint = Local;
+			SetSpringTarget(Target, FVector2D(PressScale, PressScale));
+			break;
+
+		case ETldmPadEvent::Moved:
+		{
+			// Stretch along the drag, thin out across it, and lean toward the finger, like a drop of liquid.
+			const FVector2D Drag = Local - *PressPoint;
+			const float Length = static_cast<float>(Drag.Size());
+			const FVector2D Dir = Length > 1.f ? Drag / Length : FVector2D::ZeroVector;
+			const float Stretch = FMath::Clamp(Length / 160.f, 0.f, 1.f) * 0.16f;
+			const float AX = static_cast<float>(FMath::Abs(Dir.X));
+			const float AY = static_cast<float>(FMath::Abs(Dir.Y));
+			const FVector2D Scale(0.95f + Stretch * AX - Stretch * 0.5f * AY, 0.95f + Stretch * AY - Stretch * 0.5f * AX);
+			SetSpringTarget(Target, Scale, Dir * FMath::Min(Length * 0.22f, 24.f));
+			break;
+		}
+
+		case ETldmPadEvent::Released:
+		{
+			SetSpringTarget(Target, FVector2D(1.f, 1.f));
+			KickSpring(Target, FVector2D(1.2f, 1.2f));
+			// Counts as a tap if the finger lifts over the button, with some slack for thumbs.
+			const float Slack = 28.f;
+			const bool bInside = Local.X > -Slack && Local.Y > -Slack && Local.X < Size.X + Slack && Local.Y < Size.Y + Slack;
+			if (bInside && WeakButton.IsValid())
+			{
+				WeakButton->OnClicked.Broadcast(); // Last: the click may rebuild this part of the UI.
+			}
+			break;
+		}
+		}
+	};
+	AddToOverlay(Stack, Pad, HAlign_Fill, VAlign_Fill);
+	return Stack;
+}
+
+// ---------------------------------------------------------------------------
+// Glass
+// ---------------------------------------------------------------------------
+
+UWidget* UTldmScreen::MakeGlass(UWidget* Content, float Radius, const FMargin& InPadding, bool bDarkTone)
+{
+	const bool bPill = Radius >= PillRadius;
+	const FLinearColor Tint = TldmColors::GlassTint(bDarkTone);
+
+	UBackgroundBlur* Blur = WidgetTree->ConstructWidget<UBackgroundBlur>(UBackgroundBlur::StaticClass());
+	Blur->SetBlurStrength(GlassBlurStrength);
+	Blur->SetApplyAlphaToBlur(true);
+	Blur->SetPadding(FMargin(0.f));
+	Blur->SetHorizontalAlignment(HAlign_Fill);
+	Blur->SetVerticalAlignment(VAlign_Fill);
+	// Devices that cannot blur draw this instead: the same tint, nearly opaque, so text stays readable.
+	FLinearColor Fallback = Tint;
+	Fallback.A = 0.94f;
+	Blur->SetLowQualityFallbackBrush(MakeBrush(Fallback, Radius));
+	const int32 EntryIndex = GlassBlurs.AddDefaulted();
+	GlassBlurs[EntryIndex].Blur = Blur;
+	GlassBlurs[EntryIndex].Radius = bPill ? -1.f : Radius;
+	Blur->SetCornerRadius(FVector4(0.f, 0.f, 0.f, 0.f)); // set properly once laid out (TickGlass)
+
+	UOverlay* Layers = MakeOverlay();
+
+	// Tint plus a thin rim in one brush.
+	UBorder* Body = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+	FSlateBrush BodyBrush = FSlateRoundedBoxBrush(Tint, bPill ? 0.f : Radius, TldmColors::GlassRim(bDarkTone), 1.5f);
+	if (bPill)
+	{
+		MakePill(BodyBrush);
+	}
+	Body->SetBrush(BodyBrush);
+	Body->SetVisibility(ESlateVisibility::HitTestInvisible);
+	AddToOverlay(Layers, Body, HAlign_Fill, VAlign_Fill);
+
+
+	if (Content)
+	{
+		AddToOverlay(Layers, Content, HAlign_Fill, VAlign_Fill, InPadding);
+	}
+	Blur->SetContent(Layers);
+	return Blur;
+}
+
+void UTldmScreen::TickGlass()
+{
+	GlassBlurs.RemoveAll([](const FTldmGlassBlur& Entry) { return !Entry.Blur.IsValid(); });
+	for (FTldmGlassBlur& Entry : GlassBlurs)
+	{
+		const FGeometry& Geometry = Entry.Blur->GetCachedGeometry();
+		const float Height = static_cast<float>(Geometry.GetLocalSize().Y);
+		if (Height <= 0.f)
+		{
+			continue;
+		}
+		// The tint and rim are drawn in layout units, but the blur's corners are cut in pixels.
+		// Without this scale the blur's corners come out too small and poke past the rim on a phone.
+		const float LayoutRadius = Entry.Radius < 0.f ? Height * 0.5f : FMath::Min(Entry.Radius, Height * 0.5f);
+		const float PixelRadius = LayoutRadius * static_cast<float>(Geometry.GetAccumulatedLayoutTransform().GetScale());
+		if (!FMath::IsNearlyEqual(PixelRadius, Entry.LastApplied, 0.5f))
+		{
+			Entry.LastApplied = PixelRadius;
+			Entry.Blur->SetCornerRadius(FVector4(PixelRadius, PixelRadius, PixelRadius, PixelRadius));
 		}
 	}
 }
@@ -169,6 +477,17 @@ TSharedRef<SWidget> UTldmScreen::RebuildWidget()
 		UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Root"));
 		WidgetTree->RootWidget = Root;
 		BuildUI(Root);
+
+		// Soft shadow just left of the page, shown while this page slides over another one.
+		UHorizontalBox* Shadow = MakeHBox();
+		const float Alphas[] = { 0.025f, 0.05f, 0.09f };
+		for (const float A : Alphas)
+		{
+			AddH(Shadow, MakeSizeBox(MakeBox(FLinearColor(0.f, 0.f, 0.f, A), 0.f, FMargin(0.f)), 10.f, 0.f), FMargin(0.f), false, VAlign_Fill);
+		}
+		Shadow->SetVisibility(ESlateVisibility::Collapsed);
+		AddToCanvas(Root, Shadow, FAnchors(0.f, 0.f, 0.f, 1.f), FMargin(-30.f, 0.f, 30.f, 0.f));
+		EdgeShadow = Shadow;
 	}
 	return Super::RebuildWidget();
 }
@@ -425,45 +744,6 @@ UVerticalBox* UTldmScreen::MakeScrollContent(UVerticalBox* Column, const FMargin
 	return Content;
 }
 
-UWidget* UTldmScreen::MakeTabBar(ETldmScreen Active)
-{
-	UHorizontalBox* Row = MakeHBox();
-
-	auto AddTab = [this, Row, Active](const FString& Icon, const FString& Label, ETldmScreen Target)
-	{
-		const bool bActive = (Active == Target);
-		const FLinearColor Color = bActive ? TldmColors::Heading() : TldmColors::Muted();
-
-		// The active tab gets a soft pill behind its icon, which reads faster than an underline.
-		UWidget* IconWidget = nullptr;
-		if (UImage* IconImage = MakeIcon(Icon, 40.f, Color))
-		{
-			UBorder* Pill = MakeBox(bActive ? TldmColors::BrassTint() : TldmColors::Clear(), 999.f, FMargin(26.f, 6.f), IconImage);
-			IconWidget = Pill;
-		}
-		UVerticalBox* Tab = MakeVBox();
-		if (IconWidget)
-		{
-			AddV(Tab, IconWidget, FMargin(0.f), HAlign_Center);
-		}
-		AddV(Tab, MakeText(Label, 20, Color, bActive, false, ETextJustify::Center), FMargin(0.f, 6.f, 0.f, 0.f), HAlign_Center);
-
-		ATldmPlayerController* PC = AppController;
-		UButton* Button = MakeButton(Tab, TldmColors::Clear(), 0.f, FMargin(0.f, 14.f, 0.f, 12.f),
-			[PC, Target]() { if (PC) { PC->ShowScreen(Target); } });
-		AddH(Row, Button, FMargin(0.f), true, VAlign_Fill);
-	};
-
-	AddTab(TEXT("home"), TEXT("Home"), ETldmScreen::Home);
-	AddTab(TEXT("collection"), TEXT("Collection"), ETldmScreen::Collection);
-	AddTab(TEXT("info"), TEXT("About"), ETldmScreen::About);
-
-	UVerticalBox* Bar = MakeVBox();
-	AddV(Bar, MakeSizeBox(MakeBox(TldmColors::Line(), 0.f, FMargin(0.f)), 0.f, 2.f));
-	AddV(Bar, MakeBox(TldmColors::Paper(), 0.f, FMargin(16.f, 0.f), Row));
-	return Bar;
-}
-
 UWidget* UTldmScreen::MakeChip(const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, int32 Size)
 {
 	return MakeBox(Background, 999.f, FMargin(18.f, 8.f), MakeText(Label, Size, Foreground, true, false));
@@ -528,9 +808,9 @@ UWidget* UTldmScreen::MakeSegmented(const TArray<FString>& Icons, const TArray<F
 		const bool bActive = (i == Selected);
 		const FString Icon = Icons.IsValidIndex(i) ? Icons[i] : FString();
 		TFunction<void(int32)> Callback = OnSelect;
-		UButton* Segment = MakeIconButton(Icon, Labels[i], 21, 30.f,
+		UButton* Segment = Springy(MakeIconButton(Icon, Labels[i], 21, 30.f,
 			bActive ? TldmColors::Navy() : TldmColors::Clear(), bActive ? TldmColors::White() : TldmColors::Heading(),
-			FMargin(8.f, 16.f), 24.f, [Callback, i]() { if (Callback) { Callback(i); } });
+			FMargin(8.f, 16.f), 24.f, [Callback, i]() { if (Callback) { Callback(i); } }));
 		AddH(Row, Segment, FMargin(0.f), true, VAlign_Fill);
 
 		if (i < Labels.Num() - 1)

@@ -57,9 +57,10 @@ void ATldmPreviewStudio::PostInitializeComponents()
 	Capture->ShowOnlyComponents.Add(Backdrop.Get());
 }
 
-void ATldmPreviewStudio::ShowExhibit(const FTldmExhibit& Exhibit)
+void ATldmPreviewStudio::ShowExhibit(const FTldmExhibit& Exhibit, const FTldmSkin* Skin)
 {
-	if (Model && CurrentId == Exhibit.Id)
+	const FString Key = Exhibit.Id + TEXT("|") + (Skin ? Skin->Id : FString());
+	if (Model && CurrentId == Key)
 	{
 		return;
 	}
@@ -77,9 +78,9 @@ void ATldmPreviewStudio::ShowExhibit(const FTldmExhibit& Exhibit)
 	{
 		return;
 	}
-	Model->Build(Exhibit, true);
+	Model->Build(Exhibit, true, Skin);
 	Model->SetUserYaw(Yaw);
-	CurrentId = Exhibit.Id;
+	CurrentId = Key;
 
 	Capture->ShowOnlyActors.Add(Model.Get());
 	FrameCamera(Exhibit.GetKind());

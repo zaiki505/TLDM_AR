@@ -35,9 +35,9 @@ Set a phone-shaped window first: **Editor Preferences > Level Editor > Play > Ne
 | Phone gesture | Editor equivalent |
 |---|---|
 | Tap | Left click |
-| Drag to rotate (Explore) | Left click and drag |
+| Drag to turn left and right (Explore, Discover) | Left click and drag, or Q / E |
 | Pinch to resize | Mouse wheel |
-| Two-finger twist | Q / E |
+| Two-finger twist (turn) | Q / E |
 | Two-finger lift | R / F |
 | Android back button | Esc (Esc also stops PIE) |
 
@@ -80,16 +80,20 @@ After the launch image, the app shows its animated startup screen (`UI/TldmSplas
 5. Move each hotspot `offset` onto the right part of the model. Values are centimetres in model space, before `meshScale`.
 6. Press Play. A wrong path prints `TLDM: could not load mesh` in the Output Log and the placeholder appears instead.
 
+Skins on a Blender model: add a `SkinColor` vector parameter to its material, or make one material per skin and list it under `materials` in the skin. See [GAME_DESIGN.md](GAME_DESIGN.md#skins).
+
 A custom mesh is one piece, so moving parts on the placeholders (ship radar, aircraft propellers and flaps) do not animate on it. Export those parts as separate meshes if they need to move, and add a path field for each, in the same way as the rotor.
 
 ## 6. Editing content
 
+- Game content (questions, part animations, missions, skins): `Content/Data/Exhibits.json`. The format is in [GAME_DESIGN.md](GAME_DESIGN.md).
+- Sound files: `Content/Audio`. Names and import steps are in [AUDIO.md](AUDIO.md).
 - Exhibit text and hotspots: `Content/Data/Exhibits.json`. The JSON file always wins when it can be read. Regenerate `Source/TLDM_AR/Core/TldmDefaultExhibits.h` when you want the fallback copy to match.
 - `modelKind` is `Ship`, `Helicopter` or `Plane`. It decides the placeholder, the virtual scene and the Operate controls.
 - Light brightness and FPS cap: `Config/DefaultGame.ini`, section `[/Script/TLDM_AR.TldmGameMode]`. No recompile needed.
 - Colours for both themes: `Source/TLDM_AR/AR/TldmColors.h`. Each role has a light and a dark value.
 - App version: `Source/TLDM_AR/Core/TldmVersion.h` and `VersionDisplayName` in `Config/DefaultEngine.ini`. Keep them equal. See [RELEASES.md](RELEASES.md).
-- Text marked **TEAM NOTE** in the JSON must be checked against the museum labels before submission.
+- Check the exhibit text in the JSON against the museum labels before submission.
 
 ## 7. Troubleshooting
 

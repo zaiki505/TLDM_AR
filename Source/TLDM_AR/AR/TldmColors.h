@@ -12,6 +12,8 @@
  *   Brass / BrassDark       accent fill / accent text
  *   BrassTint               soft accent background behind icons and the active tab
  *   Glass                   translucent AR HUD panels (same in both themes)
+ *   GlassTint / Rim / Shine frosted glass layers for floating UI (tab bar, AR controls), per theme
+ *   GlassPill               the active tab highlight inside the glass tab bar
  *   Cyan / Amber / Danger   status: valid, searching, error
  *
  * FLinearColor(FColor) converts from sRGB, so values match a design tool's hex codes.
@@ -46,6 +48,29 @@ namespace TldmColors
 	inline FLinearColor OnAccent()  { return FLinearColor(FColor(16, 33, 61)); }
 	inline FLinearColor White(float A = 1.f) { return FLinearColor(1.f, 1.f, 1.f, A); }
 	inline FLinearColor Clear()     { return FLinearColor(0.f, 0.f, 0.f, 0.f); }
+	/**
+	 * Frosted glass. Dark tone is for panels over the camera or 3D scene (AR page), where the
+	 * background is busy and white text must stay readable in both themes.
+	 */
+	inline FLinearColor GlassTint(bool bDarkTone = false)
+	{
+		if (bDarkTone) { return FLinearColor(FColor(12, 18, 28, 112)); }
+		return Pick(FColor(252, 250, 246, 158), FColor(28, 34, 48, 150));
+	}
+	/** Thin outline. Dark on light glass so the edge shows against a pale page. */
+	inline FLinearColor GlassRim(bool bDarkTone = false)
+	{
+		if (bDarkTone) { return FLinearColor(FColor(255, 255, 255, 46)); }
+		return Pick(FColor(16, 33, 61, 26), FColor(255, 255, 255, 36));
+	}
+	/** Specular line along the top edge: the cue that sells "glass" without real refraction. */
+	inline FLinearColor GlassShine(bool bDarkTone = false)
+	{
+		if (bDarkTone) { return FLinearColor(FColor(255, 255, 255, 84)); }
+		return Pick(FColor(255, 255, 255, 230), FColor(255, 255, 255, 60));
+	}
+	inline FLinearColor GlassPill() { return Pick(FColor(16, 33, 61, 30), FColor(255, 255, 255, 38)); }
+
 	inline FLinearColor Glass(float A = 0.72f)
 	{
 		FLinearColor C(FColor(18, 24, 34));

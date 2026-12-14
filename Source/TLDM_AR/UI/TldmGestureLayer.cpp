@@ -125,7 +125,8 @@ FReply UTldmGestureLayer::PointerMove(int32 Pointer, const FGeometry& Geometry, 
 		}
 		if (!bTapCandidate && Controller)
 		{
-			Controller->OnGestureDrag(static_cast<float>(Local.X - LastLocal.X) / Width);
+			// Both axes as a fraction of the width, so a sideways and an upward swipe turn the model equally.
+			Controller->OnGestureDrag(static_cast<float>(Local.X - LastLocal.X) / Width, static_cast<float>(Local.Y - LastLocal.Y) / Width);
 		}
 	}
 	LastLocal = Local;

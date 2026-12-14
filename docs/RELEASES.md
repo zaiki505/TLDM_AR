@@ -3,7 +3,7 @@
 The app checks the latest GitHub release when it starts, if **Check automatically** is on in About. It can also be checked by hand with **Check now**.
 
 How the check works:
-1. The app asks `https://api.github.com/repos/zaiki505/TLDM-AR-app/releases/latest` for the newest published release.
+1. The app asks `https://api.github.com/repos/zaiki505/TLDM_AR/releases/latest` for the newest published release.
 2. It reads the release tag, for example `v1.2.0`, removes the leading `v`, and compares it with the version built into the app, number by number. `1.10.0` counts as newer than `1.9.0`.
 3. If the release is newer, Home shows an update banner and About shows a **Download** button.
 4. Download opens the first `.apk` file attached to the release. If there is none, it opens the release page.
@@ -59,7 +59,7 @@ git push origin v1.2.0
 
 ### 5. Publish on GitHub
 
-1. Open https://github.com/zaiki505/TLDM-AR-app/releases and click **Draft a new release**.
+1. Open https://github.com/zaiki505/TLDM_AR/releases and click **Draft a new release**.
 2. Choose the tag `v1.2.0`.
 3. Title: `TLDM AR 1.2.0`. In the notes, list what changed.
 4. Drag `TLDM_AR-1.2.0.apk` into the **Attach binaries** box and wait for the upload to finish.

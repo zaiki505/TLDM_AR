@@ -300,6 +300,33 @@ bool ATldmARManager::TraceScreen(const FVector2D& ScreenPos, FTransform& OutHit,
 	return false;
 }
 
+bool ATldmARManager::IsNearTrackedSurface(const FVector& WorldPoint, float MaxDistance) const
+{
+	if (!bActive || bDesktopMode)
+	{
+		return true;
+	}
+	for (UARTrackedGeometry* Geometry : UARBlueprintLibrary::GetAllGeometries())
+	{
+		UARPlaneGeometry* Plane = Cast<UARPlaneGeometry>(Geometry);
+		if (!Plane || Plane->GetTrackingState() != EARTrackingState::Tracking || Plane->GetOrientation() == EARPlaneOrientation::Vertical)
+		{
+			continue;
+		}
+		// World space on purpose: the axis convention of an ARCore plane pose is not reliable (see TraceScreen).
+		// Horizontal planes are level, so height is world Z, and the larger extent bounds the area loosely.
+		const FTransform& PlaneToWorld = Plane->GetLocalToWorldTransform();
+		const FVector Center = PlaneToWorld.TransformPosition(Plane->GetCenter());
+		const FVector Extent = Plane->GetExtent() * PlaneToWorld.GetScale3D().GetAbsMax();
+		const double Reach = FMath::Max(Extent.X, Extent.Y) + MaxDistance;
+		if (FMath::Abs(WorldPoint.Z - Center.Z) <= MaxDistance && FVector2D::Distance(FVector2D(WorldPoint), FVector2D(Center)) <= Reach)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 UARPin* ATldmARManager::PinComponent(USceneComponent* Component, const FTransform& WorldTransform, const FARTraceResult* TraceResult)
 {
 	if (!Component)

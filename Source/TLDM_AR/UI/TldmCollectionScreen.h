@@ -33,4 +33,5 @@ private:
 
 	FString Query;
 	FString Filter = TEXT("All");
+	bool bPopActiveChip = false;
 };

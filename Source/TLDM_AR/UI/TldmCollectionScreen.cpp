@@ -6,11 +6,10 @@
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
-#include "Components/EditableTextBox.h"
+#include "UI/TldmTextField.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
-#include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
@@ -18,11 +17,6 @@
 
 namespace
 {
-	// The default editable text style is tiny on a phone. Scaling the whole box is
-	// simpler and more robust than rebuilding its style struct.
-	constexpr float SearchScale = 1.5f;
-	constexpr float SearchWidth = 600.f;   // on-screen width of the text field
-
 	constexpr float CardHeight = 600.f;    // every card is exactly this tall
 	constexpr float PictureHeight = 320.f;
 	constexpr float CardGap = 28.f;
@@ -31,7 +25,7 @@ namespace
 void UTldmCollectionScreen::BuildUI(UCanvasPanel* Root)
 {
 	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Bone());
-	UVerticalBox* Content = MakeScrollContent(Column, FMargin(32.f, 24.f, 32.f, 40.f));
+	UVerticalBox* Content = MakeScrollContent(Column, FMargin(32.f, 24.f, 32.f, 40.f + NavBarReserve));
 
 	// ---- Header -------------------------------------------------------------------
 	AddV(Content, MakeText(TEXT("THE FLEET"), 17, TldmColors::BrassDark(), true, false), FMargin(4.f, 8.f, 0.f, 6.f));
@@ -42,28 +36,22 @@ void UTldmCollectionScreen::BuildUI(UCanvasPanel* Root)
 	AddV(Content, TitleRow, FMargin(4.f, 0.f, 4.f, 24.f));
 
 	// ---- Search -------------------------------------------------------------------
-	UEditableTextBox* Search = WidgetTree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass());
-	Search->SetHintText(FText::FromString(TEXT("Search the fleet")));
-	UTldmClickProxy* SearchProxy = NewObject<UTldmClickProxy>(this);
-	SearchProxy->OnText = [this](const FText& Text)
+	// Custom field: no grey box of its own, and text, hint and caret colours from the palette in both themes.
+	UTldmTextField* Search = WidgetTree->ConstructWidget<UTldmTextField>(UTldmTextField::StaticClass());
+	Search->Setup(FText::FromString(TEXT("Search the fleet")), 26, TldmColors::Heading(), TldmColors::Muted(),
+		TldmColors::BrassDark(), TldmColors::BrassTint());
+	Search->OnChanged = [this](const FText& Text)
 	{
 		Query = Text.ToString().TrimStartAndEnd();
 		RefreshGrid();
 	};
-	Proxies.Add(SearchProxy);
-	Search->OnTextChanged.AddDynamic(SearchProxy, &UTldmClickProxy::HandleTextChanged);
-
-	UScaleBox* SearchScaleBox = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass());
-	SearchScaleBox->SetStretch(EStretch::UserSpecified);
-	SearchScaleBox->SetUserSpecifiedScale(SearchScale);
-	SearchScaleBox->AddChild(MakeSizeBox(Search, SearchWidth / SearchScale, 0.f));
 
 	UHorizontalBox* SearchRow = MakeHBox();
 	if (UImage* SearchIcon = MakeIcon(TEXT("search"), 40.f, TldmColors::BrassDark()))
 	{
 		AddH(SearchRow, SearchIcon, FMargin(4.f, 0.f, 16.f, 0.f));
 	}
-	AddH(SearchRow, SearchScaleBox, FMargin(0.f), true);
+	AddH(SearchRow, MakeSizeBox(Search, 0.f, 56.f), FMargin(0.f), true, VAlign_Center);
 	AddV(Content, MakeOutlineBox(TldmColors::Paper(), TldmColors::Line(), 30.f, FMargin(22.f, 14.f), SearchRow));
 
 	// ---- Category filter: one segmented control ------------------------------------
@@ -76,7 +64,6 @@ void UTldmCollectionScreen::BuildUI(UCanvasPanel* Root)
 	AddV(Content, List);
 	RefreshGrid();
 
-	AddV(Column, MakeTabBar(ETldmScreen::Collection));
 }
 
 void UTldmCollectionScreen::RefreshChips()
@@ -98,10 +85,18 @@ void UTldmCollectionScreen::RefreshChips()
 			[this, Name]()
 			{
 				Filter = Name;
+				bPopActiveChip = true; // the rebuilt segment carries on the bounce
 				RefreshChips();
 				RefreshGrid();
 			});
-		AddH(ChipRow, Segment, FMargin(0.f), true, VAlign_Fill);
+		AddH(ChipRow, Springy(Segment), FMargin(0.f), true, VAlign_Fill);
+		if (bActive && bPopActiveChip)
+		{
+			bPopActiveChip = false;
+			SnapSpring(Segment, FVector2D(0.94f, 0.94f), FVector2D::ZeroVector);
+			SetSpringTarget(Segment, FVector2D(1.f, 1.f));
+			KickSpring(Segment, FVector2D(1.2f, 1.2f));
+		}
 
 		// Hairline divider between segments, hidden next to the selected one so it does not cut into the fill.
 		if (i < Count - 1)

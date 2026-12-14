@@ -16,11 +16,11 @@ void ATldmGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Key light from above and in front, soft fill from the opposite side.
+	// One key light from above and in front. Mobile renders only one directional light,
+	// and a second one made Development builds print an on-screen warning over the HUD.
 	// Shadows stay off: dynamic shadows are expensive on mobile and the
 	// exhibit uses a dark display base as its contact shadow instead.
 	SpawnLight(FRotator(-50.f, 35.f, 0.f), KeyLightIntensity);
-	SpawnLight(FRotator(-25.f, -145.f, 0.f), FillLightIntensity);
 
 	// Proposal target: stable 30 FPS. Capping also keeps the phone cooler.
 	if (IConsoleVariable* MaxFps = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))

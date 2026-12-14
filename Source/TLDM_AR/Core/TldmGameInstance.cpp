@@ -13,6 +13,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ImageUtils.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Components/AudioComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTldmData, Log, All);
 
@@ -50,6 +53,9 @@ bool UTldmGameInstance::ParseJson(const FString& Json)
 		return false;
 	}
 	Exhibits = MoveTemp(List.Exhibits);
+	Skins = MoveTemp(List.Skins);
+	// Cheapest first, so lists and "next unlock" read in order.
+	Skins.StableSort([](const FTldmSkin& A, const FTldmSkin& B) { return A.Points < B.Points; });
 	return true;
 }
 
@@ -98,6 +104,7 @@ void UTldmGameInstance::LoadSettings()
 	{
 		GConfig->GetBool(SettingsSection, TEXT("DarkMode"), bDarkMode, GGameUserSettingsIni);
 		GConfig->GetBool(SettingsSection, TEXT("AutoUpdate"), bAutoUpdate, GGameUserSettingsIni);
+		GConfig->GetBool(SettingsSection, TEXT("Sound"), bSoundEnabled, GGameUserSettingsIni);
 	}
 }
 
@@ -107,6 +114,7 @@ void UTldmGameInstance::SaveSettings() const
 	{
 		GConfig->SetBool(SettingsSection, TEXT("DarkMode"), bDarkMode, GGameUserSettingsIni);
 		GConfig->SetBool(SettingsSection, TEXT("AutoUpdate"), bAutoUpdate, GGameUserSettingsIni);
+		GConfig->SetBool(SettingsSection, TEXT("Sound"), bSoundEnabled, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 }
@@ -122,6 +130,85 @@ void UTldmGameInstance::SetAutoUpdateEnabled(bool bEnable)
 {
 	bAutoUpdate = bEnable;
 	SaveSettings();
+}
+
+// ---------------------------------------------------------------------------
+// Audio
+// ---------------------------------------------------------------------------
+
+USoundBase* UTldmGameInstance::LoadSound(const TCHAR* AssetName)
+{
+	if (const TObjectPtr<USoundBase>* Found = SoundCache.Find(AssetName))
+	{
+		return *Found;
+	}
+	// Fixed names under /Game/Audio, so the team only has to import files with the right names.
+	const FString Path = FString::Printf(TEXT("/Game/Audio/%s.%s"), AssetName, AssetName);
+	USoundBase* Sound = LoadObject<USoundBase>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Sound)
+	{
+		UE_LOG(LogTldmData, Log, TEXT("Sound not added yet: %s (see docs/AUDIO.md)"), *Path);
+	}
+	SoundCache.Add(AssetName, Sound);
+	return Sound;
+}
+
+void UTldmGameInstance::PlaySound(ETldmSound Sound)
+{
+	if (!bSoundEnabled)
+	{
+		return;
+	}
+	const TCHAR* Name = nullptr;
+	switch (Sound)
+	{
+	case ETldmSound::Success: Name = TEXT("SFX_Success"); break;
+	case ETldmSound::Failure: Name = TEXT("SFX_Failure"); break;
+	case ETldmSound::Unlock:  Name = TEXT("SFX_Unlock"); break;
+	case ETldmSound::Reveal:  Name = TEXT("SFX_Reveal"); break;
+	}
+	if (USoundBase* Asset = Name ? LoadSound(Name) : nullptr)
+	{
+		UGameplayStatics::PlaySound2D(this, Asset);
+	}
+}
+
+void UTldmGameInstance::StartMusic()
+{
+	if (!bSoundEnabled || (MusicComponent && MusicComponent->IsPlaying()))
+	{
+		return;
+	}
+	USoundBase* Music = LoadSound(TEXT("MUS_Ambient"));
+	if (!Music)
+	{
+		return;
+	}
+	// Quiet bed under the cues. Looping is set on the imported sound asset (see docs/AUDIO.md).
+	MusicComponent = UGameplayStatics::SpawnSound2D(this, Music, 0.35f, 1.f, 0.f, nullptr, true, false);
+}
+
+void UTldmGameInstance::StopMusic()
+{
+	if (MusicComponent)
+	{
+		MusicComponent->FadeOut(0.5f, 0.f);
+		MusicComponent = nullptr;
+	}
+}
+
+void UTldmGameInstance::SetSoundEnabled(bool bEnable)
+{
+	bSoundEnabled = bEnable;
+	SaveSettings();
+	if (bEnable)
+	{
+		StartMusic();
+	}
+	else
+	{
+		StopMusic();
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +256,16 @@ void UTldmGameInstance::HandleReleaseResponse(FHttpRequestPtr Request, FHttpResp
 	}
 	if (Response->GetResponseCode() == 404)
 	{
-		SetUpdateState(ETldmUpdateState::UpToDate, TEXT("No releases published yet."));
+		// GitHub answers 404 both when nothing is published and when the repository is private:
+		// the app has no GitHub login, so a private repository looks empty to it.
+		SetUpdateState(ETldmUpdateState::UpToDate, TEXT("No public release found on GitHub."));
+		return;
+	}
+	if (Response->GetResponseCode() == 403 || Response->GetResponseCode() == 429)
+	{
+		// The API allows 60 checks per hour per network address, shared by every phone and PC on the
+		// same Wi-Fi. The normal web page has no such limit, so read the version from there instead.
+		CheckViaReleasePage();
 		return;
 	}
 	if (Response->GetResponseCode() != 200)
@@ -186,13 +282,8 @@ void UTldmGameInstance::HandleReleaseResponse(FHttpRequestPtr Request, FHttpResp
 		return;
 	}
 
-	FString Tag = Release->GetStringField(TEXT("tag_name"));
-	Tag.RemoveFromStart(TEXT("v"));
-	Tag.RemoveFromStart(TEXT("V"));
-	LatestVersion = Tag;
-
 	// Prefer a direct APK link; fall back to the release page.
-	DownloadUrl = Release->GetStringField(TEXT("html_url"));
+	FString Url = Release->GetStringField(TEXT("html_url"));
 	const TArray<TSharedPtr<FJsonValue>>* Assets = nullptr;
 	if (Release->TryGetArrayField(TEXT("assets"), Assets) && Assets)
 	{
@@ -201,11 +292,80 @@ void UTldmGameInstance::HandleReleaseResponse(FHttpRequestPtr Request, FHttpResp
 			const TSharedPtr<FJsonObject>* Asset = nullptr;
 			if (Value.IsValid() && Value->TryGetObject(Asset) && Asset && (*Asset)->GetStringField(TEXT("name")).EndsWith(TEXT(".apk")))
 			{
-				DownloadUrl = (*Asset)->GetStringField(TEXT("browser_download_url"));
+				Url = (*Asset)->GetStringField(TEXT("browser_download_url"));
 				break;
 			}
 		}
 	}
+	FinishCheck(Release->GetStringField(TEXT("tag_name")), Url);
+}
+
+void UTldmGameInstance::CheckViaReleasePage()
+{
+	// github.com/<repo>/releases/latest redirects to /releases/tag/<tag>; the HTTP module follows it.
+	const FString Url = FString::Printf(TEXT("https://github.com/%s/releases/latest"), TLDM_UPDATE_REPO);
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
+	Request->SetURL(Url);
+	Request->SetVerb(TEXT("GET"));
+	Request->SetHeader(TEXT("User-Agent"), TEXT("TLDM-AR-App"));
+	Request->SetTimeout(15.f);
+	Request->OnProcessRequestComplete().BindUObject(this, &UTldmGameInstance::HandleReleasePageResponse);
+	Request->ProcessRequest();
+}
+
+void UTldmGameInstance::HandleReleasePageResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnectedSuccessfully)
+{
+	if (!bConnectedSuccessfully || !Response.IsValid())
+	{
+		SetUpdateState(ETldmUpdateState::Failed, TEXT("Could not reach GitHub. Check your internet connection."));
+		return;
+	}
+	if (Response->GetResponseCode() == 404)
+	{
+		SetUpdateState(ETldmUpdateState::UpToDate, TEXT("No public release found on GitHub."));
+		return;
+	}
+	if (Response->GetResponseCode() != 200)
+	{
+		SetUpdateState(ETldmUpdateState::Failed, FString::Printf(TEXT("GitHub answered with error %d. Try again later."), Response->GetResponseCode()));
+		return;
+	}
+
+	// The release page links to itself as .../<repo>/releases/tag/<tag>. With no release published,
+	// GitHub shows the empty releases list instead, which has no such link.
+	const FString Page = Response->GetContentAsString();
+	const FString Marker = FString::Printf(TEXT("%s/releases/tag/"), TLDM_UPDATE_REPO);
+	const int32 Start = Page.Find(Marker, ESearchCase::IgnoreCase);
+	if (Start == INDEX_NONE)
+	{
+		SetUpdateState(ETldmUpdateState::UpToDate, TEXT("No releases published yet."));
+		return;
+	}
+	FString Tag;
+	for (int32 i = Start + Marker.Len(); i < Page.Len(); ++i)
+	{
+		const TCHAR Ch = Page[i];
+		if (Ch == TEXT('"') || Ch == TEXT('\'') || Ch == TEXT('?') || Ch == TEXT('#') || Ch == TEXT('<') || Ch == TEXT('&') || Ch == TEXT('/') || FChar::IsWhitespace(Ch))
+		{
+			break;
+		}
+		Tag.AppendChar(Ch);
+	}
+	if (Tag.IsEmpty())
+	{
+		SetUpdateState(ETldmUpdateState::Failed, TEXT("Could not read the release information."));
+		return;
+	}
+	// No asset list here, so the download opens the release page, where the APK is one tap away.
+	FinishCheck(Tag, FString::Printf(TEXT("https://github.com/%s/releases/tag/%s"), TLDM_UPDATE_REPO, *Tag));
+}
+
+void UTldmGameInstance::FinishCheck(FString Tag, const FString& Url)
+{
+	Tag.RemoveFromStart(TEXT("v"));
+	Tag.RemoveFromStart(TEXT("V"));
+	LatestVersion = Tag;
+	DownloadUrl = Url;
 
 	if (IsVersionNewer(LatestVersion, GetAppVersion()))
 	{

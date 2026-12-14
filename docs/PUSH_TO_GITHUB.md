@@ -1,6 +1,6 @@
 # How to push this project to GitHub
 
-Repository: https://github.com/zaiki505/TLDM-AR-app
+Repository: https://github.com/zaiki505/TLDM_AR
 
 The repository already has one commit, made when it was created on GitHub. It holds only a short `README.md`. Your local project has no Git history yet. The steps below connect the two and replace that README with the full one.
 
@@ -34,7 +34,7 @@ Close both before the first commit. They lock files in `Intermediate` and `Saved
 
 ```bash
 git init -b main
-git remote add origin https://github.com/zaiki505/TLDM-AR-app.git
+git remote add origin https://github.com/zaiki505/TLDM_AR.git
 ```
 
 ## 4. Check what will be uploaded
@@ -91,7 +91,7 @@ When Git asks you to sign in, a browser window opens. Sign in to GitHub and appr
 
 ## 7. Set up the repository page
 
-On https://github.com/zaiki505/TLDM-AR-app, click the gear icon next to **About** on the right side:
+On https://github.com/zaiki505/TLDM_AR, click the gear icon next to **About** on the right side:
 
 - **Description:** `AR mobile guide for the Royal Malaysian Navy Museum. Unreal Engine 5.8 + ARCore. BITM3113, JEVENGERS.`
 - **Topics:** `unreal-engine`, `augmented-reality`, `arcore`, `android`, `museum`, `cpp`, `utem`

@@ -12,11 +12,13 @@ This is the prototype for the BITM3113 Interactive Media Project Management prop
 
 - **Camera AR.** ARCore finds flat surfaces. Tap to place a model, and it stays anchored while you walk around it.
 - **Virtual scenes.** With the camera off, each vehicle appears in its own setting: open sea for the ship, a frigate flight deck for the helicopter, and a grass airstrip for the aircraft.
-- **Explore mode.** Drag to rotate, pinch to resize, twist with two fingers, and drag two fingers up or down to lift the model. Tap the brass pins to read about each part.
-- **Operate mode.** A notched throttle, a circular helm, and controls that match each vehicle: radar and sonar on the ship; rotor, take-off and patrol on the helicopter; engines, flaps, take-off and circuit flying on the aircraft.
+- **Three game levels (v1.3.0), all open from the start.** Explore lets the visitor move the model freely and read the five brass hotspots on each vehicle. Discover hides the pins, names a part, and asks the visitor to tap it from memory and then answer its question. A wrong tap brings a tip instead of a penalty. Command adds a timed mission to the driving controls. See [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md).
+- **Points and skins.** Each vehicle has its own points. First-try finds, correct answers and missions on a vehicle unlock more colour schemes for that vehicle. A Skin button in AR switches between unlocked skins. Progress is saved on the phone.
+- **Controls.** Drag or twist two fingers to turn the model left and right, pinch to resize, and drag two fingers up or down to lift. With the camera on, a card offers a reset if the model drifts off its surface or out of view. In Command, a notched throttle, a circular helm, and controls that match each vehicle: radar and sonar on the ship; rotor, take-off and patrol on the helicopter; engines, flaps, take-off and circuit flying on the aircraft.
+- **Sound.** Cues for right and wrong answers, checkpoints and unlocks, plus ambient music, from the team's own files. See [docs/AUDIO.md](docs/AUDIO.md).
 - **Three exhibits.** RMN Patrol Vessel, Westland Wasp HAS.1, and Scottish Aviation Twin Pioneer CC Mk1 (FM1064, *Lang Rajawali*).
-- **Museum pages.** Home with a live 3D preview, a searchable Collection, Exhibit Detail with a turntable, and an About page with a usage guide and the team.
-- **Light and dark themes,** with smooth page transitions.
+- **Museum pages.** Home with a live 3D preview, a searchable Collection, Exhibit Detail with a turntable, and an About page with four sub pages: Your profile (what you learned, points and next steps), How to play, Settings, and Team and course.
+- **Light and dark themes,** a floating glass tab bar, frosted glass AR controls, springy press-and-drag buttons, and slide-over page transitions.
 - **Own startup screen** in place of the Unreal splash.
 - **Update check.** The app compares its version with the latest GitHub release and offers the new APK.
 
@@ -39,7 +41,7 @@ All screens and the level setup are code and text. Binary Unreal assets cannot b
 2. Clone the repository with Git LFS installed:
    ```bash
    git lfs install
-   git clone https://github.com/zaiki505/TLDM-AR-app.git
+   git clone https://github.com/zaiki505/TLDM_AR.git
    ```
 3. Open `TLDM_AR.uproject` and let Unreal build the module.
 4. Press **Play** to test on PC. The camera is simulated with a grey floor.
@@ -74,7 +76,7 @@ docs/                       Setup, publishing and release guides
 
 ## Releases and auto update
 
-The app checks `https://api.github.com/repos/zaiki505/TLDM-AR-app/releases/latest` when it starts, if automatic checks are on. When the release tag is newer than the installed version, Home shows a banner and About shows a Download button. Both open the APK attached to the release. Android then asks the visitor to confirm the install.
+The app checks `https://api.github.com/repos/zaiki505/TLDM_AR/releases/latest` when it starts, if automatic checks are on. When the release tag is newer than the installed version, Home shows a banner and About shows a Download button. Both open the APK attached to the release. Android then asks the visitor to confirm the install.
 
 How to publish a release is in [docs/RELEASES.md](docs/RELEASES.md). How to push the code is in [docs/PUSH_TO_GITHUB.md](docs/PUSH_TO_GITHUB.md).
 
@@ -92,6 +94,6 @@ How to publish a release is in [docs/RELEASES.md](docs/RELEASES.md). How to push
 
 - Interface icons: [Material Icons](https://fonts.google.com/icons) by Google, Apache License 2.0. See `Content/UI/Icons/LICENSE.txt`.
 - Built with Unreal Engine. Unreal Engine is a trademark of Epic Games, Inc.
-- Exhibit facts come from public museum and aviation history sources. Text marked **TEAM NOTE** in `Exhibits.json` still needs checking against the museum labels.
+- Exhibit facts come from public museum and aviation history sources. Check them against the museum labels before submission.
 
 This is a student project for coursework. It is not an official product of the Royal Malaysian Navy, the Royal Malaysian Air Force, or the museum.

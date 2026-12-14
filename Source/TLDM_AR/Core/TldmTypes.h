@@ -16,15 +16,28 @@ enum class ETldmScreen : uint8
 };
 
 /**
- * The two AR page modes.
- * Explore: inspect the model (rotate, resize, lift, info pins, animations).
- * Operate: drive the vehicle (throttle, helm, mechanical triggers).
+ * The three AR page modes. Each one is a game level (CR-01, v1.3.0).
+ * All three are open from the start.
+ * Explore  (Level 1): learn and explore. Place, resize and turn the model left and right; brass pins are visible, tap to read.
+ * Discover (Level 2): pins are hidden. The app names a part; the visitor taps it from memory, then answers its question.
+ * Operate  (Level 3, shown as "Command"): drive the vehicle, with an optional timed mission.
  */
 UENUM(BlueprintType)
 enum class ETldmARMode : uint8
 {
 	Explore,
+	Discover,
 	Operate
+};
+
+/** Short audio cues. The team's sound files are loaded from /Game/Audio (see docs/AUDIO.md). */
+UENUM(BlueprintType)
+enum class ETldmSound : uint8
+{
+	Success,   // correct answer, checkpoint reached, mission complete
+	Failure,   // wrong answer, mission time out
+	Unlock,    // level unlocked, new skin unlocked
+	Reveal     // hidden hotspot found
 };
 
 /** Simplified tracking state shown in the HUD badge. */
@@ -49,6 +62,16 @@ enum class ETldmTransition : uint8
 	Rise,          // between tab pages
 	SlideForward,  // deeper into the app (Collection -> Detail)
 	SlideBack      // back out (Detail -> Collection)
+};
+
+/** Sub pages of the About tab. Main lists the categories; each category opens its own page. */
+enum class ETldmAboutPage : uint8
+{
+	Main,
+	Profile,
+	Guide,
+	Settings,
+	Team
 };
 
 /** Which placeholder model, animation set and flight behaviour an exhibit uses. */
@@ -86,6 +109,34 @@ enum class ETldmUpdateState : uint8
 	Failed
 };
 
+/** Multiple-choice question attached to a hotspot (Level 2). */
+USTRUCT(BlueprintType)
+struct FTldmQuiz
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quiz")
+	FString Question;
+
+	/** Two to four answers. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quiz")
+	TArray<FString> Choices;
+
+	/** Index of the correct answer in Choices, counted from 0. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quiz")
+	int32 Answer = 0;
+
+	/** Points for a correct answer. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quiz")
+	int32 Points = 100;
+
+	/** Level 2: points for tapping the right part on the first try, before the question. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quiz")
+	int32 FindPoints = 50;
+
+	bool IsValid() const { return !Question.IsEmpty() && Choices.Num() >= 2 && Choices.IsValidIndex(Answer); }
+};
+
 /** One clickable point of interest on a model. Also used for the Components accordion. */
 USTRUCT(BlueprintType)
 struct FTldmHotspot
@@ -101,6 +152,94 @@ struct FTldmHotspot
 	/** Position in model space, in centimetres. X = nose, Y = right, Z = up. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hotspot")
 	FVector Offset = FVector::ZeroVector;
+
+	/**
+	 * Part animation played when the hotspot is opened in Explore or found in Discover:
+	 * "Rotor", "Radar", "Sonar", "Flaps", "Gun", "Lift" or "Pulse" (default, a glow on the pin).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hotspot")
+	FString Animation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hotspot")
+	FTldmQuiz Quiz;
+};
+
+/**
+ * One step of a Level 3 mission. Positions are in model space (cm at table scale),
+ * relative to where the vehicle starts. X = ahead of the start, Y = right, Z = marker height.
+ *
+ * Types:
+ *   Reach    pass within Radius of Location. With MinAltitude > 0 the vehicle must be flying (aerial marker).
+ *   TakeOff  climb above MinAltitude (default 15 cm).
+ *   Hover    stay airborne within Radius of Location for HoldSeconds.
+ *   Land     come to rest on the ground within Radius of Location.
+ *   Radar    radar switched on, within Radius of Location (the target ship).
+ */
+USTRUCT(BlueprintType)
+struct FTldmMissionStep
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") FString Type = TEXT("Reach");
+	/** Short instruction for the HUD, e.g. "Pass buoy 2". */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") FString Label;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") FVector Location = FVector::ZeroVector;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") float Radius = 20.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") float MinAltitude = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") float HoldSeconds = 0.f;
+};
+
+/** Level 3 mission for one exhibit. */
+USTRUCT(BlueprintType)
+struct FTldmMission
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") FString Title;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") FString Goal;
+	/** Seconds allowed. Tune after visitor testing. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") float TimeLimit = 120.f;
+	/** Points for finishing in time. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") int32 Points = 300;
+	/** Extra points, scaled by the share of time left. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") int32 TimeBonus = 200;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission") TArray<FTldmMissionStep> Steps;
+
+	bool IsValid() const { return Steps.Num() > 0 && TimeLimit > 0.f; }
+	int32 GetMaxScore() const { return Points + TimeBonus; }
+};
+
+/**
+ * A colour scheme unlocked by a vehicle's own points (Level 2 finds and answers plus its Level 3 mission).
+ * Placeholder models are recoloured with Primary and Secondary.
+ * Blender models use Materials[exhibit id] if set, otherwise a "SkinColor" vector parameter on their materials.
+ */
+USTRUCT(BlueprintType)
+struct FTldmSkin
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") FString Id;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") FString Name;
+	/** Points this vehicle needs. The first skin should need 0 so every visitor has one. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") int32 Points = 0;
+	/** Hex colours such as "#5A6470". Empty keeps the model's own colours. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") FString Primary;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") FString Secondary;
+	/** Optional material per exhibit id for Blender models, e.g. "westland-wasp": "/Game/Models/MI_Wasp_Gold.MI_Wasp_Gold". */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") TMap<FString, FString> Materials;
+
+	static bool ParseHex(const FString& Hex, FLinearColor& Out)
+	{
+		if (Hex.IsEmpty())
+		{
+			return false;
+		}
+		Out = FLinearColor(FColor::FromHex(Hex));
+		return true;
+	}
+	bool GetPrimary(FLinearColor& Out) const { return ParseHex(Primary, Out); }
+	bool GetSecondary(FLinearColor& Out) const { return ParseHex(Secondary, Out); }
 };
 
 /** One museum exhibit. Loaded from Content/Data/Exhibits.json. */
@@ -135,6 +274,9 @@ struct FTldmExhibit
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Exhibit") TArray<FTldmHotspot> Hotspots;
 
+	/** Level 3 mission. Without one, Command is free driving only. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Exhibit") FTldmMission Mission;
+
 	ETldmModelKind GetKind() const
 	{
 		if (ModelKind.Equals(TEXT("Ship"), ESearchCase::IgnoreCase)) { return ETldmModelKind::Ship; }
@@ -153,4 +295,7 @@ struct FTldmExhibitList
 	GENERATED_BODY()
 
 	UPROPERTY() TArray<FTldmExhibit> Exhibits;
+
+	/** Skin options offered on every exhibit, each unlocked by that exhibit's own points. */
+	UPROPERTY() TArray<FTldmSkin> Skins;
 };
