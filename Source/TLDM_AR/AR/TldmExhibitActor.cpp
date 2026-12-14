@@ -902,12 +902,12 @@ void ATldmExhibitActor::SetMissionStep(int32 ActiveStep)
 		const bool bDone = ActiveStep != INDEX_NONE && StepIndex < ActiveStep;
 		const bool bActive = StepIndex == ActiveStep;
 		Root->SetVisibility(!bDone, true);
-		TArray<USceneComponent*> Children;
-		Root->GetChildrenComponents(true, Children);
+		TArray<USceneComponent*> MarkerChildren;
+		Root->GetChildrenComponents(true, MarkerChildren);
 		const FLinearColor Color = bActive ? TldmColors::Cyan() : (MarkerColors.IsValidIndex(StepIndex) ? MarkerColors[StepIndex] : TldmColors::Brass());
 		if (UMaterialInstanceDynamic* M = GetColorMaterial(Color))
 		{
-			for (USceneComponent* Child : Children)
+			for (USceneComponent* Child : MarkerChildren)
 			{
 				// Keep the dark centre spot of pads; recolour everything else.
 				UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
