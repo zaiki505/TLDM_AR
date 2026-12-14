@@ -306,8 +306,9 @@ bool ATldmARManager::IsNearTrackedSurface(const FVector& WorldPoint, float MaxDi
 	{
 		return true;
 	}
-	for (const UARPlaneGeometry* Plane : UARBlueprintLibrary::GetAllTrackedPlanes())
+	for (UARTrackedGeometry* Geometry : UARBlueprintLibrary::GetAllGeometries())
 	{
+		UARPlaneGeometry* Plane = Cast<UARPlaneGeometry>(Geometry);
 		if (!Plane || Plane->GetTrackingState() != EARTrackingState::Tracking || Plane->GetOrientation() == EARPlaneOrientation::Vertical)
 		{
 			continue;
