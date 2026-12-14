@@ -57,6 +57,11 @@ private:
 	void LoadSettings();
 	void SaveSettings() const;
 	void HandleReleaseResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnectedSuccessfully);
+	/** Fallback when the API refuses (rate limit): read the tag from the public release page instead. */
+	void CheckViaReleasePage();
+	void HandleReleasePageResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnectedSuccessfully);
+	/** Shared ending of both checks: compare the tag with this build and set the state. */
+	void FinishCheck(FString Tag, const FString& Url);
 	void SetUpdateState(ETldmUpdateState NewState, const FString& Message);
 	static bool IsVersionNewer(const FString& Candidate, const FString& Current);
 

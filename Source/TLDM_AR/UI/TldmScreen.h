@@ -27,6 +27,31 @@ class UOverlay;
 class UScrollBox;
 class UImage;
 class UTldmTouchPad;
+class UBackgroundBlur;
+class UOverlaySlot;
+
+/** Spring-animated render transform of one widget (see UTldmScreen::SetSpringTarget). */
+struct FTldmSpringState
+{
+	TWeakObjectPtr<UWidget> Widget;
+	FVector2D Scale = FVector2D(1.f, 1.f);
+	FVector2D ScaleVelocity = FVector2D::ZeroVector;
+	FVector2D ScaleTarget = FVector2D(1.f, 1.f);
+	FVector2D Offset = FVector2D::ZeroVector;
+	FVector2D OffsetVelocity = FVector2D::ZeroVector;
+	FVector2D OffsetTarget = FVector2D::ZeroVector;
+	float Stiffness = 480.f;
+	float Damping = 15.f;      // about 0.35 of critical: bouncy
+	bool bSettled = true;
+};
+
+/** A glass blur and the corner radius it should have. Radius < 0 means pill (half its height). */
+struct FTldmGlassBlur
+{
+	TWeakObjectPtr<UBackgroundBlur> Blur;
+	float Radius = -1.f;
+	float LastApplied = -1.f;
+};
 
 /**
  * UMG buttons only accept UFUNCTION delegates, which cannot capture data.
@@ -41,8 +66,12 @@ class TLDM_AR_API UTldmClickProxy : public UObject
 public:
 	TFunction<void()> OnClick;
 	TFunction<void(const FText&)> OnText;
+	TFunction<void()> OnPress;
+	TFunction<void()> OnRelease;
 
 	UFUNCTION() void HandleClick() { if (OnClick) { OnClick(); } }
+	UFUNCTION() void HandlePress() { if (OnPress) { OnPress(); } }
+	UFUNCTION() void HandleRelease() { if (OnRelease) { OnRelease(); } }
 	UFUNCTION() void HandleTextChanged(const FText& Text) { if (OnText) { OnText(Text); } }
 };
 
@@ -67,6 +96,9 @@ public:
 	void PlayEnter(ETldmTransition Transition);
 	void PlayExit(ETldmTransition Transition);
 	bool IsExiting() const { return bExiting; }
+
+	/** Space a page leaves at the bottom of its scroll content so nothing hides under the floating tab bar. */
+	static constexpr float NavBarReserve = 190.f;
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -116,8 +148,36 @@ protected:
 	UVerticalBox* MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background);
 	/** Scroll area that fills the column. Returns the inner column for content. */
 	UVerticalBox* MakeScrollContent(UVerticalBox* Column, const FMargin& InPadding);
-	/** Bottom navigation: Home, Collection, About. */
-	UWidget* MakeTabBar(ETldmScreen Active);
+	// ---- Glass and motion ------------------------------------------------
+	/**
+	 * Frosted glass panel: a real background blur (UBackgroundBlur) with a translucent tint
+	 * and a thin rim. Unreal UI cannot refract what is behind it, so the rim stands in for the glass edge.
+	 * Radius >= 999 makes a pill. bDarkTone is for panels over the camera or 3D scene.
+	 */
+	UWidget* MakeGlass(UWidget* Content, float Radius, const FMargin& InPadding, bool bDarkTone = false);
+
+	/**
+	 * Squash on press, springy overshoot on release. Keeps the normal button, so a drag that starts on it
+	 * still scrolls the page. Use for buttons inside scroll areas. Returns the same button.
+	 */
+	UButton* Springy(UButton* Button);
+
+	/**
+	 * Liquid press-and-drag: squash on press, stretch and lean toward the finger while dragging,
+	 * bounce back on release. A touch pad on top takes the input and fires the button's click
+	 * when the finger lifts over it. Only for screens without scrolling (the AR page).
+	 * Visual is what moves; it is usually the button itself or a glass panel holding it.
+	 */
+	UWidget* MakeLiquid(UWidget* Visual, UButton* ClickTarget);
+
+	/** Spring-driven render transform. Scale 1 and offset 0 is rest. */
+	void SetSpringTarget(UWidget* Widget, const FVector2D& Scale, const FVector2D& Offset = FVector2D::ZeroVector);
+	/** Adds velocity to a spring's scale, for a jelly pop on release. */
+	void KickSpring(UWidget* Widget, const FVector2D& ScaleVelocity);
+	/** Changes how a widget's spring feels. Damping near 2 * sqrt(Stiffness) removes the rebound. */
+	void SetSpringFeel(UWidget* Widget, float Stiffness, float Damping);
+	/** Jumps straight to a state with no animation (first layout). */
+	void SnapSpring(UWidget* Widget, const FVector2D& Scale, const FVector2D& Offset);
 	UWidget* MakeChip(const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, int32 Size = 20);
 	UWidget* MakeIconChip(const FString& Icon, const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, int32 Size = 20);
 	/** Icon centred in a rounded square (Radius = BoxSize / 2 gives a circle). */
@@ -139,7 +199,19 @@ protected:
 	TArray<TObjectPtr<UTldmClickProxy>> Proxies;
 
 private:
+	FTldmSpringState& FindOrAddSpring(UWidget* Widget);
+	void TickSprings(float DeltaTime);
+	void TickGlass();
 	void ApplyTransition(float Alpha);
+	float GetPageWidth() const;
+
+	TArray<FTldmSpringState> Springs;
+	/**
+	 * Every glass blur. The blur's corner radius is applied in screen pixels, not layout units, so it is
+	 * scaled by the widget's DPI scale each frame; pills also follow their real height.
+	 */
+	TArray<FTldmGlassBlur> GlassBlurs;
+	UPROPERTY() TObjectPtr<UWidget> EdgeShadow;
 
 	ETldmTransition ActiveTransition = ETldmTransition::None;
 	float TransitionTime = -1.f;   // < 0 means no transition running

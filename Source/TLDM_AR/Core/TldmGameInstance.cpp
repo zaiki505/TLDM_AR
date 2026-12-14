@@ -169,7 +169,16 @@ void UTldmGameInstance::HandleReleaseResponse(FHttpRequestPtr Request, FHttpResp
 	}
 	if (Response->GetResponseCode() == 404)
 	{
-		SetUpdateState(ETldmUpdateState::UpToDate, TEXT("No releases published yet."));
+		// GitHub answers 404 both when nothing is published and when the repository is private:
+		// the app has no GitHub login, so a private repository looks empty to it.
+		SetUpdateState(ETldmUpdateState::UpToDate, TEXT("No public release found on GitHub."));
+		return;
+	}
+	if (Response->GetResponseCode() == 403 || Response->GetResponseCode() == 429)
+	{
+		// The API allows 60 checks per hour per network address, shared by every phone and PC on the
+		// same Wi-Fi. The normal web page has no such limit, so read the version from there instead.
+		CheckViaReleasePage();
 		return;
 	}
 	if (Response->GetResponseCode() != 200)
@@ -186,13 +195,8 @@ void UTldmGameInstance::HandleReleaseResponse(FHttpRequestPtr Request, FHttpResp
 		return;
 	}
 
-	FString Tag = Release->GetStringField(TEXT("tag_name"));
-	Tag.RemoveFromStart(TEXT("v"));
-	Tag.RemoveFromStart(TEXT("V"));
-	LatestVersion = Tag;
-
 	// Prefer a direct APK link; fall back to the release page.
-	DownloadUrl = Release->GetStringField(TEXT("html_url"));
+	FString Url = Release->GetStringField(TEXT("html_url"));
 	const TArray<TSharedPtr<FJsonValue>>* Assets = nullptr;
 	if (Release->TryGetArrayField(TEXT("assets"), Assets) && Assets)
 	{
@@ -201,11 +205,80 @@ void UTldmGameInstance::HandleReleaseResponse(FHttpRequestPtr Request, FHttpResp
 			const TSharedPtr<FJsonObject>* Asset = nullptr;
 			if (Value.IsValid() && Value->TryGetObject(Asset) && Asset && (*Asset)->GetStringField(TEXT("name")).EndsWith(TEXT(".apk")))
 			{
-				DownloadUrl = (*Asset)->GetStringField(TEXT("browser_download_url"));
+				Url = (*Asset)->GetStringField(TEXT("browser_download_url"));
 				break;
 			}
 		}
 	}
+	FinishCheck(Release->GetStringField(TEXT("tag_name")), Url);
+}
+
+void UTldmGameInstance::CheckViaReleasePage()
+{
+	// github.com/<repo>/releases/latest redirects to /releases/tag/<tag>; the HTTP module follows it.
+	const FString Url = FString::Printf(TEXT("https://github.com/%s/releases/latest"), TLDM_UPDATE_REPO);
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
+	Request->SetURL(Url);
+	Request->SetVerb(TEXT("GET"));
+	Request->SetHeader(TEXT("User-Agent"), TEXT("TLDM-AR-App"));
+	Request->SetTimeout(15.f);
+	Request->OnProcessRequestComplete().BindUObject(this, &UTldmGameInstance::HandleReleasePageResponse);
+	Request->ProcessRequest();
+}
+
+void UTldmGameInstance::HandleReleasePageResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnectedSuccessfully)
+{
+	if (!bConnectedSuccessfully || !Response.IsValid())
+	{
+		SetUpdateState(ETldmUpdateState::Failed, TEXT("Could not reach GitHub. Check your internet connection."));
+		return;
+	}
+	if (Response->GetResponseCode() == 404)
+	{
+		SetUpdateState(ETldmUpdateState::UpToDate, TEXT("No public release found on GitHub."));
+		return;
+	}
+	if (Response->GetResponseCode() != 200)
+	{
+		SetUpdateState(ETldmUpdateState::Failed, FString::Printf(TEXT("GitHub answered with error %d. Try again later."), Response->GetResponseCode()));
+		return;
+	}
+
+	// The release page links to itself as .../<repo>/releases/tag/<tag>. With no release published,
+	// GitHub shows the empty releases list instead, which has no such link.
+	const FString Page = Response->GetContentAsString();
+	const FString Marker = FString::Printf(TEXT("%s/releases/tag/"), TLDM_UPDATE_REPO);
+	const int32 Start = Page.Find(Marker, ESearchCase::IgnoreCase);
+	if (Start == INDEX_NONE)
+	{
+		SetUpdateState(ETldmUpdateState::UpToDate, TEXT("No releases published yet."));
+		return;
+	}
+	FString Tag;
+	for (int32 i = Start + Marker.Len(); i < Page.Len(); ++i)
+	{
+		const TCHAR Ch = Page[i];
+		if (Ch == TEXT('"') || Ch == TEXT('\'') || Ch == TEXT('?') || Ch == TEXT('#') || Ch == TEXT('<') || Ch == TEXT('&') || Ch == TEXT('/') || FChar::IsWhitespace(Ch))
+		{
+			break;
+		}
+		Tag.AppendChar(Ch);
+	}
+	if (Tag.IsEmpty())
+	{
+		SetUpdateState(ETldmUpdateState::Failed, TEXT("Could not read the release information."));
+		return;
+	}
+	// No asset list here, so the download opens the release page, where the APK is one tap away.
+	FinishCheck(Tag, FString::Printf(TEXT("https://github.com/%s/releases/tag/%s"), TLDM_UPDATE_REPO, *Tag));
+}
+
+void UTldmGameInstance::FinishCheck(FString Tag, const FString& Url)
+{
+	Tag.RemoveFromStart(TEXT("v"));
+	Tag.RemoveFromStart(TEXT("V"));
+	LatestVersion = Tag;
+	DownloadUrl = Url;
 
 	if (IsVersionNewer(LatestVersion, GetAppVersion()))
 	{

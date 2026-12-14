@@ -88,8 +88,9 @@ void UTldmARScreen::BuildTopBar(UCanvasPanel* Canvas)
 	const FTldmExhibit* Exhibit = PC ? PC->GetSelectedExhibit() : nullptr;
 
 	UHorizontalBox* Row = MakeHBox();
-	AddH(Row, MakeSizeBox(MakeIconButton(TEXT("back"), TEXT(""), 0, 40.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 40.f,
-		[PC]() { if (PC) { PC->GoBack(); } }), 80.f, 80.f));
+	UButton* Back = MakeIconButton(TEXT("back"), TEXT(""), 0, 40.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 40.f,
+		[PC]() { if (PC) { PC->GoBack(); } });
+	AddH(Row, MakeSizeBox(MakeLiquid(Back, Back), 80.f, 80.f));
 
 	// Exhibit name above a live status line.
 	BadgeDot = MakeBox(TldmColors::Brass(), 7.f, FMargin(0.f));
@@ -103,7 +104,7 @@ void UTldmARScreen::BuildTopBar(UCanvasPanel* Canvas)
 	AddV(Titles, Status, FMargin(0.f, 4.f, 0.f, 0.f));
 	AddH(Row, Titles, FMargin(18.f, 0.f, 0.f, 0.f), true);
 
-	AddToCanvas(Canvas, MakeBox(TldmColors::Glass(), 30.f, FMargin(14.f, 12.f, 24.f, 12.f), Row),
+	AddToCanvas(Canvas, MakeGlass(Row, 30.f, FMargin(14.f, 12.f, 24.f, 12.f), true),
 		FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(24.f, 20.f, 24.f, 104.f));
 }
 
@@ -122,13 +123,13 @@ void UTldmARScreen::BuildCoachAndHint(UCanvasPanel* Canvas)
 	AddV(Coach, CoachTitle, FMargin(0.f), HAlign_Center);
 	AddV(Coach, MakeSizeBox(CoachBody, 500.f, 0.f), FMargin(0.f, 10.f, 0.f, 14.f), HAlign_Center);
 	AddV(Coach, CoachDots, FMargin(0.f), HAlign_Center);
-	UBorder* CoachBox = MakeBox(TldmColors::Glass(0.8f), 34.f, FMargin(40.f, 32.f), Coach);
+	UWidget* CoachBox = MakeGlass(Coach, 34.f, FMargin(40.f, 32.f), true);
 	CoachBox->SetVisibility(ESlateVisibility::Collapsed); // Shown by UpdateStatus.
 	CoachPanel = CoachBox;
 	AddToCanvas(Canvas, CoachBox, FAnchors(0.5f, 0.62f), FMargin(0.f), FVector2D(0.5f, 0.5f), true);
 
 	HintText = MakeText(TEXT(""), 22, TldmColors::White(), false, false, ETextJustify::Center);
-	UBorder* Hint = MakeBox(TldmColors::Glass(0.62f), 999.f, FMargin(28.f, 12.f), HintText);
+	UWidget* Hint = MakeGlass(HintText, 999.f, FMargin(28.f, 12.f), true);
 	Hint->SetVisibility(ESlateVisibility::Collapsed); // Shown by UpdateStatus.
 	HintBox = Hint;
 	AddToCanvas(Canvas, Hint, FAnchors(0.5f, 0.f), FMargin(0.f, 144.f, 0.f, 0.f), FVector2D(0.5f, 0.f), true);
@@ -155,8 +156,9 @@ void UTldmARScreen::BuildExplorePanel(UCanvasPanel* Canvas)
 	AddV(HeadText, MakeText(TEXT("INTERPRETIVE OVERLAY"), 16, TldmColors::Brass(), true, false));
 	AddV(HeadText, InfoTitle, FMargin(0.f, 4.f, 0.f, 0.f));
 	AddH(Head, HeadText, FMargin(0.f), true, VAlign_Top);
-	AddH(Head, MakeSizeBox(MakeIconButton(TEXT("close"), TEXT(""), 0, 34.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 36.f,
-		[PC]() { if (PC) { PC->ClearHotspot(); } }), 72.f, 72.f), FMargin(16.f, 0.f, 0.f, 0.f), false, VAlign_Top);
+	UButton* Close = MakeIconButton(TEXT("close"), TEXT(""), 0, 34.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 36.f,
+		[PC]() { if (PC) { PC->ClearHotspot(); } });
+	AddH(Head, MakeSizeBox(MakeLiquid(Close, Close), 72.f, 72.f), FMargin(16.f, 0.f, 0.f, 0.f), false, VAlign_Top);
 
 	// Pagination steps through hotspots without hunting for the next pin.
 	auto Step = [PC](int32 Direction)
@@ -172,18 +174,20 @@ void UTldmARScreen::BuildExplorePanel(UCanvasPanel* Canvas)
 		}
 	};
 	UHorizontalBox* Nav = MakeHBox();
-	AddH(Nav, MakeSizeBox(MakeIconButton(TEXT("prev"), TEXT(""), 0, 42.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 36.f,
-		[Step]() { Step(-1); }), 110.f, 72.f));
+	UButton* Prev = MakeIconButton(TEXT("prev"), TEXT(""), 0, 42.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 36.f,
+		[Step]() { Step(-1); });
+	UButton* Next = MakeIconButton(TEXT("next"), TEXT(""), 0, 42.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 36.f,
+		[Step]() { Step(1); });
+	AddH(Nav, MakeSizeBox(MakeLiquid(Prev, Prev), 110.f, 72.f));
 	AddH(Nav, InfoPage, FMargin(0.f), true);
-	AddH(Nav, MakeSizeBox(MakeIconButton(TEXT("next"), TEXT(""), 0, 42.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 36.f,
-		[Step]() { Step(1); }), 110.f, 72.f));
+	AddH(Nav, MakeSizeBox(MakeLiquid(Next, Next), 110.f, 72.f));
 
 	UVerticalBox* Body = MakeVBox();
 	AddV(Body, Head);
 	AddV(Body, InfoBody, FMargin(0.f, 12.f, 0.f, 18.f));
 	AddV(Body, Nav);
 
-	UBorder* Card = MakeBox(TldmColors::Glass(0.9f), 30.f, FMargin(28.f, 24.f), Body);
+	UWidget* Card = MakeGlass(Body, 30.f, FMargin(28.f, 24.f), true);
 	InfoCard = Card;
 	AddToCanvas(Canvas, Card, FAnchors(0.f, 1.f, 1.f, 1.f), FMargin(24.f, AboveBar, 24.f, 0.f), FVector2D(0.f, 1.f), true);
 
@@ -208,13 +212,14 @@ void UTldmARScreen::BuildOperatePanel(UCanvasPanel* Canvas)
 	UHorizontalBox* Banner = MakeHBox();
 	AddH(Banner, SimTitle, FMargin(0.f), true);
 	AddH(Banner, SimStats);
-	UBorder* BannerBox = MakeBox(TldmColors::Glass(0.7f), 24.f, FMargin(24.f, 14.f), Banner);
+	UWidget* BannerBox = MakeGlass(Banner, 24.f, FMargin(24.f, 14.f), true);
 	BannerBox->SetVisibility(ESlateVisibility::HitTestInvisible);
 	AddToCanvas(OperateLayer, BannerBox, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(24.f, 140.f, 24.f, 70.f));
 
 	// ---- Throttle (left thumb) -------------------------------------------------
 	UOverlay* Track = MakeOverlay();
-	AddToOverlay(Track, MakeBox(TldmColors::Glass(0.75f), 26.f, FMargin(0.f)), HAlign_Fill, VAlign_Fill);
+	AddToOverlay(Track, MakeGlass(nullptr, 26.f, FMargin(0.f), true), HAlign_Fill, VAlign_Fill);
+	TWeakObjectPtr<UWidget> WeakTrack(Track);
 	ThrottleFill = MakeSizeBox(MakeBox(TldmColors::Brass(), 18.f, FMargin(0.f)), 0.f, 0.f);
 	ThrottleFill->SetHeightOverride(1.f);
 	AddToOverlay(Track, ThrottleFill, HAlign_Fill, VAlign_Bottom, FMargin(10.f));
@@ -225,8 +230,18 @@ void UTldmARScreen::BuildOperatePanel(UCanvasPanel* Canvas)
 			FMargin(22.f, 0.f, 22.f, FromBottom));
 	}
 	UTldmTouchPad* ThrottlePad = MakeTouchPad();
-	ThrottlePad->OnPad = [this, PC](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
+	ThrottlePad->OnPad = [this, PC, WeakTrack](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
 	{
+		// The lever swells slightly while held and bounces when let go.
+		if (Event == ETldmPadEvent::Pressed)
+		{
+			SetSpringTarget(WeakTrack.Get(), FVector2D(1.06f, 1.03f));
+		}
+		else if (Event == ETldmPadEvent::Released)
+		{
+			SetSpringTarget(WeakTrack.Get(), FVector2D(1.f, 1.f));
+			KickSpring(WeakTrack.Get(), FVector2D(-0.8f, 0.6f));
+		}
 		const float Raw = 1.f - FMath::Clamp(static_cast<float>(Local.Y) / FMath::Max(1.f, static_cast<float>(Size.Y)), 0.f, 1.f);
 		if (Event == ETldmPadEvent::Pressed && PC && PC->GetPlacedExhibit())
 		{
@@ -258,9 +273,20 @@ void UTldmARScreen::BuildOperatePanel(UCanvasPanel* Canvas)
 
 	UOverlay* HelmStack = MakeOverlay();
 	AddToOverlay(HelmStack, Wheel, HAlign_Fill, VAlign_Fill);
+	TWeakObjectPtr<UWidget> WeakHelm(HelmStack);
 	UTldmTouchPad* HelmPad = MakeTouchPad();
-	HelmPad->OnPad = [this](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
+	HelmPad->OnPad = [this, WeakHelm](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
 	{
+		// Scale lives on the stack, not the wheel, so it never fights the wheel's rotation.
+		if (Event == ETldmPadEvent::Pressed)
+		{
+			SetSpringTarget(WeakHelm.Get(), FVector2D(1.05f, 1.05f));
+		}
+		else if (Event == ETldmPadEvent::Released)
+		{
+			SetSpringTarget(WeakHelm.Get(), FVector2D(1.f, 1.f));
+			KickSpring(WeakHelm.Get(), FVector2D(-0.9f, -0.9f));
+		}
 		const FVector2D FromCenter = Local - Size * 0.5f;
 		const float PointerAngle = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(FromCenter.Y, FromCenter.X)));
 		switch (Event)
@@ -299,7 +325,7 @@ void UTldmARScreen::BuildOperatePanel(UCanvasPanel* Canvas)
 void UTldmARScreen::BuildModeSwitch(UCanvasPanel* Canvas)
 {
 	ModeRow = MakeHBox();
-	AddToCanvas(Canvas, MakeBox(TldmColors::Glass(0.82f), 40.f, FMargin(10.f), ModeRow),
+	AddToCanvas(Canvas, MakeGlass(ModeRow, 40.f, FMargin(10.f), true),
 		FAnchors(0.f, 1.f, 1.f, 1.f), FMargin(24.f, -24.f, 24.f, ModeBarHeight), FVector2D(0.f, 1.f));
 }
 
@@ -331,7 +357,7 @@ void UTldmARScreen::RebuildModeSwitch()
 		const ETldmARMode Target = Item.Mode;
 		UButton* Button = MakeIconButton(Item.Icon, Item.Label, 25, 46.f, bActive ? TldmColors::Brass() : TldmColors::Clear(),
 			Color, FMargin(0.f), 32.f, [PC, Target]() { if (PC) { PC->SetMode(Target); } });
-		AddH(ModeRow, Button, FMargin(4.f, 0.f), true, VAlign_Fill);
+		AddH(ModeRow, MakeLiquid(Button, Button), FMargin(4.f, 0.f), true, VAlign_Fill);
 	}
 }
 
@@ -348,18 +374,20 @@ void UTldmARScreen::RebuildFloatingButtons()
 	auto AddRound = [this](const FString& Icon, const FString& Label, float Size, const FLinearColor& Background,
 		const FLinearColor& Foreground, TFunction<void()> OnClick)
 	{
+		// The round button sits on a glass disc; the whole disc squashes and stretches under the thumb.
 		UButton* Button = MakeIconButton(Icon, TEXT(""), 0, Size * 0.46f, Background, Foreground, FMargin(0.f), Size * 0.5f, MoveTemp(OnClick));
+		UWidget* Disc = MakeGlass(Button, Size * 0.5f, FMargin(0.f), true);
 		UTextBlock* Text = MakeText(Label, 17, TldmColors::White(), true, false, ETextJustify::Center);
 		AddShadow(Text);
-		AddV(FloatingColumn, MakeSizeBox(Button, Size, Size), FMargin(0.f), HAlign_Center);
+		AddV(FloatingColumn, MakeSizeBox(MakeLiquid(Disc, Button), Size, Size), FMargin(0.f), HAlign_Center);
 		AddV(FloatingColumn, Text, FMargin(0.f, 6.f, 0.f, 22.f), HAlign_Center);
 	};
 
 	// Camera: cyan when live, so the state is visible at a glance.
 	AddRound(bCameraOn ? TEXT("camera") : TEXT("camera_off"), bCameraOn ? TEXT("Camera on") : TEXT("Camera"),
-		104.f, bCameraOn ? TldmColors::Cyan() : TldmColors::Glass(0.82f), bCameraOn ? TldmColors::OnAccent() : TldmColors::White(),
+		104.f, bCameraOn ? TldmColors::Cyan() : TldmColors::Clear(), bCameraOn ? TldmColors::OnAccent() : TldmColors::White(),
 		[PC]() { if (PC) { PC->ToggleCamera(); } });
-	AddRound(TEXT("reset"), TEXT("Reset"), 84.f, TldmColors::Glass(0.82f), TldmColors::White(),
+	AddRound(TEXT("reset"), TEXT("Reset"), 84.f, TldmColors::Clear(), TldmColors::White(),
 		[PC]() { if (PC) { PC->ResetView(); } });
 }
 
@@ -413,13 +441,15 @@ void UTldmARScreen::RebuildActions(UPanelWidget* Container, bool bVertical, bool
 		ActionIcons.Add(ActionIcon);
 		ActionTypes.Add(Action);
 
+		// Inactive buttons are clear, so the glass behind them shows; active ones fill cyan.
+		UWidget* Liquid = MakeLiquid(MakeGlass(Button, 999.f, FMargin(0.f), true), Button);
 		if (bVertical)
 		{
-			AddV(Cast<UVerticalBox>(Container), MakeSizeBox(Button, 220.f, 0.f), FMargin(0.f, 0.f, 0.f, 12.f), HAlign_Center);
+			AddV(Cast<UVerticalBox>(Container), MakeSizeBox(Liquid, 220.f, 0.f), FMargin(0.f, 0.f, 0.f, 12.f), HAlign_Center);
 		}
 		else
 		{
-			AddH(Cast<UHorizontalBox>(Container), Button, FMargin(bCompact ? 5.f : 8.f, 0.f));
+			AddH(Cast<UHorizontalBox>(Container), Liquid, FMargin(bCompact ? 5.f : 8.f, 0.f));
 		}
 	}
 	UpdateActionButtons();
@@ -629,7 +659,7 @@ void UTldmARScreen::UpdateActionButtons()
 	{
 		const bool bActive = Exhibit->IsActionActive(ActionTypes[i]);
 		const FLinearColor Foreground = bActive ? TldmColors::OnAccent() : TldmColors::White();
-		ActionButtons[i]->SetBackgroundColor(bActive ? TldmColors::Cyan() : TldmColors::Glass(0.85f));
+		ActionButtons[i]->SetBackgroundColor(bActive ? TldmColors::Cyan() : TldmColors::Clear());
 		ActionLabels[i]->SetText(FText::FromString(Exhibit->GetActionLabel(ActionTypes[i], bActive)));
 		ActionLabels[i]->SetColorAndOpacity(FSlateColor(Foreground));
 		if (ActionIcons.IsValidIndex(i) && ActionIcons[i])

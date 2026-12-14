@@ -16,7 +16,7 @@ This is the prototype for the BITM3113 Interactive Media Project Management prop
 - **Operate mode.** A notched throttle, a circular helm, and controls that match each vehicle: radar and sonar on the ship; rotor, take-off and patrol on the helicopter; engines, flaps, take-off and circuit flying on the aircraft.
 - **Three exhibits.** RMN Patrol Vessel, Westland Wasp HAS.1, and Scottish Aviation Twin Pioneer CC Mk1 (FM1064, *Lang Rajawali*).
 - **Museum pages.** Home with a live 3D preview, a searchable Collection, Exhibit Detail with a turntable, and an About page with a usage guide and the team.
-- **Light and dark themes,** with smooth page transitions.
+- **Light and dark themes,** a floating glass tab bar, frosted glass AR controls, springy press-and-drag buttons, and slide-over page transitions with a brief motion blur.
 - **Own startup screen** in place of the Unreal splash.
 - **Update check.** The app compares its version with the latest GitHub release and offers the new APK.
 
@@ -39,7 +39,7 @@ All screens and the level setup are code and text. Binary Unreal assets cannot b
 2. Clone the repository with Git LFS installed:
    ```bash
    git lfs install
-   git clone https://github.com/zaiki505/TLDM-AR-app.git
+   git clone https://github.com/zaiki505/TLDM_AR.git
    ```
 3. Open `TLDM_AR.uproject` and let Unreal build the module.
 4. Press **Play** to test on PC. The camera is simulated with a grey floor.
@@ -74,7 +74,7 @@ docs/                       Setup, publishing and release guides
 
 ## Releases and auto update
 
-The app checks `https://api.github.com/repos/zaiki505/TLDM-AR-app/releases/latest` when it starts, if automatic checks are on. When the release tag is newer than the installed version, Home shows a banner and About shows a Download button. Both open the APK attached to the release. Android then asks the visitor to confirm the install.
+The app checks `https://api.github.com/repos/zaiki505/TLDM_AR/releases/latest` when it starts, if automatic checks are on. When the release tag is newer than the installed version, Home shows a banner and About shows a Download button. Both open the APK attached to the release. Android then asks the visitor to confirm the install.
 
 How to publish a release is in [docs/RELEASES.md](docs/RELEASES.md). How to push the code is in [docs/PUSH_TO_GITHUB.md](docs/PUSH_TO_GITHUB.md).
 

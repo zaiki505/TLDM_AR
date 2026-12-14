@@ -8,6 +8,7 @@
 class UTldmGameInstance;
 class UTldmScreen;
 class UTldmARScreen;
+class UTldmNavBar;
 class ATldmARManager;
 class ATldmPreviewStudio;
 class ATldmExhibitActor;
@@ -104,7 +105,12 @@ private:
 	UTldmARScreen* GetARScreen() const;
 	float GetViewportWidth() const;
 
+	/** Recreates the floating tab bar, for example after a theme change. */
+	void RebuildNavBar();
+
 	UPROPERTY() TObjectPtr<UTldmScreen> CurrentScreen;
+	/** Persistent floating tab bar, drawn above every page. */
+	UPROPERTY() TObjectPtr<UTldmNavBar> NavBar;
 	/** Pages playing their exit animation. Kept referenced until they remove themselves. */
 	UPROPERTY() TArray<TObjectPtr<UTldmScreen>> OutgoingScreens;
 	int32 ScreenZOrder = 0;

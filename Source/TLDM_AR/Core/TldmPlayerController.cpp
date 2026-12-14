@@ -12,12 +12,19 @@
 #include "UI/TldmDetailScreen.h"
 #include "UI/TldmAboutScreen.h"
 #include "UI/TldmARScreen.h"
+#include "UI/TldmNavBar.h"
 #include "ARPin.h"
 #include "ARTraceResult.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "InputCoreTypes.h"
+
+namespace
+{
+	/** Far above the page counter, which grows by one per page change. */
+	constexpr int32 NavBarZOrder = 1000000;
+}
 
 namespace
 {
@@ -67,6 +74,8 @@ void ATldmPlayerController::BeginPlay()
 		SelectedIndex = FMath::Max(0, GI->GetFeaturedIndex());
 	}
 
+	RebuildNavBar();
+
 	// App startup screen first, then Home. Covers the moment the engine finishes loading.
 	ShowScreen(ETldmScreen::Splash, ETldmTransition::None);
 	GetWorldTimerManager().SetTimer(SplashTimer, this, &ATldmPlayerController::FinishSplash, SplashSeconds, false);
@@ -88,7 +97,24 @@ void ATldmPlayerController::ToggleDarkMode()
 	{
 		GI->SetDarkMode(!GI->IsDarkMode());
 	}
+	RebuildNavBar();
 	ShowScreen(CurrentScreenId, ETldmTransition::Fade);
+}
+
+void ATldmPlayerController::RebuildNavBar()
+{
+	if (NavBar)
+	{
+		NavBar->RemoveFromParent();
+		NavBar = nullptr;
+	}
+	NavBar = CreateWidget<UTldmNavBar>(this, UTldmNavBar::StaticClass());
+	if (NavBar)
+	{
+		NavBar->InitScreen(this);
+		NavBar->AddToViewport(NavBarZOrder); // above every page
+		NavBar->SetActiveScreen(CurrentScreen ? CurrentScreenId : ETldmScreen::Splash);
+	}
 }
 
 ETldmTransition ATldmPlayerController::PickTransition(ETldmScreen From, ETldmScreen To) const
@@ -112,6 +138,13 @@ ETldmTransition ATldmPlayerController::PickTransition(ETldmScreen From, ETldmScr
 	const int32 B = Depth(To);
 	if (B > A) { return ETldmTransition::SlideForward; }
 	if (B < A) { return ETldmTransition::SlideBack; }
+	// Between tabs, slide in the direction of the tab bar: a tab to the right slides in from the right.
+	const int32 TabA = UTldmNavBar::TabIndexOf(From);
+	const int32 TabB = UTldmNavBar::TabIndexOf(To);
+	if (TabA != INDEX_NONE && TabB != INDEX_NONE && TabA != TabB)
+	{
+		return TabB > TabA ? ETldmTransition::SlideForward : ETldmTransition::SlideBack;
+	}
 	return ETldmTransition::Rise;
 }
 
@@ -143,6 +176,7 @@ void ATldmPlayerController::ShowScreen(ETldmScreen Screen, ETldmTransition Trans
 
 	// Let the old page animate out while the new one animates in on top of it.
 	OutgoingScreens.RemoveAll([](const TObjectPtr<UTldmScreen>& Old) { return !Old || !Old->IsInViewport(); });
+	UTldmScreen* Leaving = CurrentScreen;
 	if (CurrentScreen)
 	{
 		OutgoingScreens.Add(CurrentScreen);
@@ -183,6 +217,22 @@ void ATldmPlayerController::ShowScreen(ETldmScreen Screen, ETldmTransition Trans
 		Widget->AddToViewport(++ScreenZOrder);
 		Widget->PlayEnter(Transition);
 		CurrentScreen = Widget;
+	}
+
+	// Going back, the old page slides off the top and uncovers the new one, so it must be drawn above it.
+	if (Leaving && Transition == ETldmTransition::SlideBack && Leaving->IsInViewport())
+	{
+		Leaving->RemoveFromParent();
+		Leaving->AddToViewport(++ScreenZOrder);
+	}
+
+	if (NavBar)
+	{
+		NavBar->SetActiveScreen(Screen);
+		if (Transition == ETldmTransition::SlideForward || Transition == ETldmTransition::SlideBack)
+		{
+			NavBar->PulseMotionBlur(0.2f); // about half the slide: a quick smear, not a fog
+		}
 	}
 }
 

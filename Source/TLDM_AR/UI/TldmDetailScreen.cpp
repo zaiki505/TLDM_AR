@@ -29,8 +29,8 @@ void UTldmDetailScreen::BuildUI(UCanvasPanel* Root)
 
 	// ---- Header ----------------------------------------------------------------
 	UHorizontalBox* Header = MakeHBox();
-	AddH(Header, MakeIconButton(TEXT("back"), TEXT("Back"), 24, 36.f, TldmColors::Paper(), TldmColors::Heading(), FMargin(24.f, 14.f), 999.f,
-		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::Collection); } }));
+	AddH(Header, Springy(MakeIconButton(TEXT("back"), TEXT("Back"), 24, 36.f, TldmColors::Paper(), TldmColors::Heading(), FMargin(24.f, 14.f), 999.f,
+		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::Collection); } })));
 	AddH(Header, MakeText(TEXT("Exhibit profile"), 24, TldmColors::Muted(), true, false, ETextJustify::Right), FMargin(0.f), true);
 	AddV(Column, Header, FMargin(40.f, 24.f, 40.f, 8.f));
 
@@ -65,8 +65,8 @@ void UTldmDetailScreen::BuildUI(UCanvasPanel* Root)
 
 	// ---- Sticky action -------------------------------------------------------------
 	AddV(Column, MakeBox(TldmColors::Bone(), 0.f, FMargin(40.f, 16.f, 40.f, 24.f),
-		MakeSizeBox(MakeIconButton(TEXT("ar"), TEXT("Explore in AR"), 30, 48.f, TldmColors::Brass(), TldmColors::White(), FMargin(0.f), 28.f,
-			[PC]() { if (PC) { PC->LaunchAR(); } }), 0.f, 112.f)));
+		MakeSizeBox(Springy(MakeIconButton(TEXT("ar"), TEXT("Explore in AR"), 30, 48.f, TldmColors::Brass(), TldmColors::White(), FMargin(0.f), 28.f,
+			[PC]() { if (PC) { PC->LaunchAR(); } })), 0.f, 112.f)));
 }
 
 UWidget* UTldmDetailScreen::MakeTurntable()

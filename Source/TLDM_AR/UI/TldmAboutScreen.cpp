@@ -18,7 +18,7 @@ namespace
 void UTldmAboutScreen::BuildUI(UCanvasPanel* Root)
 {
 	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Bone());
-	UVerticalBox* Content = MakeScrollContent(Column, FMargin(36.f, 24.f, 36.f, 40.f));
+	UVerticalBox* Content = MakeScrollContent(Column, FMargin(36.f, 24.f, 36.f, 40.f + NavBarReserve));
 
 	// ---- Header -------------------------------------------------------------------
 	AddV(Content, MakeText(TEXT("ABOUT"), 17, TldmColors::BrassDark(), true, false), FMargin(0.f, 8.f, 0.f, 6.f));
@@ -81,7 +81,6 @@ void UTldmAboutScreen::BuildUI(UCanvasPanel* Root)
 	AddV(Content, MakeText(TEXT("Academic prototype. Not an official app of the Royal Malaysian Navy or the museum. Icons: Google Material Icons (Apache 2.0)."),
 		17, TldmColors::Muted(), false, true, ETextJustify::Center), FMargin(0.f, 32.f, 0.f, 0.f));
 
-	AddV(Column, MakeTabBar(ETldmScreen::About));
 }
 
 UWidget* UTldmAboutScreen::MakeSettings()
@@ -126,10 +125,11 @@ UWidget* UTldmAboutScreen::MakeSettings()
 	AddV(Box, UpdateStatus, FMargin(0.f, 18.f, 0.f, 14.f));
 
 	UHorizontalBox* Buttons = MakeHBox();
-	AddH(Buttons, MakeIconButton(TEXT("update"), TEXT("Check now"), 21, 30.f, TldmColors::Navy(), TldmColors::White(), FMargin(24.f, 14.f), 999.f,
-		[GI]() { if (GI) { GI->CheckForUpdates(); } }));
+	AddH(Buttons, Springy(MakeIconButton(TEXT("update"), TEXT("Check now"), 21, 30.f, TldmColors::Navy(), TldmColors::White(), FMargin(24.f, 14.f), 999.f,
+		[GI]() { if (GI) { GI->CheckForUpdates(); } })));
 	UButton* Download = MakeIconButton(TEXT("download"), TEXT("Download"), 21, 30.f, TldmColors::Brass(), TldmColors::White(), FMargin(24.f, 14.f), 999.f,
 		[GI]() { if (GI) { GI->OpenUpdateDownload(); } });
+	Springy(Download);
 	DownloadButton = Download;
 	AddH(Buttons, Download, FMargin(12.f, 0.f, 0.f, 0.f));
 	AddV(Box, Buttons, FMargin(0.f), HAlign_Left);

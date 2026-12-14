@@ -28,7 +28,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 	const int32 Featured = GI ? GI->GetFeaturedIndex() : INDEX_NONE;
 
 	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Bone());
-	UVerticalBox* Content = MakeScrollContent(Column, FMargin(36.f, 24.f, 36.f, 40.f));
+	UVerticalBox* Content = MakeScrollContent(Column, FMargin(36.f, 24.f, 36.f, 40.f + NavBarReserve));
 
 	AddV(Content, MakeHeader());
 
@@ -46,7 +46,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 	if (Featured != INDEX_NONE)
 	{
 		AddV(Content, MakeHeroCard(Featured));
-		AddV(Content, MakeSizeBox(MakeIconButton(TEXT("ar"), TEXT("Explore in AR"), 28, 46.f, TldmColors::Brass(), TldmColors::White(),
+		AddV(Content, MakeSizeBox(Springy(MakeIconButton(TEXT("ar"), TEXT("Explore in AR"), 28, 46.f, TldmColors::Brass(), TldmColors::White(),
 			FMargin(0.f), 30.f,
 			[PC, Featured]()
 			{
@@ -55,7 +55,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 					PC->SelectExhibit(Featured);
 					PC->LaunchAR();
 				}
-			}), 0.f, 112.f), FMargin(0.f, 20.f, 0.f, 0.f));
+			})), 0.f, 112.f), FMargin(0.f, 20.f, 0.f, 0.f));
 	}
 
 	// ---- The fleet ---------------------------------------------------------------
@@ -79,7 +79,6 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 	AddV(Content, MakeText(TEXT("BITM3113 Interactive Media Project Management  |  JEVENGERS"), 17, TldmColors::Muted(), false, true,
 		ETextJustify::Center), FMargin(0.f, 36.f, 0.f, 0.f));
 
-	AddV(Column, MakeTabBar(ETldmScreen::Home));
 }
 
 UWidget* UTldmHomeScreen::MakeHeader()
@@ -93,11 +92,11 @@ UWidget* UTldmHomeScreen::MakeHeader()
 	AddV(Title, MakeText(TEXT("Royal Malaysian Navy Museum"), 24, TldmColors::Heading(), true, false), FMargin(0.f, 2.f, 0.f, 0.f));
 	AddH(Header, Title, FMargin(18.f, 0.f), true);
 	// Theme toggle shows the theme you would switch to.
-	AddH(Header, MakeSizeBox(MakeIconButton(TldmColors::IsDark() ? TEXT("light") : TEXT("dark"), TEXT(""), 0, 34.f,
+	AddH(Header, MakeSizeBox(Springy(MakeIconButton(TldmColors::IsDark() ? TEXT("light") : TEXT("dark"), TEXT(""), 0, 34.f,
 		TldmColors::Paper(), TldmColors::Heading(), FMargin(0.f), 36.f,
-		[PC]() { if (PC) { PC->ToggleDarkMode(); } }), 72.f, 72.f), FMargin(0.f, 0.f, 12.f, 0.f));
-	AddH(Header, MakeSizeBox(MakeIconButton(TEXT("info"), TEXT(""), 0, 36.f, TldmColors::Paper(), TldmColors::Heading(), FMargin(0.f), 36.f,
-		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::About); } }), 72.f, 72.f));
+		[PC]() { if (PC) { PC->ToggleDarkMode(); } })), 72.f, 72.f), FMargin(0.f, 0.f, 12.f, 0.f));
+	AddH(Header, MakeSizeBox(Springy(MakeIconButton(TEXT("info"), TEXT(""), 0, 36.f, TldmColors::Paper(), TldmColors::Heading(), FMargin(0.f), 36.f,
+		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::About); } })), 72.f, 72.f));
 	return Header;
 }
 
@@ -213,14 +212,14 @@ void UTldmHomeScreen::RefreshUpdateBanner()
 	AddV(Text, MakeText(FString::Printf(TEXT("Update %s available"), *GI->GetLatestVersion()), 24, TldmColors::Heading(), true));
 	AddV(Text, MakeText(TEXT("Download the new version from GitHub, then tap Install."), 20, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 14.f));
 	UHorizontalBox* Buttons = MakeHBox();
-	AddH(Buttons, MakeIconButton(TEXT("download"), TEXT("Download"), 21, 30.f, TldmColors::Brass(), TldmColors::White(), FMargin(22.f, 12.f), 999.f,
-		[GI]() { GI->OpenUpdateDownload(); }));
-	AddH(Buttons, MakeTextButton(TEXT("Later"), 21, TldmColors::Clear(), TldmColors::BrassDark(), FMargin(22.f, 12.f), 999.f,
+	AddH(Buttons, Springy(MakeIconButton(TEXT("download"), TEXT("Download"), 21, 30.f, TldmColors::Brass(), TldmColors::White(), FMargin(22.f, 12.f), 999.f,
+		[GI]() { GI->OpenUpdateDownload(); })));
+	AddH(Buttons, Springy(MakeTextButton(TEXT("Later"), 21, TldmColors::Clear(), TldmColors::BrassDark(), FMargin(22.f, 12.f), 999.f,
 		[this, GI]()
 		{
 			GI->bUpdateBannerDismissed = true;
 			RefreshUpdateBanner();
-		}), FMargin(8.f, 0.f, 0.f, 0.f));
+		})), FMargin(8.f, 0.f, 0.f, 0.f));
 	AddV(Text, Buttons, FMargin(0.f), HAlign_Left);
 	AddH(Row, Text, FMargin(20.f, 0.f, 0.f, 0.f), true, VAlign_Top);
 	AddV(BannerSlot, MakeOutlineBox(TldmColors::BrassTint(), TldmColors::Brass(), 26.f, FMargin(24.f), Row), FMargin(0.f, 28.f, 0.f, 0.f));
