@@ -239,6 +239,10 @@ void ATldmPlayerController::CycleSkin()
 	const FString Name = Next->Name;
 	SelectSkin(Next->Id);
 	ShowToast(FString::Printf(TEXT("Skin: %s"), *Name));
+	if (UTldmARScreen* ARScreen = GetARScreen())
+	{
+		ARScreen->RebuildFloatingButtons(); // the Skin button's label shows the new name
+	}
 }
 
 void ATldmPlayerController::AnnounceNewSkins(const FTldmPointsResult& Result)

@@ -143,11 +143,15 @@ void UTldmARScreen::BuildCoachAndHint(UCanvasPanel* Canvas)
 	CoachPanel = CoachBox;
 	AddToCanvas(Canvas, CoachBox, FAnchors(0.5f, 0.62f), FMargin(0.f), FVector2D(0.5f, 0.5f), true);
 
-	HintText = MakeText(TEXT(""), 22, TldmColors::White(), false, false, ETextJustify::Center);
-	UWidget* Hint = MakeGlass(HintText, 999.f, FMargin(28.f, 12.f), true);
+	// The pill sits centred in a full-width row, so long hints and toasts wrap instead of running off the screen.
+	HintText = MakeText(TEXT(""), 21, TldmColors::White(), false, true, ETextJustify::Center);
+	UWidget* Hint = MakeGlass(HintText, 28.f, FMargin(24.f, 10.f), true);
 	Hint->SetVisibility(ESlateVisibility::Collapsed); // Shown by UpdateStatus.
 	HintBox = Hint;
-	AddToCanvas(Canvas, Hint, FAnchors(0.5f, 0.f), FMargin(0.f, 144.f, 0.f, 0.f), FVector2D(0.5f, 0.f), true);
+	UVerticalBox* HintRow = MakeVBox();
+	HintRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	AddV(HintRow, Hint, FMargin(0.f), HAlign_Center);
+	AddToCanvas(Canvas, HintRow, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(24.f, 144.f, 24.f, 0.f), FVector2D(0.f, 0.f), true);
 }
 
 void UTldmARScreen::BuildDriftCard(UCanvasPanel* Canvas)
@@ -405,10 +409,10 @@ void UTldmARScreen::RebuildFloatingButtons()
 		// The round button sits on a glass disc; the whole disc squashes and stretches under the thumb.
 		UButton* Button = MakeIconButton(Icon, TEXT(""), 0, Size * 0.46f, Background, Foreground, FMargin(0.f), Size * 0.5f, MoveTemp(OnClick));
 		UWidget* Disc = MakeGlass(Button, Size * 0.5f, FMargin(0.f), true);
-		UTextBlock* Text = MakeText(Label, 17, TldmColors::White(), true, false, ETextJustify::Center);
+		UTextBlock* Text = MakeText(Label, 17, TldmColors::White(), true, true, ETextJustify::Center);
 		AddShadow(Text);
 		AddV(FloatingColumn, MakeSizeBox(MakeLiquid(Disc, Button), Size, Size), FMargin(0.f), HAlign_Center);
-		AddV(FloatingColumn, Text, FMargin(0.f, 6.f, 0.f, 22.f), HAlign_Center);
+		AddV(FloatingColumn, MakeSizeBox(Text, 116.f, 0.f), FMargin(0.f, 6.f, 0.f, 22.f), HAlign_Center);
 	};
 
 	// Camera: cyan when live, so the state is visible at a glance.
@@ -418,7 +422,9 @@ void UTldmARScreen::RebuildFloatingButtons()
 	AddRound(TEXT("reset"), TEXT("Reset"), 84.f, TldmColors::Clear(), TldmColors::White(),
 		[PC]() { if (PC) { PC->ResetView(); } });
 	// Skin: each tap switches to this vehicle's next unlocked skin, straight on the placed model.
-	AddRound(TEXT("palette"), TEXT("Skin"), 84.f, TldmColors::Clear(), TldmColors::White(),
+	// The label names the skin in use, so the visitor always sees which one is on.
+	const FTldmSkin* Skin = PC ? PC->GetSelectedSkin() : nullptr;
+	AddRound(TEXT("palette"), Skin ? Skin->Name : FString(TEXT("Skin")), 84.f, TldmColors::Clear(), TldmColors::White(),
 		[PC]() { if (PC) { PC->CycleSkin(); } });
 }
 
@@ -691,7 +697,7 @@ void UTldmARScreen::UpdateStatus(float DeltaTime)
 		}
 		else if (Mode == ETldmARMode::Explore && PC->GetSelectedHotspot() == INDEX_NONE)
 		{
-			Hint = TEXT("Drag to turn  \u00B7  Pinch to resize  \u00B7  Tap a brass pin to read");
+			Hint = TEXT("Drag to turn  \u00B7  Pinch to resize  \u00B7  Tap a pin to read");
 		}
 		else if (Mode == ETldmARMode::Discover && PC->GetDiscoverStage() == ETldmDiscoverStage::Finding)
 		{
@@ -839,17 +845,20 @@ void UTldmARScreen::RefreshLevelPanel()
 	if (Mode == ETldmARMode::Explore)
 	{
 		AddV(LevelBody, MakeText(TEXT("LEVEL 1  ·  EXPLORE"), 16, TldmColors::Brass(), true, false));
+		if (bExploreDone)
+		{
+			// Done: a short panel, so it covers as little of the model as possible.
+			AddV(LevelBody, MakeText(FString::Printf(TEXT("Level 1 complete  \u00B7  %d / %d read"), FMath::Min(Read, Total), Total), 20, TldmColors::Cyan(), true, false),
+				FMargin(0.f, 8.f, 0.f, 10.f));
+			AddV(LevelBody, MakeHudButton(TEXT("Test yourself in Discover"), TldmColors::Brass(), TldmColors::White(),
+				[PC]() { PC->SetMode(ETldmARMode::Discover); }), FMargin(0.f), HAlign_Left);
+			return;
+		}
 		AddV(LevelBody, MakeCheckRow(TEXT("Place the model"), PC->HasPlacedOnce() || bExploreDone), FMargin(0.f, 12.f, 0.f, 0.f));
 		AddV(LevelBody, MakeCheckRow(TEXT("Pinch to resize"), PC->HasScaledOnce() || bExploreDone), FMargin(0.f, 10.f, 0.f, 0.f));
 		AddV(LevelBody, MakeCheckRow(TEXT("Drag or twist to rotate"), PC->HasRotatedOnce() || bExploreDone), FMargin(0.f, 10.f, 0.f, 0.f));
 		AddV(LevelBody, MakeCheckRow(FString::Printf(TEXT("Read the hotspots  %d / %d"), FMath::Min(Read, Total), Total), Read >= Total),
 			FMargin(0.f, 10.f, 0.f, 0.f));
-		if (bExploreDone)
-		{
-			AddV(LevelBody, MakeText(TEXT("Level 1 complete"), 20, TldmColors::Cyan(), true, false), FMargin(0.f, 14.f, 0.f, 10.f));
-			AddV(LevelBody, MakeHudButton(TEXT("Test yourself in Discover"), TldmColors::Brass(), TldmColors::White(),
-				[PC]() { PC->SetMode(ETldmARMode::Discover); }), FMargin(0.f), HAlign_Left);
-		}
 		return;
 	}
 

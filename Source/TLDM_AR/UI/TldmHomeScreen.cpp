@@ -92,7 +92,7 @@ UWidget* UTldmHomeScreen::MakeHeader()
 	AddH(Header, MakeIconBadge(TEXT("anchor"), 36.f, 64.f, 20.f, TldmColors::Navy(), TldmColors::Brass()));
 	UVerticalBox* Title = MakeVBox();
 	AddV(Title, MakeText(TEXT("MUZIUM TLDM  \u00B7  MELAKA"), 16, TldmColors::BrassDark(), true, false));
-	AddV(Title, MakeText(TEXT("Royal Malaysian Navy Museum"), 24, TldmColors::Heading(), true, false), FMargin(0.f, 2.f, 0.f, 0.f));
+	AddV(Title, MakeText(TEXT("Royal Malaysian Navy Museum"), 22, TldmColors::Heading(), true, true), FMargin(0.f, 2.f, 0.f, 0.f)); // wraps instead of running under the buttons
 	AddH(Header, Title, FMargin(18.f, 0.f), true);
 	// Theme toggle shows the theme you would switch to.
 	AddH(Header, MakeSizeBox(Springy(MakeIconButton(TldmColors::IsDark() ? TEXT("light") : TEXT("dark"), TEXT(""), 0, 34.f,

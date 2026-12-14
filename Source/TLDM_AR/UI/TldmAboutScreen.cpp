@@ -75,11 +75,11 @@ void UTldmAboutScreen::BuildMain(UVerticalBox* Content)
 	AddV(Content, MakeBox(TldmColors::Navy(), 30.f, FMargin(30.f), Intro), FMargin(0.f, 0.f, 0.f, 28.f));
 
 	// ---- Categories: each opens its own page -------------------------------------------
-	AddV(Content, MakeCategoryRow(TEXT("collection"), TEXT("Your profile"), TEXT("What you have learned, your points and what to try next."),
+	AddV(Content, MakeCategoryRow(TEXT("profile"), TEXT("Your profile"), TEXT("What you have learned, your points and what to try next."),
 		ETldmAboutPage::Profile), FMargin(0.f, 0.f, 0.f, 14.f));
-	AddV(Content, MakeCategoryRow(TEXT("manual"), TEXT("How to play"), TEXT("The three levels, points, skins and tips for good tracking."),
+	AddV(Content, MakeCategoryRow(TEXT("tip"), TEXT("How to play"), TEXT("The three levels, points, skins and tips for good tracking."),
 		ETldmAboutPage::Guide), FMargin(0.f, 0.f, 0.f, 14.f));
-	AddV(Content, MakeCategoryRow(TEXT("interact"), TEXT("Settings"), TEXT("Theme, sound, game progress and updates."),
+	AddV(Content, MakeCategoryRow(TEXT("settings"), TEXT("Settings"), TEXT("Theme, sound, game progress and updates."),
 		ETldmAboutPage::Settings), FMargin(0.f, 0.f, 0.f, 14.f));
 	AddV(Content, MakeCategoryRow(TEXT("team"), TEXT("Team and course"), TEXT("The JEVENGERS project team and the BITM3113 course."),
 		ETldmAboutPage::Team));
@@ -156,11 +156,11 @@ void UTldmAboutScreen::BuildProfile(UVerticalBox* Content)
 		const int32 Best = Progress->GetBestMissionScore(Exhibit.Id);
 		if (Unread > 0)
 		{
-			Suggestions.Add(FString::Printf(TEXT("Read the %d remaining %s parts in Level 1 Explore."), Unread, *Exhibit.ShortName));
+			Suggestions.Add(FString::Printf(TEXT("Read the %d remaining %s %s in Level 1 Explore."), Unread, *Exhibit.ShortName, Unread == 1 ? TEXT("part") : TEXT("parts")));
 		}
 		else if (NotRight > 0)
 		{
-			Suggestions.Add(FString::Printf(TEXT("Find and answer %d more %s parts in Level 2 Discover."), NotRight, *Exhibit.ShortName));
+			Suggestions.Add(FString::Printf(TEXT("Find and answer %d more %s %s in Level 2 Discover."), NotRight, *Exhibit.ShortName, NotRight == 1 ? TEXT("part") : TEXT("parts")));
 		}
 		else if (Exhibit.Mission.IsValid() && Best < Exhibit.Mission.GetMaxScore())
 		{
@@ -402,7 +402,7 @@ UWidget* UTldmAboutScreen::MakeCard(UWidget* Content)
 
 UWidget* UTldmAboutScreen::MakeMemberRow(const FString& Initials, const FString& Name, const FString& Role)
 {
-	UBorder* Avatar = MakeBox(TldmColors::Brass(), 32.f, FMargin(0.f), MakeText(Initials, 21, TldmColors::White(), true, false, ETextJustify::Center));
+	UBorder* Avatar = MakeBox(TldmColors::Brass(), 32.f, FMargin(0.f, 4.f, 0.f, 0.f), MakeText(Initials, 21, TldmColors::White(), true, false, ETextJustify::Center));
 	Avatar->SetHorizontalAlignment(HAlign_Center);
 	Avatar->SetVerticalAlignment(VAlign_Center);
 

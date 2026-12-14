@@ -38,6 +38,8 @@ class TLDM_AR_API UTldmARScreen : public UTldmScreen
 public:
 	/** Called by the controller after any change to mode, camera or placement. */
 	void OnModeChanged();
+	/** Camera, Reset and Skin buttons. Called again when the camera or the skin changes. */
+	void RebuildFloatingButtons();
 	void ShowHotspot(int32 Index);
 	void HideHotspot();
 
@@ -71,7 +73,6 @@ private:
 	void BuildDriftCard(UCanvasPanel* Canvas);
 
 	void RebuildModeSwitch();
-	void RebuildFloatingButtons();
 	void RebuildActions(UPanelWidget* Container, bool bVertical, bool bIncludePatrol);
 	void UpdateVisibility();
 	void UpdateStatus(float DeltaTime);
