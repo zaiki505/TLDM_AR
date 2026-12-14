@@ -143,15 +143,13 @@ void UTldmARScreen::BuildCoachAndHint(UCanvasPanel* Canvas)
 	CoachPanel = CoachBox;
 	AddToCanvas(Canvas, CoachBox, FAnchors(0.5f, 0.62f), FMargin(0.f), FVector2D(0.5f, 0.5f), true);
 
-	// The pill sits centred in a full-width row, so long hints and toasts wrap instead of running off the screen.
+	// The strip spans the screen width with centred text, so long hints and toasts wrap instead of running off the screen.
+	// (A centred pill re-wrapped to its previous, narrower width each time the text changed.)
 	HintText = MakeText(TEXT(""), 21, TldmColors::White(), false, true, ETextJustify::Center);
 	UWidget* Hint = MakeGlass(HintText, 28.f, FMargin(24.f, 10.f), true);
 	Hint->SetVisibility(ESlateVisibility::Collapsed); // Shown by UpdateStatus.
 	HintBox = Hint;
-	UVerticalBox* HintRow = MakeVBox();
-	HintRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	AddV(HintRow, Hint, FMargin(0.f), HAlign_Center);
-	AddToCanvas(Canvas, HintRow, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(24.f, 144.f, 24.f, 0.f), FVector2D(0.f, 0.f), true);
+	AddToCanvas(Canvas, Hint, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(24.f, 144.f, 24.f, 0.f), FVector2D(0.f, 0.f), true);
 }
 
 void UTldmARScreen::BuildDriftCard(UCanvasPanel* Canvas)
