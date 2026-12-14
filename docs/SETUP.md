@@ -35,9 +35,9 @@ Set a phone-shaped window first: **Editor Preferences > Level Editor > Play > Ne
 | Phone gesture | Editor equivalent |
 |---|---|
 | Tap | Left click |
-| Drag to turn any way (Explore, Discover) | Left click and drag, or Q / E (left and right) and Z / X (tip) |
+| Drag to turn left and right (Explore, Discover) | Left click and drag, or Q / E |
 | Pinch to resize | Mouse wheel |
-| Two-finger twist (roll) | C / V |
+| Two-finger twist (turn) | Q / E |
 | Two-finger lift | R / F |
 | Android back button | Esc (Esc also stops PIE) |
 

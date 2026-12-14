@@ -16,11 +16,10 @@ Points from Level 2 and Level 3 add up across all exhibits. More points unlock m
 
 Brass pins are visible on the model. Tapping a pin opens the interpretive card, plays the part animation and counts the hotspot as read. The arrows on the card step through every hotspot. A checklist on the HUD ticks off four steps: place the model, pinch to resize (12 % change or more), rotate (30 degrees or more in total) and read all five hotspots. In the virtual scene the model is placed automatically, so that step is already ticked. When all four are done the cue plays and the panel suggests Discover. Nothing is locked or unlocked, and the visitor cannot fail this level. Read hotspots are saved, so a returning visitor keeps them.
 
-### Free movement (Explore and Discover)
+### Moving the model (Explore and Discover)
 
-- One-finger drag turns the model like a trackball: sideways turns it left and right, up and down tips it towards or away from the viewer. The turn uses the camera's axes, so it follows the finger from any viewing angle. The model turns around its middle, not its base.
-- Two-finger twist rolls the model around the line of sight. Pinch resizes it (0.25x to 4x), and moving two fingers up or down lifts it (0 to 60 cm).
-- Command stands the vehicle upright again and keeps its facing, because the vehicle has to drive on the surface.
+- One-finger sideways drag turns the model left and right. The model always stays upright on its surface.
+- Two-finger twist also turns it left and right. Pinch resizes it (0.25x to 4x), and moving two fingers up or down lifts it (0 to 60 cm).
 - Placing works as before: aim at a surface and tap. Reset also works as before.
 - With the camera on, a card asks "Model drifted. Reset?" when the model's anchor stays more than 30 cm from every tracked floor or table for 2 seconds, when ARCore stops tracking the anchor, or when the anchor leaves the camera view. **Reset** clears the placement, as the Reset button does. **Keep** hides the card for 15 seconds. The card also hides by itself once the model is back in place. The app never resets on its own.
 
@@ -103,8 +102,8 @@ Progress is saved on the phone (save slot `TldmProgress`) with `UTldmProgressSub
 | `Core/TldmTypes.h` | Level enum, quiz, mission and skin data |
 | `Core/TldmProgress.*` | Level manager: read hotspots, finds, answers, points, skins, save file |
 | `Core/TldmMission.*` | Runs a timed mission and scores it |
-| `Core/TldmPlayerController.cpp` | Level switching, free rotation, drift prompt, Level 1 checklist, Level 2 rounds and tips, quiz answers, mission events and sounds |
-| `AR/TldmExhibitActor.cpp` | Free rotation around the model's middle, hidden pins, part animations, mission markers, skin colours |
+| `Core/TldmPlayerController.cpp` | Level switching, turning, drift prompt, Level 1 checklist, Level 2 rounds and tips, quiz answers, mission events and sounds |
+| `AR/TldmExhibitActor.cpp` | Hidden pins, part animations, mission markers, skin colours |
 | `UI/TldmARScreen.cpp` | Level tabs, checklist, part prompt and tips, quiz card, drift card, mission card, points chip |
 | `UI/TldmDetailScreen.cpp` | Progress and skin picker on the exhibit page |
 | `Core/TldmGameInstance.cpp` | Sound cues and music (see [AUDIO.md](AUDIO.md)) |

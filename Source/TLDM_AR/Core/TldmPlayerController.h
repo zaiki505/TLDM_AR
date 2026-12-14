@@ -153,7 +153,7 @@ public:
 
 	// ---- Gestures (sent by UTldmGestureLayer) -------------------------------
 	void OnGestureTap(const FVector2D& ViewportPixels);
-	/** One-finger drag, both axes as a fraction of screen width. Turns the model like a trackball. */
+	/** One-finger drag, both axes as a fraction of screen width. Only the sideways part turns the model. */
 	void OnGestureDrag(float DeltaX, float DeltaY);
 	void OnGesturePinchStart();
 	/** Two-finger update: pinch ratio, twist in degrees, vertical travel as a fraction of screen height (up = positive). */
@@ -185,8 +185,8 @@ private:
 	void HandleDiscoverTap(const FVector2D& ScreenPos);
 	/** Tip after a miss: first the general area, then the way to look from the part tapped, then the pin shows. */
 	FString MakeDiscoverTip(const FTldmExhibit& Exhibit, int32 Target, int32 Tapped, int32 Misses) const;
-	/** Free rotation, in degrees around the camera's up, right and forward axes. */
-	void RotateFree(float YawDegrees, float PitchDegrees, float RollDegrees);
+	/** Turns the model left or right (Explore and Discover). The model always stays upright. */
+	void TurnModel(float YawDegrees);
 	void TickDrift(float DeltaTime);
 	UTldmARScreen* GetARScreen() const;
 	float GetViewportWidth() const;
@@ -216,7 +216,7 @@ private:
 
 	// Gesture state
 	float PinchStartScale = 1.f;
-	float PinchLastAngle = 0.f;   // twist so far in this pinch, for incremental roll
+	float PinchLastAngle = 0.f;   // twist so far in this pinch, for incremental turning
 	float PinchStartLift = 0.f;
 
 	FString ToastMessage;

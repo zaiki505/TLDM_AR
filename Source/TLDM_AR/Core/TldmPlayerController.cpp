@@ -1001,14 +1001,10 @@ void ATldmPlayerController::HandleDesktopKeys(float DeltaTime)
 	// Editor testing: Q / E twist, R / F lift. Mouse wheel resizes through the gesture layer.
 	if (PlacedExhibit && IsInspectMode())
 	{
-		// Q / E turn left and right, Z / X tip forward and back, C / V roll. Mouse drag does all of it too.
+		// Q / E turn left and right, like a mouse drag.
 		const float TurnStep = 90.f * DeltaTime;
-		if (IsInputKeyDown(EKeys::Q)) { RotateFree(-TurnStep, 0.f, 0.f); }
-		if (IsInputKeyDown(EKeys::E)) { RotateFree(TurnStep, 0.f, 0.f); }
-		if (IsInputKeyDown(EKeys::Z)) { RotateFree(0.f, -TurnStep, 0.f); }
-		if (IsInputKeyDown(EKeys::X)) { RotateFree(0.f, TurnStep, 0.f); }
-		if (IsInputKeyDown(EKeys::C)) { RotateFree(0.f, 0.f, -TurnStep); }
-		if (IsInputKeyDown(EKeys::V)) { RotateFree(0.f, 0.f, TurnStep); }
+		if (IsInputKeyDown(EKeys::Q)) { TurnModel(-TurnStep); }
+		if (IsInputKeyDown(EKeys::E)) { TurnModel(TurnStep); }
 		if (IsInputKeyDown(EKeys::R)) { PlacedExhibit->SetUserLift(PlacedExhibit->GetUserLift() + 30.f * DeltaTime); }
 		if (IsInputKeyDown(EKeys::F)) { PlacedExhibit->SetUserLift(PlacedExhibit->GetUserLift() - 30.f * DeltaTime); }
 	}
@@ -1023,32 +1019,22 @@ void ATldmPlayerController::OnGestureTap(const FVector2D& ViewportPixels)
 	}
 }
 
-void ATldmPlayerController::RotateFree(float YawDegrees, float PitchDegrees, float RollDegrees)
+void ATldmPlayerController::TurnModel(float YawDegrees)
 {
 	if (!PlacedExhibit || !IsInspectMode())
 	{
 		return;
 	}
-	// Axes of the camera, so the model always turns the way the finger moves on screen,
-	// whatever angle the phone looks from. Command keeps the vehicle upright and never comes here.
-	const FRotator CameraRotation = PlayerCameraManager ? PlayerCameraManager->GetCameraRotation() : FRotator::ZeroRotator;
-	const FRotationMatrix Axes(CameraRotation);
-	const FVector Forward = Axes.GetScaledAxis(EAxis::X);
-	const FVector Right = Axes.GetScaledAxis(EAxis::Y);
-	const FVector Up = Axes.GetScaledAxis(EAxis::Z);
-	const FQuat Delta = FQuat(Up, FMath::DegreesToRadians(YawDegrees))
-		* FQuat(Right, FMath::DegreesToRadians(PitchDegrees))
-		* FQuat(Forward, FMath::DegreesToRadians(RollDegrees));
-	PlacedExhibit->RotateUserWorld(Delta);
-
-	RotateTotal += FMath::Abs(YawDegrees) + FMath::Abs(PitchDegrees) + FMath::Abs(RollDegrees);
+	// Left and right only (Zaiki, 14 Dec): the model stays upright on its surface.
+	PlacedExhibit->SetUserYaw(PlacedExhibit->GetUserYaw() + YawDegrees);
+	RotateTotal += FMath::Abs(YawDegrees);
 	bDidRotate = bDidRotate || RotateTotal >= RotateCheckDegrees;
 }
 
 void ATldmPlayerController::OnGestureDrag(float DeltaX, float DeltaY)
 {
-	// Trackball: sideways turns the model left and right, up and down tips it towards or away from the viewer.
-	RotateFree(-DeltaX * DragDegreesPerScreen, -DeltaY * DragDegreesPerScreen, 0.f);
+	// Sideways drag turns the model left and right. Up and down movement is ignored.
+	TurnModel(-DeltaX * DragDegreesPerScreen);
 }
 
 void ATldmPlayerController::OnGesturePinchStart()
@@ -1067,11 +1053,11 @@ void ATldmPlayerController::OnGesturePinch(float ScaleRatio, float AngleDeltaDeg
 	{
 		PlacedExhibit->SetUserScale(PinchStartScale * ScaleRatio);
 		PlacedExhibit->SetUserLift(PinchStartLift + LiftFraction * LiftPerScreen);
-		// The twist rolls the model around the line of sight. The layer reports the total since the pinch
+		// The twist also turns the model left and right. The layer reports the total since the pinch
 		// started, so apply only the change since the last update.
 		const float Twist = FMath::FindDeltaAngleDegrees(PinchLastAngle, AngleDeltaDegrees);
 		PinchLastAngle = AngleDeltaDegrees;
-		RotateFree(0.f, 0.f, -Twist);
+		TurnModel(Twist);
 		// Level 1 checklist. The pinch reports totals since it started, so compare with the start.
 		bDidScale = bDidScale || FMath::Abs(ScaleRatio - 1.f) >= ScaleCheckRatio;
 	}

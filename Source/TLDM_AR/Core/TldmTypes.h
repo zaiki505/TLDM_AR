@@ -18,7 +18,7 @@ enum class ETldmScreen : uint8
 /**
  * The three AR page modes. Each one is a game level (CR-01, v1.3.0).
  * All three are open from the start.
- * Explore  (Level 1): learn and explore. Place, resize and rotate the model freely; brass pins are visible, tap to read.
+ * Explore  (Level 1): learn and explore. Place, resize and turn the model left and right; brass pins are visible, tap to read.
  * Discover (Level 2): pins are hidden. The app names a part; the visitor taps it from memory, then answers its question.
  * Operate  (Level 3, shown as "Command"): drive the vehicle, with an optional timed mission.
  */

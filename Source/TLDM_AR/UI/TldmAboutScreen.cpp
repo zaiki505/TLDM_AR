@@ -45,7 +45,7 @@ void UTldmAboutScreen::BuildUI(UCanvasPanel* Root)
 	AddV(Guide, MakeInfoRow(TEXT("camera"), TEXT("Camera"),
 		TEXT("Off: the exhibit appears in a virtual scene. On: aim at a floor, wait for the cyan ring, then tap to place.")));
 	AddV(Guide, MakeInfoRow(TEXT("explore"), TEXT("Level 1: Explore"),
-		TEXT("Learn and explore. Place the model, pinch to resize, drag to turn it any way and twist to roll it. Tap the brass pins to read about each part.")),
+		TEXT("Learn and explore. Place the model, pinch to resize, drag or twist to turn it left and right. Tap the brass pins to read about each part.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
 	AddV(Guide, MakeInfoRow(TEXT("search"), TEXT("Level 2: Discover"),
 		TEXT("Test your memory. The pins are hidden and the app names a part. Tap it on the model, then answer its question. A first-try find earns 50 points and a correct answer earns 100. A miss costs nothing and brings a tip.")),

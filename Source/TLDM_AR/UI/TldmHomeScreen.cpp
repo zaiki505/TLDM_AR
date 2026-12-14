@@ -69,7 +69,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 	AddV(Steps, MakeInfoRow(TEXT("camera"), TEXT("Turn on the camera"),
 		TEXT("Point at a table or floor. When the ring turns cyan, tap to place the exhibit. Leave it off to use the virtual scene.")));
 	AddV(Steps, MakeInfoRow(TEXT("explore"), TEXT("Level 1: Explore"),
-		TEXT("Place the exhibit, resize it and turn it any way. Tap the brass pins to learn about each part.")),
+		TEXT("Place the exhibit, resize it and turn it left and right. Tap the brass pins to learn about each part.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
 	AddV(Steps, MakeInfoRow(TEXT("search"), TEXT("Level 2: Discover"),
 		TEXT("The app names a part. Find it on the model from memory, then answer its question to earn points.")),

@@ -688,7 +688,7 @@ void UTldmARScreen::UpdateStatus(float DeltaTime)
 		}
 		else if (Mode == ETldmARMode::Explore && PC->GetSelectedHotspot() == INDEX_NONE)
 		{
-			Hint = TEXT("Drag to turn any way  \u00B7  Twist to roll  \u00B7  Tap a brass pin to read");
+			Hint = TEXT("Drag to turn  \u00B7  Pinch to resize  \u00B7  Tap a brass pin to read");
 		}
 		else if (Mode == ETldmARMode::Discover && PC->GetDiscoverStage() == ETldmDiscoverStage::Finding)
 		{
