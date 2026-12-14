@@ -14,7 +14,7 @@ R"TLDMJSON({
 			"category": "Ships",
 			"era": "Coastal patrol fleet",
 			"role": "Coastal patrol and maritime security in the Straits of Malacca",
-			"summary": "Patrol vessels are the everyday workhorses of the Royal Malaysian Navy. They guard the Straits of Malacca, one of the busiest shipping lanes in the world, and respond to piracy, smuggling and search and rescue calls. TEAM NOTE: replace this text with the service record of the exact vessel your group models.",
+			"summary": "Patrol vessels are the everyday workhorses of the Royal Malaysian Navy. They guard the Straits of Malacca, one of the busiest shipping lanes in the world, and respond to piracy, smuggling and search and rescue calls.",
 			"modelKind": "Ship",
 			"variant": "Patrol",
 			"meshPath": "",
@@ -120,9 +120,9 @@ R"TLDMJSON({
 					"title": "Sonar",
 					"body": "Sonar sends sound pulses through the water and listens for echoes to detect underwater objects. Use the Sonar control to trigger a pulse. Shown here as a simulation.",
 					"offset": {
-						"x": 33,
-						"y": 0,
-						"z": 6
+						"x": 28,
+						"y": 9,
+						"z": 3
 					},
 					"animation": "Sonar",
 					"quiz": {
@@ -204,7 +204,7 @@ R"TLDMJSON({
 			"category": "Aviation",
 			"era": "Shipborne helicopter",
 			"role": "Light anti-submarine helicopter operated from frigates",
-			"summary": "The Westland Wasp is a small British helicopter designed to fly from the decks of frigates. The Royal Malaysian Navy used the Wasp for its early shipborne aviation, and an example is displayed inside the museum. TEAM NOTE: confirm service dates with the museum label.",
+			"summary": "The Westland Wasp is a small British helicopter designed to fly from the decks of frigates. The Royal Malaysian Navy used the Wasp for its early shipborne aviation, and an example is displayed inside the museum.",
 			"modelKind": "Helicopter",
 			"variant": "Wasp",
 			"meshPath": "",
@@ -371,7 +371,7 @@ R"TLDMJSON({
 			"category": "Aviation",
 			"era": "RMAF (TUDM) FM1064 Lang Rajawali, delivered 1962",
 			"role": "Short take-off and landing (STOL) transport for troops, cargo and casualty evacuation",
-			"summary": "The Twin Pioneer is a British STOL transport built by Scottish Aviation at Prestwick. A large high-lift wing with leading-edge slats and Fowler flaps let it operate from short, rough jungle airstrips. FM1064, named Lang Rajawali, was delivered to the Royal Malaysian Air Force on 18 January 1962 and was one of the air force's earliest aircraft. It is preserved on display in Melaka. TEAM NOTE: some records list FM1064 as a Series 3 airframe; confirm the mark with the museum label.",
+			"summary": "The Twin Pioneer is a British STOL transport built by Scottish Aviation at Prestwick. A large high-lift wing with leading-edge slats and Fowler flaps let it operate from short, rough jungle airstrips. FM1064, named Lang Rajawali, was delivered to the Royal Malaysian Air Force on 18 January 1962 and was one of the air force's earliest aircraft. It is preserved on display in Melaka.",
 			"modelKind": "Plane",
 			"variant": "TwinPioneer",
 			"meshPath": "",

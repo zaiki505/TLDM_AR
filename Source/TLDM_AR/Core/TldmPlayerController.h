@@ -59,6 +59,9 @@ public:
 	/** Light / dark theme. Saved, and the current page rebuilds in the new colours. */
 	void ToggleDarkMode();
 	ETldmScreen GetCurrentScreen() const { return CurrentScreenId; }
+	/** About tab: which category page shows. Opening About from another page always starts at Main. */
+	ETldmAboutPage GetAboutPage() const { return AboutPage; }
+	void OpenAboutPage(ETldmAboutPage Page);
 	void OpenExhibit(int32 Index);
 	/** Select without navigating (used by shortcuts straight into AR). */
 	void SelectExhibit(int32 Index);
@@ -130,6 +133,8 @@ public:
 	/** Saves the skin choice and rebuilds the model and the turntable in it. */
 	void SelectSkin(const FString& SkinId);
 	const FTldmSkin* GetSelectedSkin() const;
+	/** Skin button on the AR page: switches to this vehicle's next unlocked skin. */
+	void CycleSkin();
 
 	// ---- Level 3 mission ---------------------------------------------------------
 	bool HasMission() const;
@@ -208,6 +213,7 @@ private:
 	UPROPERTY() TObjectPtr<UARPin> CurrentPin;
 
 	ETldmScreen CurrentScreenId = ETldmScreen::Home;
+	ETldmAboutPage AboutPage = ETldmAboutPage::Main;
 	ETldmARMode Mode = ETldmARMode::Explore;
 	bool bCameraOn = false;
 	int32 SelectedIndex = 0;

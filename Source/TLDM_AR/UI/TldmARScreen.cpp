@@ -115,7 +115,7 @@ void UTldmARScreen::BuildTopBar(UCanvasPanel* Canvas)
 	AddV(Titles, Status, FMargin(0.f, 4.f, 0.f, 0.f));
 	AddH(Row, Titles, FMargin(18.f, 0.f, 0.f, 0.f), true);
 
-	// Total points across all exhibits. More points unlock more skin options.
+	// This vehicle's own points. They unlock this vehicle's skins.
 	PointsText = MakeText(TEXT("0 pts"), 21, TldmColors::OnAccent(), true, false, ETextJustify::Center);
 	AddH(Row, MakeBox(TldmColors::Brass(), 999.f, FMargin(18.f, 8.f), PointsText), FMargin(12.f, 0.f, 0.f, 0.f));
 
@@ -417,6 +417,9 @@ void UTldmARScreen::RebuildFloatingButtons()
 		[PC]() { if (PC) { PC->ToggleCamera(); } });
 	AddRound(TEXT("reset"), TEXT("Reset"), 84.f, TldmColors::Clear(), TldmColors::White(),
 		[PC]() { if (PC) { PC->ResetView(); } });
+	// Skin: each tap switches to this vehicle's next unlocked skin, straight on the placed model.
+	AddRound(TEXT("palette"), TEXT("Skin"), 84.f, TldmColors::Clear(), TldmColors::White(),
+		[PC]() { if (PC) { PC->CycleSkin(); } });
 }
 
 void UTldmARScreen::RebuildActions(UPanelWidget* Container, bool bVertical, bool bIncludePatrol)
@@ -898,7 +901,9 @@ void UTldmARScreen::RefreshPoints()
 		return;
 	}
 	LastPointsRevision = Progress->GetRevision();
-	PointsText->SetText(FText::FromString(FString::Printf(TEXT("%d pts"), Progress->GetTotalPoints())));
+	// Each vehicle has its own points pool, so the chip shows the points of the vehicle on screen.
+	const FTldmExhibit* Exhibit = PC->GetSelectedExhibit();
+	PointsText->SetText(FText::FromString(FString::Printf(TEXT("%d pts"), Exhibit ? Progress->GetExhibitPoints(Exhibit->Id) : 0)));
 	LevelPanelKey.Reset(); // counts on the level panel may have changed too
 	MissionPanelKey.Reset();
 }

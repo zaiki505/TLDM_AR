@@ -32,8 +32,6 @@ class TLDM_AR_API UTldmNavBar : public UTldmScreen
 public:
 	/** Moves the pill to the page's tab, or hides the bar for pages without a tab. */
 	void SetActiveScreen(ETldmScreen Screen);
-	/** Blur peaks halfway through Duration and fades out again. */
-	void PulseMotionBlur(float Duration);
 
 	/** Tab position of a page, or INDEX_NONE if the page has no tab. */
 	static int32 TabIndexOf(ETldmScreen Screen);
@@ -50,7 +48,6 @@ private:
 	void RefreshTabColors();
 	float GetTabWidth() const;
 
-	UPROPERTY() TObjectPtr<UBackgroundBlur> MotionBlur;
 	UPROPERTY() TObjectPtr<UWidget> Bar;
 	UPROPERTY() TObjectPtr<UCanvasPanel> PillCanvas;
 	UPROPERTY() TObjectPtr<UWidget> Pill;
@@ -70,7 +67,4 @@ private:
 	float LastDragX = 0.f;
 	float SinceLastMove = 0.f;
 	FVector2D PillOffset = FVector2D::ZeroVector;
-
-	float BlurTime = -1.f;
-	float BlurDuration = 0.2f;
 };

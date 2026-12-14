@@ -202,6 +202,43 @@ void ATldmPlayerController::SelectSkin(const FString& SkinId)
 	{
 		Studio->ShowExhibit(*Exhibit, Progress->GetSelectedSkin(Exhibit->Id));
 	}
+	if (PlacedExhibit)
+	{
+		// Rebuild the placed model in the new colours. Size, turn and position stay as they are.
+		PlacedExhibit->Build(*Exhibit, false, Progress->GetSelectedSkin(Exhibit->Id));
+		ApplyHotspotMode();
+		if (SelectedHotspot != INDEX_NONE)
+		{
+			PlacedExhibit->SetSelectedHotspot(SelectedHotspot);
+		}
+	}
+}
+
+void ATldmPlayerController::CycleSkin()
+{
+	UTldmProgressSubsystem* Progress = GetProgress();
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	if (!Progress || !Exhibit)
+	{
+		return;
+	}
+	if (MissionRun.IsRunning())
+	{
+		ShowToast(TEXT("Finish the mission first, then change the skin."));
+		return;
+	}
+	const FTldmSkin* Next = Progress->GetNextUnlockedSkin(Exhibit->Id);
+	if (!Next)
+	{
+		const FTldmSkin* Locked = Progress->GetNextLockedSkin(Exhibit->Id);
+		ShowToast(Locked
+			? FString::Printf(TEXT("%d more %s points unlock %s."), Locked->Points - Progress->GetExhibitPoints(Exhibit->Id), *Exhibit->ShortName, *Locked->Name)
+			: FString(TEXT("Only one skin is available.")));
+		return;
+	}
+	const FString Name = Next->Name;
+	SelectSkin(Next->Id);
+	ShowToast(FString::Printf(TEXT("Skin: %s"), *Name));
 }
 
 void ATldmPlayerController::AnnounceNewSkins(const FTldmPointsResult& Result)
@@ -214,7 +251,7 @@ void ATldmPlayerController::AnnounceNewSkins(const FTldmPointsResult& Result)
 	{
 		GI->PlaySound(ETldmSound::Unlock);
 	}
-	ShowToast(FString::Printf(TEXT("New skin unlocked: %s. Choose it on the exhibit page."), *Result.NewSkins.Last().Name));
+	ShowToast(FString::Printf(TEXT("New skin unlocked: %s. Tap the skin button to use it."), *Result.NewSkins.Last().Name));
 }
 
 FTldmPointsResult ATldmPlayerController::AnswerQuiz(int32 HotspotIndex, int32 Choice, bool& bOutCorrect)
@@ -534,6 +571,10 @@ void ATldmPlayerController::ApplyHotspotMode()
 
 void ATldmPlayerController::ShowScreen(ETldmScreen Screen, ETldmTransition Transition)
 {
+	if (Screen == ETldmScreen::About && CurrentScreenId != ETldmScreen::About)
+	{
+		AboutPage = ETldmAboutPage::Main;
+	}
 	if (Transition == ETldmTransition::Auto)
 	{
 		Transition = CurrentScreen ? PickTransition(CurrentScreenId, Screen) : ETldmTransition::None;
@@ -596,10 +637,6 @@ void ATldmPlayerController::ShowScreen(ETldmScreen Screen, ETldmTransition Trans
 	if (NavBar)
 	{
 		NavBar->SetActiveScreen(Screen);
-		if (Transition == ETldmTransition::SlideForward || Transition == ETldmTransition::SlideBack)
-		{
-			NavBar->PulseMotionBlur(0.2f); // about half the slide: a quick smear, not a fog
-		}
 	}
 }
 
@@ -670,6 +707,13 @@ void ATldmPlayerController::ExitAR()
 	ShowScreen(ETldmScreen::Detail);
 }
 
+void ATldmPlayerController::OpenAboutPage(ETldmAboutPage Page)
+{
+	const bool bDeeper = Page != ETldmAboutPage::Main;
+	AboutPage = Page;
+	ShowScreen(ETldmScreen::About, bDeeper ? ETldmTransition::SlideForward : ETldmTransition::SlideBack);
+}
+
 void ATldmPlayerController::GoBack()
 {
 	switch (CurrentScreenId)
@@ -691,8 +735,15 @@ void ATldmPlayerController::GoBack()
 	case ETldmScreen::Detail:
 		ShowScreen(ETldmScreen::Collection);
 		break;
-	case ETldmScreen::Collection:
 	case ETldmScreen::About:
+		if (AboutPage != ETldmAboutPage::Main)
+		{
+			OpenAboutPage(ETldmAboutPage::Main);
+			break;
+		}
+		ShowScreen(ETldmScreen::Home);
+		break;
+	case ETldmScreen::Collection:
 		ShowScreen(ETldmScreen::Home);
 		break;
 	case ETldmScreen::Home:

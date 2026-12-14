@@ -75,7 +75,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 		TEXT("The app names a part. Find it on the model from memory, then answer its question to earn points.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
 	AddV(Steps, MakeInfoRow(TEXT("operate"), TEXT("Level 3: Command"),
-		TEXT("Take the throttle and helm and finish a timed mission for more points. Points unlock new skins for the vehicles.")),
+		TEXT("Take the throttle and helm and finish a timed mission for more points. Each vehicle's points unlock its own skins.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
 	AddV(Content, MakeBox(TldmColors::Paper(), 28.f, FMargin(28.f), Steps));
 

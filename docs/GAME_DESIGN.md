@@ -10,7 +10,7 @@ Change request CR-01 turns the AR viewer into a three-level game. Every exhibit 
 
 No level ever locks. The visitor can switch between all three tabs at any time.
 
-Points from Level 2 and Level 3 add up across all exhibits. More points unlock more skin options. There are no stars, ranks or badges.
+Each vehicle has its own points pool. Points from Level 2 and Level 3 on a vehicle count only for that vehicle, and only they unlock that vehicle's skins. The thresholds are the same for every vehicle (0, 300, 700 and 1200). The most one vehicle can earn is 5 x 150 + 500 = 1250 points, so Gold needs a fast mission run. There are no stars, ranks or badges. About > Your profile shows the sum over all vehicles, what the visitor has learned and what to try next.
 
 ## Level 1: Explore
 
@@ -80,7 +80,7 @@ Any step can also use `holdSeconds`. Tune `timeLimit` after testing with visitor
 
 ## Skins
 
-Skins are listed once in `Exhibits.json` under `skins` and shared by every exhibit. The first one should need 0 points.
+Skins are listed once in `Exhibits.json` under `skins` and offered on every exhibit. Each exhibit unlocks them with its own points. The first one should need 0 points.
 
 ```json
 { "id": "gold", "name": "Gold", "points": 1200, "primary": "#C9A24A", "secondary": "#2A2A2A",
@@ -89,7 +89,7 @@ Skins are listed once in `Exhibits.json` under `skins` and shared by every exhib
 
 - Placeholder models: `primary` recolours the hull or body, `secondary` the superstructure, stores or cheatline.
 - Blender models: if `materials` has an entry for the exhibit id, that material replaces every slot on the mesh. Otherwise any material with a vector parameter named `SkinColor` is tinted with `primary`. Materials without that parameter keep their look.
-- Visitors choose a skin on the exhibit page, which also previews it on the turntable.
+- Visitors choose a skin on the exhibit page, which also previews it on the turntable, or tap the Skin button in AR to switch to the next unlocked skin on the placed model.
 
 ## Saved progress
 
@@ -105,5 +105,6 @@ Progress is saved on the phone (save slot `TldmProgress`) with `UTldmProgressSub
 | `Core/TldmPlayerController.cpp` | Level switching, turning, drift prompt, Level 1 checklist, Level 2 rounds and tips, quiz answers, mission events and sounds |
 | `AR/TldmExhibitActor.cpp` | Hidden pins, part animations, mission markers, skin colours |
 | `UI/TldmARScreen.cpp` | Level tabs, checklist, part prompt and tips, quiz card, drift card, mission card, points chip |
-| `UI/TldmDetailScreen.cpp` | Progress and skin picker on the exhibit page |
+| `UI/TldmDetailScreen.cpp` | This vehicle's progress, points and skin picker on the exhibit page |
+| `UI/TldmAboutScreen.cpp` | About main page and its sub pages: Your profile, How to play, Settings, Team and course |
 | `Core/TldmGameInstance.cpp` | Sound cues and music (see [AUDIO.md](AUDIO.md)) |

@@ -24,7 +24,6 @@ namespace
 	constexpr float HideDistance = 280.f;     // far enough to clear the gesture bar
 	constexpr float DragThreshold = 14.f;     // finger travel before a press becomes a drag
 	constexpr float GrabScale = 1.04f;        // the pill swells a little under the finger
-	constexpr float MotionBlurPeak = 8.f;
 
 	// Calmer springs than the buttons: damping ratio about 0.8 for the pill (one small overshoot)
 	// and about 1.0 for the bar sliding in and out (no rebound).
@@ -58,11 +57,6 @@ void UTldmNavBar::BuildUI(UCanvasPanel* Root)
 	// Only the bar itself takes touches; everything else lets them through to the page below.
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-
-	MotionBlur = WidgetTree->ConstructWidget<UBackgroundBlur>(UBackgroundBlur::StaticClass());
-	MotionBlur->SetBlurStrength(0.f);
-	MotionBlur->SetVisibility(ESlateVisibility::Collapsed);
-	AddToCanvas(Root, MotionBlur, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
 
 	USafeZone* Safe = WidgetTree->ConstructWidget<USafeZone>(USafeZone::StaticClass());
 	Safe->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -169,12 +163,6 @@ void UTldmNavBar::SetActiveScreen(ETldmScreen Screen)
 	}
 }
 
-void UTldmNavBar::PulseMotionBlur(float Duration)
-{
-	BlurDuration = FMath::Max(Duration, 0.05f);
-	BlurTime = 0.f;
-}
-
 void UTldmNavBar::HandlePad(ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
 {
 	const float TabWidth = static_cast<float>(Size.X) / TabCount;
@@ -265,24 +253,6 @@ void UTldmNavBar::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		if (SinceLastMove > 0.06f)
 		{
 			SetSpringTarget(Pill, FVector2D(GrabScale, GrabScale), PillOffset);
-		}
-	}
-
-	if (BlurTime >= 0.f && MotionBlur)
-	{
-		BlurTime += InDeltaTime;
-		const float Alpha = BlurTime / BlurDuration;
-		if (Alpha >= 1.f)
-		{
-			BlurTime = -1.f;
-			MotionBlur->SetBlurStrength(0.f);
-			MotionBlur->SetVisibility(ESlateVisibility::Collapsed);
-		}
-		else
-		{
-			// The slide eases out, so it moves fastest early on: peak the blur at a quarter of the way.
-			MotionBlur->SetBlurStrength(MotionBlurPeak * FMath::Sin(PI * FMath::Sqrt(Alpha)));
-			MotionBlur->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}
 	}
 }

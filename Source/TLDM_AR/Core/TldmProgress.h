@@ -55,8 +55,9 @@ public:
 struct FTldmPointsResult
 {
 	int32 PointsAwarded = 0;
-	int32 TotalPoints = 0;
-	/** Skins that the new total unlocked, in order. */
+	/** The vehicle's own points after the award. Each vehicle has its own pool. */
+	int32 ExhibitPoints = 0;
+	/** Skins of this vehicle that the new points unlocked, in order. */
 	TArray<FTldmSkin> NewSkins;
 };
 
@@ -104,16 +105,21 @@ public:
 	FTldmPointsResult RecordMission(const FString& ExhibitId, int32 Score);
 
 	// ---- Points and skins --------------------------------------------------------
+	// Each vehicle has its own points pool. A vehicle's skins unlock only from that vehicle's points.
+	/** Sum over all vehicles. Shown on the profile page only; it unlocks nothing. */
 	int32 GetTotalPoints() const;
 	int32 GetExhibitPoints(const FString& ExhibitId) const;
 	const TArray<FTldmSkin>& GetSkins() const;
-	bool IsSkinUnlocked(const FTldmSkin& Skin) const { return GetTotalPoints() >= Skin.Points; }
+	bool IsSkinUnlocked(const FString& ExhibitId, const FTldmSkin& Skin) const { return GetExhibitPoints(ExhibitId) >= Skin.Points; }
+	int32 GetUnlockedSkinCount(const FString& ExhibitId) const;
 	/** Selected skin for this exhibit, or the first skin. Null if Exhibits.json lists none. */
 	const FTldmSkin* GetSelectedSkin(const FString& ExhibitId) const;
 	/** Ignored if the skin is still locked. */
 	bool SelectSkin(const FString& ExhibitId, const FString& SkinId);
-	/** Next locked skin, for "300 more points to unlock Gold". Null when all are unlocked. */
-	const FTldmSkin* GetNextLockedSkin() const;
+	/** Next unlocked skin after the selected one, wrapping round. Null if only one is unlocked. */
+	const FTldmSkin* GetNextUnlockedSkin(const FString& ExhibitId) const;
+	/** Next locked skin of this vehicle, for "300 more points to unlock Gold". Null when all are unlocked. */
+	const FTldmSkin* GetNextLockedSkin(const FString& ExhibitId) const;
 
 	/** Clears every exhibit's progress (About > Reset progress). */
 	void ResetAll();
@@ -124,7 +130,7 @@ public:
 private:
 	FTldmExhibitProgress& Edit(const FString& ExhibitId);
 	const FTldmExhibitProgress* Find(const FString& ExhibitId) const;
-	FTldmPointsResult FinishAward(int32 OldTotal, int32 Awarded);
+	FTldmPointsResult FinishAward(const FString& ExhibitId, int32 OldPoints, int32 Awarded);
 	void Save();
 
 	UPROPERTY() TObjectPtr<UTldmSaveGame> SaveData;

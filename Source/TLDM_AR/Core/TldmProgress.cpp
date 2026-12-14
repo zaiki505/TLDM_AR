@@ -117,10 +117,10 @@ int32 UTldmProgressSubsystem::GetFindPoints(const FString& ExhibitId, int32 Inde
 
 FTldmPointsResult UTldmProgressSubsystem::RecordFind(const FTldmExhibit& Exhibit, int32 Index, bool bCorrect)
 {
-	const int32 OldTotal = GetTotalPoints();
+	const int32 OldPoints = GetExhibitPoints(Exhibit.Id);
 	if (!SaveData || !Exhibit.Hotspots.IsValidIndex(Index))
 	{
-		return FinishAward(OldTotal, 0);
+		return FinishAward(Exhibit.Id, OldPoints, 0);
 	}
 	const int32 Earned = bCorrect ? FMath::Max(0, Exhibit.Hotspots[Index].Quiz.FindPoints) : 0;
 	FTldmExhibitProgress& P = Edit(Exhibit.Id);
@@ -132,7 +132,7 @@ FTldmPointsResult UTldmProgressSubsystem::RecordFind(const FTldmExhibit& Exhibit
 	const int32 Awarded = FMath::Max(0, Earned - FMath::Max(0, Old));
 	P.FindPoints[Index] = FMath::Max(Old, Earned);
 	Save();
-	return FinishAward(OldTotal, Awarded);
+	return FinishAward(Exhibit.Id, OldPoints, Awarded);
 }
 
 int32 UTldmProgressSubsystem::GetAnswerPoints(const FString& ExhibitId, int32 Index) const
@@ -179,10 +179,10 @@ bool UTldmProgressSubsystem::IsDiscoverComplete(const FTldmExhibit& Exhibit) con
 
 FTldmPointsResult UTldmProgressSubsystem::RecordAnswer(const FTldmExhibit& Exhibit, int32 Index, bool bCorrect)
 {
-	const int32 OldTotal = GetTotalPoints();
+	const int32 OldPoints = GetExhibitPoints(Exhibit.Id);
 	if (!SaveData || !Exhibit.Hotspots.IsValidIndex(Index))
 	{
-		return FinishAward(OldTotal, 0);
+		return FinishAward(Exhibit.Id, OldPoints, 0);
 	}
 	const int32 Earned = bCorrect ? FMath::Max(1, Exhibit.Hotspots[Index].Quiz.Points) : 0;
 	FTldmExhibitProgress& P = Edit(Exhibit.Id);
@@ -194,7 +194,7 @@ FTldmPointsResult UTldmProgressSubsystem::RecordAnswer(const FTldmExhibit& Exhib
 	const int32 Awarded = FMath::Max(0, Earned - FMath::Max(0, Old));
 	P.AnswerPoints[Index] = FMath::Max(Old, Earned);
 	Save();
-	return FinishAward(OldTotal, Awarded);
+	return FinishAward(Exhibit.Id, OldPoints, Awarded);
 }
 
 // ---------------------------------------------------------------------------
@@ -209,10 +209,10 @@ int32 UTldmProgressSubsystem::GetBestMissionScore(const FString& ExhibitId) cons
 
 FTldmPointsResult UTldmProgressSubsystem::RecordMission(const FString& ExhibitId, int32 Score)
 {
-	const int32 OldTotal = GetTotalPoints();
+	const int32 OldPoints = GetExhibitPoints(ExhibitId);
 	if (!SaveData)
 	{
-		return FinishAward(OldTotal, 0);
+		return FinishAward(ExhibitId, OldPoints, 0);
 	}
 	FTldmExhibitProgress& P = Edit(ExhibitId);
 	const int32 Awarded = FMath::Max(0, Score - P.BestMissionScore);
@@ -221,7 +221,7 @@ FTldmPointsResult UTldmProgressSubsystem::RecordMission(const FString& ExhibitId
 		P.BestMissionScore = Score;
 		Save();
 	}
-	return FinishAward(OldTotal, Awarded);
+	return FinishAward(ExhibitId, OldPoints, Awarded);
 }
 
 // ---------------------------------------------------------------------------
@@ -279,7 +279,7 @@ const FTldmSkin* UTldmProgressSubsystem::GetSelectedSkin(const FString& ExhibitI
 		for (const FTldmSkin& Skin : Skins)
 		{
 			// A skin can become locked again after "Reset progress", so check the points too.
-			if (Skin.Id == P->SkinId && IsSkinUnlocked(Skin))
+			if (Skin.Id == P->SkinId && IsSkinUnlocked(ExhibitId, Skin))
 			{
 				return &Skin;
 			}
@@ -292,7 +292,7 @@ bool UTldmProgressSubsystem::SelectSkin(const FString& ExhibitId, const FString&
 {
 	for (const FTldmSkin& Skin : GetSkins())
 	{
-		if (Skin.Id == SkinId && IsSkinUnlocked(Skin) && SaveData)
+		if (Skin.Id == SkinId && IsSkinUnlocked(ExhibitId, Skin) && SaveData)
 		{
 			Edit(ExhibitId).SkinId = SkinId;
 			Save();
@@ -302,13 +302,43 @@ bool UTldmProgressSubsystem::SelectSkin(const FString& ExhibitId, const FString&
 	return false;
 }
 
-const FTldmSkin* UTldmProgressSubsystem::GetNextLockedSkin() const
+int32 UTldmProgressSubsystem::GetUnlockedSkinCount(const FString& ExhibitId) const
 {
-	const int32 Total = GetTotalPoints();
+	int32 Count = 0;
+	for (const FTldmSkin& Skin : GetSkins())
+	{
+		Count += IsSkinUnlocked(ExhibitId, Skin) ? 1 : 0;
+	}
+	return Count;
+}
+
+const FTldmSkin* UTldmProgressSubsystem::GetNextUnlockedSkin(const FString& ExhibitId) const
+{
+	const TArray<FTldmSkin>& Skins = GetSkins();
+	const FTldmSkin* Selected = GetSelectedSkin(ExhibitId);
+	if (!Selected || GetUnlockedSkinCount(ExhibitId) < 2)
+	{
+		return nullptr;
+	}
+	const int32 Start = static_cast<int32>(Selected - Skins.GetData());
+	for (int32 Step = 1; Step < Skins.Num(); ++Step)
+	{
+		const FTldmSkin& Skin = Skins[(Start + Step) % Skins.Num()];
+		if (IsSkinUnlocked(ExhibitId, Skin))
+		{
+			return &Skin;
+		}
+	}
+	return nullptr;
+}
+
+const FTldmSkin* UTldmProgressSubsystem::GetNextLockedSkin(const FString& ExhibitId) const
+{
+	const int32 Points = GetExhibitPoints(ExhibitId);
 	const FTldmSkin* Next = nullptr;
 	for (const FTldmSkin& Skin : GetSkins())
 	{
-		if (Skin.Points > Total && (!Next || Skin.Points < Next->Points))
+		if (Skin.Points > Points && (!Next || Skin.Points < Next->Points))
 		{
 			Next = &Skin;
 		}
@@ -316,14 +346,14 @@ const FTldmSkin* UTldmProgressSubsystem::GetNextLockedSkin() const
 	return Next;
 }
 
-FTldmPointsResult UTldmProgressSubsystem::FinishAward(int32 OldTotal, int32 Awarded)
+FTldmPointsResult UTldmProgressSubsystem::FinishAward(const FString& ExhibitId, int32 OldPoints, int32 Awarded)
 {
 	FTldmPointsResult Result;
 	Result.PointsAwarded = Awarded;
-	Result.TotalPoints = GetTotalPoints();
+	Result.ExhibitPoints = GetExhibitPoints(ExhibitId);
 	for (const FTldmSkin& Skin : GetSkins())
 	{
-		if (Skin.Points > OldTotal && Skin.Points <= Result.TotalPoints)
+		if (Skin.Points > OldPoints && Skin.Points <= Result.ExhibitPoints)
 		{
 			Result.NewSkins.Add(Skin);
 		}

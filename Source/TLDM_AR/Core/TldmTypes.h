@@ -64,6 +64,16 @@ enum class ETldmTransition : uint8
 	SlideBack      // back out (Detail -> Collection)
 };
 
+/** Sub pages of the About tab. Main lists the categories; each category opens its own page. */
+enum class ETldmAboutPage : uint8
+{
+	Main,
+	Profile,
+	Guide,
+	Settings,
+	Team
+};
+
 /** Which placeholder model, animation set and flight behaviour an exhibit uses. */
 UENUM(BlueprintType)
 enum class ETldmModelKind : uint8
@@ -200,7 +210,7 @@ struct FTldmMission
 };
 
 /**
- * A colour scheme unlocked by total points (Level 2 answers plus Level 3 missions).
+ * A colour scheme unlocked by a vehicle's own points (Level 2 finds and answers plus its Level 3 mission).
  * Placeholder models are recoloured with Primary and Secondary.
  * Blender models use Materials[exhibit id] if set, otherwise a "SkinColor" vector parameter on their materials.
  */
@@ -211,7 +221,7 @@ struct FTldmSkin
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") FString Id;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") FString Name;
-	/** Total points needed. The first skin should need 0 so every visitor has one. */
+	/** Points this vehicle needs. The first skin should need 0 so every visitor has one. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") int32 Points = 0;
 	/** Hex colours such as "#5A6470". Empty keeps the model's own colours. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") FString Primary;
@@ -286,6 +296,6 @@ struct FTldmExhibitList
 
 	UPROPERTY() TArray<FTldmExhibit> Exhibits;
 
-	/** Skin options shared by every exhibit, unlocked by total points. */
+	/** Skin options offered on every exhibit, each unlocked by that exhibit's own points. */
 	UPROPERTY() TArray<FTldmSkin> Skins;
 };

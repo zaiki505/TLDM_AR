@@ -93,7 +93,7 @@ A custom mesh is one piece, so moving parts on the placeholders (ship radar, air
 - Light brightness and FPS cap: `Config/DefaultGame.ini`, section `[/Script/TLDM_AR.TldmGameMode]`. No recompile needed.
 - Colours for both themes: `Source/TLDM_AR/AR/TldmColors.h`. Each role has a light and a dark value.
 - App version: `Source/TLDM_AR/Core/TldmVersion.h` and `VersionDisplayName` in `Config/DefaultEngine.ini`. Keep them equal. See [RELEASES.md](RELEASES.md).
-- Text marked **TEAM NOTE** in the JSON must be checked against the museum labels before submission.
+- Check the exhibit text in the JSON against the museum labels before submission.
 
 ## 7. Troubleshooting
 
