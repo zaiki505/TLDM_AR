@@ -424,6 +424,68 @@ FString ATldmPlayerController::MakeDiscoverTip(const FTldmExhibit& Exhibit, int3
 	return FString::Printf(TEXT("That was the %s. Tip: look %s from there."), *Wrong, *Way);
 }
 
+bool ATldmPlayerController::HasMission() const
+{
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	return Exhibit && Exhibit->Mission.IsValid();
+}
+
+void ATldmPlayerController::StartMission()
+{
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	if (!PlacedExhibit || !Exhibit || !Exhibit->Mission.IsValid())
+	{
+		return;
+	}
+	if (Mode != ETldmARMode::Operate)
+	{
+		SetMode(ETldmARMode::Operate);
+	}
+	LastMissionAward = 0;
+	MissionRun.Start(PlacedExhibit, Exhibit->Mission);
+	NotifyARScreen();
+}
+
+void ATldmPlayerController::StopMission()
+{
+	MissionRun.Abort();
+	NotifyARScreen();
+}
+
+void ATldmPlayerController::TickMission(float DeltaTime)
+{
+	if (!MissionRun.IsRunning())
+	{
+		return;
+	}
+	UTldmGameInstance* GI = GetTldmGameInstance();
+	switch (MissionRun.Tick(DeltaTime))
+	{
+	case ETldmMissionEvent::StepDone:
+		if (GI) { GI->PlaySound(ETldmSound::Success); }
+		break;
+	case ETldmMissionEvent::Succeeded:
+	{
+		if (GI) { GI->PlaySound(ETldmSound::Success); }
+		const FTldmExhibit* Exhibit = GetSelectedExhibit();
+		if (UTldmProgressSubsystem* Progress = GetProgress(); Progress && Exhibit)
+		{
+			const FTldmPointsResult Result = Progress->RecordMission(Exhibit->Id, MissionRun.GetScore());
+			LastMissionAward = Result.PointsAwarded;
+			AnnounceNewSkins(Result);
+		}
+		NotifyARScreen();
+		break;
+	}
+	case ETldmMissionEvent::Failed:
+		if (GI) { GI->PlaySound(ETldmSound::Failure); }
+		NotifyARScreen();
+		break;
+	default:
+		break;
+	}
+}
+
 void ATldmPlayerController::TickExploreChecklist()
 {
 	if (!PlacedExhibit)
