@@ -2,6 +2,7 @@
 #include "AR/TldmColors.h"
 #include "Core/TldmGameInstance.h"
 #include "Core/TldmPlayerController.h"
+#include "Core/TldmProgress.h"
 #include "Components/Button.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
@@ -35,7 +36,7 @@ void UTldmAboutScreen::BuildUI(UCanvasPanel* Root)
 	AddV(Content, MakeBox(TldmColors::Navy(), 30.f, FMargin(30.f), Intro));
 
 	// ---- Settings ---------------------------------------------------------------------
-	AddV(Content, MakeSectionHeader(TEXT("Settings"), TEXT("Appearance and updates")), FMargin(0.f, SectionGap, 0.f, 18.f));
+	AddV(Content, MakeSectionHeader(TEXT("Settings"), TEXT("Appearance, sound and updates")), FMargin(0.f, SectionGap, 0.f, 18.f));
 	AddV(Content, MakeCard(MakeSettings()));
 
 	// ---- How to use -------------------------------------------------------------------
@@ -43,14 +44,20 @@ void UTldmAboutScreen::BuildUI(UCanvasPanel* Root)
 	UVerticalBox* Guide = MakeVBox();
 	AddV(Guide, MakeInfoRow(TEXT("camera"), TEXT("Camera"),
 		TEXT("Off: the exhibit appears in a virtual scene. On: aim at a floor, wait for the cyan ring, then tap to place.")));
-	AddV(Guide, MakeInfoRow(TEXT("explore"), TEXT("Explore"),
-		TEXT("Drag to rotate. Pinch to resize. Move two fingers up or down to lift. Tap a brass pin to read about that part.")),
+	AddV(Guide, MakeInfoRow(TEXT("explore"), TEXT("Level 1: Explore"),
+		TEXT("Learn the controls. Place the model, pinch to resize and drag or twist to rotate. Finishing the checklist unlocks Discover.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
-	AddV(Guide, MakeInfoRow(TEXT("operate"), TEXT("Operate"),
-		TEXT("Left thumb sets the throttle, right thumb turns the helm. The centre buttons run each vehicle's own controls, such as radar, rotor, engines or flaps, plus an automatic patrol or circuit.")),
+	AddV(Guide, MakeInfoRow(TEXT("search"), TEXT("Level 2: Discover"),
+		TEXT("Five hotspots are hidden on each vehicle. Tap a part to reveal one and watch it move, then answer its question. Each correct answer earns 100 points.")),
+		FMargin(0.f, 24.f, 0.f, 0.f));
+	AddV(Guide, MakeInfoRow(TEXT("operate"), TEXT("Level 3: Command"),
+		TEXT("Open from the start. Left thumb sets the throttle, right thumb turns the helm. Start the timed mission to earn points, or drive freely.")),
+		FMargin(0.f, 24.f, 0.f, 0.f));
+	AddV(Guide, MakeInfoRow(TEXT("ar"), TEXT("Points and skins"),
+		TEXT("Points from Discover and Command add up across all exhibits. More points unlock more skin options on each exhibit page.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
 	AddV(Guide, MakeInfoRow(TEXT("reset"), TEXT("Reset"),
-		TEXT("Clears the placement if tracking drifts. In the virtual scene it restores the original view. In Operate it brings the vehicle back to centre.")),
+		TEXT("Clears the placement if tracking drifts. In the virtual scene it restores the original view. In Command it brings the vehicle back to centre. It never clears your progress.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
 	AddV(Content, MakeCard(Guide));
 
@@ -100,6 +107,57 @@ UWidget* UTldmAboutScreen::MakeSettings()
 				PC->ToggleDarkMode();
 			}
 		}));
+
+	AddV(Box, MakeSizeBox(MakeBox(TldmColors::Line(), 0.f, FMargin(0.f)), 0.f, 2.f), FMargin(0.f, 28.f));
+
+	// Sound
+	AddV(Box, MakeText(TEXT("Sound"), 24, TldmColors::Heading(), true));
+	AddV(Box, MakeText(TEXT("Short cues for right answers, missions and unlocks, plus quiet ambient music."), 20, TldmColors::Muted()),
+		FMargin(0.f, 4.f, 0.f, 14.f));
+	AddV(Box, MakeSegmented({ FString(), FString() }, { TEXT("On"), TEXT("Off") }, (GI && GI->IsSoundEnabled()) ? 0 : 1,
+		[this, GI](int32 Index)
+		{
+			if (GI && GI->IsSoundEnabled() != (Index == 0))
+			{
+				GI->SetSoundEnabled(Index == 0);
+				if (ATldmPlayerController* Controller = GetAppController())
+				{
+					Controller->ShowScreen(ETldmScreen::About, ETldmTransition::None); // redraw the selection
+				}
+			}
+		}));
+
+	AddV(Box, MakeSizeBox(MakeBox(TldmColors::Line(), 0.f, FMargin(0.f)), 0.f, 2.f), FMargin(0.f, 28.f));
+
+	// Game progress
+	AddV(Box, MakeText(TEXT("Game progress"), 24, TldmColors::Heading(), true));
+	AddV(Box, MakeText(TEXT("Points, unlocked levels and skins are saved on this phone. Clearing them starts every exhibit again from Level 1."),
+		20, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 14.f));
+	// Two taps, so a stray touch cannot wipe a visitor's progress.
+	UTextBlock* ResetLabel = MakeText(TEXT("Reset progress"), 21, TldmColors::Danger(), true, false);
+	TWeakObjectPtr<UTextBlock> WeakLabel(ResetLabel);
+	TSharedRef<bool> bArmed = MakeShared<bool>(false);
+	AddV(Box, Springy(MakeButton(ResetLabel, TldmColors::Paper(), 999.f, FMargin(24.f, 14.f),
+		[PC, WeakLabel, bArmed]()
+		{
+			if (!*bArmed)
+			{
+				*bArmed = true;
+				if (WeakLabel.IsValid())
+				{
+					WeakLabel->SetText(FText::FromString(TEXT("Tap again to clear all progress")));
+				}
+				return;
+			}
+			if (UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr)
+			{
+				Progress->ResetAll();
+			}
+			if (PC)
+			{
+				PC->ShowScreen(ETldmScreen::About, ETldmTransition::None);
+			}
+		})), FMargin(0.f), HAlign_Left);
 
 	AddV(Box, MakeSizeBox(MakeBox(TldmColors::Line(), 0.f, FMargin(0.f)), 0.f, 2.f), FMargin(0.f, 28.f));
 

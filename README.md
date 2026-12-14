@@ -12,8 +12,10 @@ This is the prototype for the BITM3113 Interactive Media Project Management prop
 
 - **Camera AR.** ARCore finds flat surfaces. Tap to place a model, and it stays anchored while you walk around it.
 - **Virtual scenes.** With the camera off, each vehicle appears in its own setting: open sea for the ship, a frigate flight deck for the helicopter, and a grass airstrip for the aircraft.
-- **Explore mode.** Drag to rotate, pinch to resize, twist with two fingers, and drag two fingers up or down to lift the model. Tap the brass pins to read about each part.
-- **Operate mode.** A notched throttle, a circular helm, and controls that match each vehicle: radar and sonar on the ship; rotor, take-off and patrol on the helicopter; engines, flaps, take-off and circuit flying on the aircraft.
+- **Three game levels (v1.3.0).** Explore teaches the AR controls with a checklist. Discover hides five hotspots on each vehicle: tap a part to reveal it, watch it move and answer its question. Command adds a timed mission to the driving controls. See [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md).
+- **Points and skins.** Correct answers and missions earn points across all exhibits. More points unlock more colour schemes for the vehicles. Progress is saved on the phone.
+- **Controls.** Drag to rotate, pinch to resize, twist with two fingers, and drag two fingers up or down to lift. In Command, a notched throttle, a circular helm, and controls that match each vehicle: radar and sonar on the ship; rotor, take-off and patrol on the helicopter; engines, flaps, take-off and circuit flying on the aircraft.
+- **Sound.** Cues for right and wrong answers, checkpoints and unlocks, plus ambient music, from the team's own files. See [docs/AUDIO.md](docs/AUDIO.md).
 - **Three exhibits.** RMN Patrol Vessel, Westland Wasp HAS.1, and Scottish Aviation Twin Pioneer CC Mk1 (FM1064, *Lang Rajawali*).
 - **Museum pages.** Home with a live 3D preview, a searchable Collection, Exhibit Detail with a turntable, and an About page with a usage guide and the team.
 - **Light and dark themes,** a floating glass tab bar, frosted glass AR controls, springy press-and-drag buttons, and slide-over page transitions with a brief motion blur.

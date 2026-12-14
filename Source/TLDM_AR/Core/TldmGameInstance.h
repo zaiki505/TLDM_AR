@@ -5,13 +5,17 @@
 #include "Engine/Texture2D.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Core/TldmTypes.h"
+
+class USoundBase;
+class UAudioComponent;
 #include "TldmGameInstance.generated.h"
 
 /**
  * App-wide state that outlives individual pages:
  *   - the exhibit catalogue (Content/Data/Exhibits.json)
  *   - UI icons (Content/UI/Icons/<name>.png, loaded at runtime)
- *   - saved settings: dark mode, automatic update check
+ *   - saved settings: dark mode, automatic update check, sound
+ *   - audio cues and ambient music (team files in Content/Audio)
  *   - the GitHub release check used for updates
  */
 UCLASS()
@@ -27,6 +31,18 @@ public:
 	const FTldmExhibit* GetExhibit(int32 Index) const { return Exhibits.IsValidIndex(Index) ? &Exhibits[Index] : nullptr; }
 	/** First ship in the list. Shown on the Home hero card. */
 	int32 GetFeaturedIndex() const;
+
+	/** Skin options from Exhibits.json, in unlock order. */
+	const TArray<FTldmSkin>& GetSkins() const { return Skins; }
+
+	// ---- Audio -----------------------------------------------------------------
+	/** Plays a short cue from /Game/Audio. Does nothing if the team has not added that file yet. */
+	void PlaySound(ETldmSound Sound);
+	/** Starts the looping ambient music (/Game/Audio/MUS_Ambient) if sound is on. */
+	void StartMusic();
+	void StopMusic();
+	bool IsSoundEnabled() const { return bSoundEnabled; }
+	void SetSoundEnabled(bool bEnable);
 
 	// ---- Icons ---------------------------------------------------------------
 	/** White UI icon loaded from Content/UI/Icons/<Name>.png and cached. Null if the file is missing. */
@@ -56,6 +72,7 @@ private:
 	bool ParseJson(const FString& Json);
 	void LoadSettings();
 	void SaveSettings() const;
+	USoundBase* LoadSound(const TCHAR* AssetName);
 	void HandleReleaseResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnectedSuccessfully);
 	/** Fallback when the API refuses (rate limit): read the tag from the public release page instead. */
 	void CheckViaReleasePage();
@@ -69,7 +86,19 @@ private:
 	TArray<FTldmExhibit> Exhibits;
 
 	UPROPERTY()
+	TArray<FTldmSkin> Skins;
+
+	UPROPERTY()
 	TMap<FString, TObjectPtr<UTexture2D>> IconCache;
+
+	/** Loaded sounds by asset name. Misses are cached as null so a missing file is reported once. */
+	UPROPERTY()
+	TMap<FString, TObjectPtr<USoundBase>> SoundCache;
+
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> MusicComponent;
+
+	bool bSoundEnabled = true;
 
 	bool bDarkMode = false;
 	bool bAutoUpdate = true;

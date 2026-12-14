@@ -13,6 +13,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ImageUtils.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Components/AudioComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTldmData, Log, All);
 
@@ -50,6 +53,9 @@ bool UTldmGameInstance::ParseJson(const FString& Json)
 		return false;
 	}
 	Exhibits = MoveTemp(List.Exhibits);
+	Skins = MoveTemp(List.Skins);
+	// Cheapest first, so lists and "next unlock" read in order.
+	Skins.StableSort([](const FTldmSkin& A, const FTldmSkin& B) { return A.Points < B.Points; });
 	return true;
 }
 
@@ -98,6 +104,7 @@ void UTldmGameInstance::LoadSettings()
 	{
 		GConfig->GetBool(SettingsSection, TEXT("DarkMode"), bDarkMode, GGameUserSettingsIni);
 		GConfig->GetBool(SettingsSection, TEXT("AutoUpdate"), bAutoUpdate, GGameUserSettingsIni);
+		GConfig->GetBool(SettingsSection, TEXT("Sound"), bSoundEnabled, GGameUserSettingsIni);
 	}
 }
 
@@ -107,6 +114,7 @@ void UTldmGameInstance::SaveSettings() const
 	{
 		GConfig->SetBool(SettingsSection, TEXT("DarkMode"), bDarkMode, GGameUserSettingsIni);
 		GConfig->SetBool(SettingsSection, TEXT("AutoUpdate"), bAutoUpdate, GGameUserSettingsIni);
+		GConfig->SetBool(SettingsSection, TEXT("Sound"), bSoundEnabled, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 }
@@ -122,6 +130,85 @@ void UTldmGameInstance::SetAutoUpdateEnabled(bool bEnable)
 {
 	bAutoUpdate = bEnable;
 	SaveSettings();
+}
+
+// ---------------------------------------------------------------------------
+// Audio
+// ---------------------------------------------------------------------------
+
+USoundBase* UTldmGameInstance::LoadSound(const TCHAR* AssetName)
+{
+	if (const TObjectPtr<USoundBase>* Found = SoundCache.Find(AssetName))
+	{
+		return *Found;
+	}
+	// Fixed names under /Game/Audio, so the team only has to import files with the right names.
+	const FString Path = FString::Printf(TEXT("/Game/Audio/%s.%s"), AssetName, AssetName);
+	USoundBase* Sound = LoadObject<USoundBase>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Sound)
+	{
+		UE_LOG(LogTldmData, Log, TEXT("Sound not added yet: %s (see docs/AUDIO.md)"), *Path);
+	}
+	SoundCache.Add(AssetName, Sound);
+	return Sound;
+}
+
+void UTldmGameInstance::PlaySound(ETldmSound Sound)
+{
+	if (!bSoundEnabled)
+	{
+		return;
+	}
+	const TCHAR* Name = nullptr;
+	switch (Sound)
+	{
+	case ETldmSound::Success: Name = TEXT("SFX_Success"); break;
+	case ETldmSound::Failure: Name = TEXT("SFX_Failure"); break;
+	case ETldmSound::Unlock:  Name = TEXT("SFX_Unlock"); break;
+	case ETldmSound::Reveal:  Name = TEXT("SFX_Reveal"); break;
+	}
+	if (USoundBase* Asset = Name ? LoadSound(Name) : nullptr)
+	{
+		UGameplayStatics::PlaySound2D(this, Asset);
+	}
+}
+
+void UTldmGameInstance::StartMusic()
+{
+	if (!bSoundEnabled || (MusicComponent && MusicComponent->IsPlaying()))
+	{
+		return;
+	}
+	USoundBase* Music = LoadSound(TEXT("MUS_Ambient"));
+	if (!Music)
+	{
+		return;
+	}
+	// Quiet bed under the cues. Looping is set on the imported sound asset (see docs/AUDIO.md).
+	MusicComponent = UGameplayStatics::SpawnSound2D(this, Music, 0.35f, 1.f, 0.f, nullptr, true, false);
+}
+
+void UTldmGameInstance::StopMusic()
+{
+	if (MusicComponent)
+	{
+		MusicComponent->FadeOut(0.5f, 0.f);
+		MusicComponent = nullptr;
+	}
+}
+
+void UTldmGameInstance::SetSoundEnabled(bool bEnable)
+{
+	bSoundEnabled = bEnable;
+	SaveSettings();
+	if (bEnable)
+	{
+		StartMusic();
+	}
+	else
+	{
+		StopMusic();
+	}
 }
 
 // ---------------------------------------------------------------------------

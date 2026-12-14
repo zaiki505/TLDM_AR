@@ -30,8 +30,8 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
-	/** Creates the model. Call once after spawning. */
-	void Build(const FTldmExhibit& InData, bool bInPreview);
+	/** Creates the model. Call once after spawning. Skin is optional and recolours the model. */
+	void Build(const FTldmExhibit& InData, bool bInPreview, const FTldmSkin* InSkin = nullptr);
 	const FTldmExhibit& GetData() const { return Data; }
 	bool IsShip() const { return Data.IsShip(); }
 	bool IsPlane() const { return Data.IsPlane(); }
@@ -50,11 +50,27 @@ public:
 	/** The dark display base is hidden in the virtual scene, where the deck or sea replaces it. */
 	void SetBaseVisible(bool bVisible);
 
-	// Hotspots (Interact mode)
-	int32 FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx) const;
+	// Hotspots
+	/** Nearest pin within MaxDistancePx of the tap. bIncludeHidden also finds pins not revealed yet (Discover). */
+	int32 FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx, bool bIncludeHidden = false) const;
 	void SetSelectedHotspot(int32 Index);
 	void SetHotspotsVisible(bool bVisible) { bHotspotsVisible = bVisible; }
 	int32 GetHotspotCount() const { return Data.Hotspots.Num(); }
+	/** Discover (Level 2): pins stay hidden until revealed by a tap on that part. */
+	void SetDiscoveryMode(bool bEnable) { bDiscoveryMode = bEnable; }
+	void SetHotspotRevealed(int32 Index, bool bRevealed);
+	bool IsHotspotRevealed(int32 Index) const { return RevealedHotspots.IsValidIndex(Index) && RevealedHotspots[Index]; }
+	/**
+	 * Plays the part animation named in Exhibits.json ("Rotor", "Radar", "Sonar", "Flaps", "Gun", "Pulse")
+	 * for a few seconds, then restores the part. Only one runs at a time, to protect the frame rate.
+	 */
+	void PlayPartAnimation(const FString& Animation, int32 HotspotIndex);
+
+	// Mission markers (Command, Level 3). Placed in the same space as the vehicle's movement.
+	void ShowMissionMarkers(const FTldmMission& Mission);
+	/** Highlights the active step in cyan and hides the finished ones. INDEX_NONE shows all as pending. */
+	void SetMissionStep(int32 ActiveStep);
+	void ClearMissionMarkers();
 
 	// Animation triggers
 	TArray<ETldmAction> GetAvailableActions() const;
@@ -71,12 +87,25 @@ public:
 	void CenterVehicle();
 	float GetSpeedKnots() const;
 	float GetHeadingDegrees() const;
+	/** Position in model space (cm), relative to the start point. Mission steps use the same space. */
+	FVector2D GetSimPosition() const { return SimPosition; }
+	float GetAltitude() const { return Altitude; }
+	bool IsOnGround() const { return Altitude < 1.5f; }
+	float GetSpeedFraction() const;
+	bool IsRadarOn() const { return bRadarOn; }
 
 private:
 	UStaticMeshComponent* AddPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FRotator& Rotation, const FLinearColor& Color, bool bApplyColor = true);
 	USceneComponent* AddPivot(USceneComponent* Parent, const FVector& Location);
 	UMaterialInstanceDynamic* GetColorMaterial(const FLinearColor& Color);
+	/** Default colour, or the skin's primary / secondary colour when a skin sets one. */
+	FLinearColor Skinned(const FLinearColor& Default, bool bPrimary) const;
+	void ApplySkinToCustomMesh(UStaticMeshComponent* Body);
+	void StopPartAnimation();
+	void TickPartAnimation(float DeltaSeconds);
+	UStaticMeshComponent* AddMarkerPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
+		const FLinearColor& Color, const FRotator& Rotation = FRotator::ZeroRotator);
 
 	void BuildHelicopter(bool bLynx);
 	void BuildPlane();
@@ -105,6 +134,12 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> SonarRing;
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> PropPivots;
 	UPROPERTY() TObjectPtr<USceneComponent> FlapPivot;
+	UPROPERTY() TObjectPtr<USceneComponent> GunPivot;
+
+	// Mission markers: one root per step, parts below it.
+	UPROPERTY() TArray<TObjectPtr<USceneComponent>> MarkerRoots;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> MarkerParts;
+	TArray<FLinearColor> MarkerColors;
 
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Parts;
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Pivots;
@@ -119,6 +154,13 @@ private:
 
 	FTldmExhibit Data;
 	bool bPreview = false;
+
+	// Skin colours for placeholder models
+	bool bSkinPrimary = false;
+	bool bSkinSecondary = false;
+	FLinearColor SkinPrimary = FLinearColor::White;
+	FLinearColor SkinSecondary = FLinearColor::White;
+	FTldmSkin Skin;
 
 	// User transform
 	float UserScale = 1.f;
@@ -148,4 +190,14 @@ private:
 	// Hotspots
 	int32 SelectedHotspot = INDEX_NONE;
 	bool bHotspotsVisible = true;
+	bool bDiscoveryMode = false;
+	TArray<bool> RevealedHotspots;
+
+	// Part animation started by a hotspot (Discover)
+	FString PartAnim;
+	float PartAnimTime = -1.f;      // < 0 means none running
+	float PartAnimDuration = 0.f;
+	bool bPartAnimRestore = false;  // state to put back when it ends
+	int32 PulseHotspot = INDEX_NONE;
+	float GunYaw = 0.f;
 };

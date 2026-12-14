@@ -5,6 +5,7 @@
 #include "AR/TldmARManager.h"
 #include "AR/TldmExhibitActor.h"
 #include "Core/TldmPlayerController.h"
+#include "Core/TldmProgress.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -26,6 +27,13 @@ namespace
 	constexpr float ModeBarHeight = 132.f;
 	constexpr float HelmSize = 250.f;
 	constexpr float AboveBar = -(24.f + ModeBarHeight + 18.f);
+	constexpr float PanelTop = 236.f;   // below the top bar and the hint pill
+
+	FString FormatClock(float Seconds)
+	{
+		const int32 Whole = FMath::CeilToInt(FMath::Max(0.f, Seconds));
+		return FString::Printf(TEXT("%d:%02d"), Whole / 60, Whole % 60);
+	}
 
 	const TCHAR* ActionIconName(ETldmAction Action, bool bPlane)
 	{
@@ -73,8 +81,10 @@ void UTldmARScreen::BuildUI(UCanvasPanel* Root)
 	Safe->AddChild(Canvas);
 
 	BuildOperatePanel(Canvas);
+	BuildMissionPanel(Canvas);
 	BuildExplorePanel(Canvas);
 	BuildTopBar(Canvas);
+	BuildLevelPanel(Canvas);
 	BuildCoachAndHint(Canvas);
 	BuildFloatingButtons(Canvas);
 	BuildModeSwitch(Canvas);
@@ -103,6 +113,10 @@ void UTldmARScreen::BuildTopBar(UCanvasPanel* Canvas)
 	AddV(Titles, MakeText(Exhibit ? Exhibit->GetShortName() : FString(), 25, TldmColors::White(), true, false));
 	AddV(Titles, Status, FMargin(0.f, 4.f, 0.f, 0.f));
 	AddH(Row, Titles, FMargin(18.f, 0.f, 0.f, 0.f), true);
+
+	// Total points across all exhibits. More points unlock more skin options.
+	PointsText = MakeText(TEXT("0 pts"), 21, TldmColors::OnAccent(), true, false, ETextJustify::Center);
+	AddH(Row, MakeBox(TldmColors::Brass(), 999.f, FMargin(18.f, 8.f), PointsText), FMargin(12.f, 0.f, 0.f, 0.f));
 
 	AddToCanvas(Canvas, MakeGlass(Row, 30.f, FMargin(14.f, 12.f, 24.f, 12.f), true),
 		FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(24.f, 20.f, 24.f, 104.f));
@@ -160,31 +174,23 @@ void UTldmARScreen::BuildExplorePanel(UCanvasPanel* Canvas)
 		[PC]() { if (PC) { PC->ClearHotspot(); } });
 	AddH(Head, MakeSizeBox(MakeLiquid(Close, Close), 72.f, 72.f), FMargin(16.f, 0.f, 0.f, 0.f), false, VAlign_Top);
 
-	// Pagination steps through hotspots without hunting for the next pin.
-	auto Step = [PC](int32 Direction)
-	{
-		if (!PC || !PC->GetPlacedExhibit())
-		{
-			return;
-		}
-		const int32 Count = PC->GetPlacedExhibit()->GetHotspotCount();
-		if (Count > 0)
-		{
-			PC->SelectHotspot((PC->GetSelectedHotspot() + Direction + Count) % Count);
-		}
-	};
+	// Pagination steps through the hotspots found so far, without hunting for the next pin.
 	UHorizontalBox* Nav = MakeHBox();
 	UButton* Prev = MakeIconButton(TEXT("prev"), TEXT(""), 0, 42.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 36.f,
-		[Step]() { Step(-1); });
+		[this]() { StepHotspot(-1); });
 	UButton* Next = MakeIconButton(TEXT("next"), TEXT(""), 0, 42.f, TldmColors::White(0.14f), TldmColors::White(), FMargin(0.f), 36.f,
-		[Step]() { Step(1); });
+		[this]() { StepHotspot(1); });
 	AddH(Nav, MakeSizeBox(MakeLiquid(Prev, Prev), 110.f, 72.f));
 	AddH(Nav, InfoPage, FMargin(0.f), true);
 	AddH(Nav, MakeSizeBox(MakeLiquid(Next, Next), 110.f, 72.f));
 
+	InfoNav = Nav;
+	QuizArea = MakeVBox();
+
 	UVerticalBox* Body = MakeVBox();
 	AddV(Body, Head);
-	AddV(Body, InfoBody, FMargin(0.f, 12.f, 0.f, 18.f));
+	AddV(Body, InfoBody, FMargin(0.f, 12.f, 0.f, 0.f));
+	AddV(Body, QuizArea, FMargin(0.f, 16.f, 0.f, 18.f));
 	AddV(Body, Nav);
 
 	UWidget* Card = MakeGlass(Body, 30.f, FMargin(28.f, 24.f), true);
@@ -343,19 +349,22 @@ void UTldmARScreen::RebuildModeSwitch()
 	ATldmPlayerController* PC = GetAppController();
 	const ETldmARMode Current = PC ? PC->GetMode() : ETldmARMode::Explore;
 	const bool bCanOperate = PC && PC->HasPlacedExhibit();
+	const bool bCanDiscover = PC && PC->IsLevelUnlocked(ETldmARMode::Discover);
 
+	// One tab per level. Discover stays dimmed until Explore is finished; tapping it explains why.
 	struct FModeItem { const TCHAR* Icon; const TCHAR* Label; ETldmARMode Mode; };
 	const FModeItem Items[] = {
 		{ TEXT("explore"), TEXT("Explore"), ETldmARMode::Explore },
-		{ TEXT("operate"), TEXT("Operate"), ETldmARMode::Operate },
+		{ TEXT("search"),  TEXT("Discover"), ETldmARMode::Discover },
+		{ TEXT("operate"), TEXT("Command"), ETldmARMode::Operate },
 	};
 	for (const FModeItem& Item : Items)
 	{
 		const bool bActive = (Item.Mode == Current);
-		const bool bDimmed = (Item.Mode == ETldmARMode::Operate && !bCanOperate);
+		const bool bDimmed = (Item.Mode == ETldmARMode::Operate && !bCanOperate) || (Item.Mode == ETldmARMode::Discover && !bCanDiscover);
 		const FLinearColor Color = bActive ? TldmColors::White() : (bDimmed ? TldmColors::White(0.35f) : TldmColors::White(0.85f));
 		const ETldmARMode Target = Item.Mode;
-		UButton* Button = MakeIconButton(Item.Icon, Item.Label, 25, 46.f, bActive ? TldmColors::Brass() : TldmColors::Clear(),
+		UButton* Button = MakeIconButton(Item.Icon, Item.Label, 23, 40.f, bActive ? TldmColors::Brass() : TldmColors::Clear(),
 			Color, FMargin(0.f), 32.f, [PC, Target]() { if (PC) { PC->SetMode(Target); } });
 		AddH(ModeRow, MakeLiquid(Button, Button), FMargin(4.f, 0.f), true, VAlign_Fill);
 	}
@@ -466,12 +475,16 @@ void UTldmARScreen::OnModeChanged()
 	{
 		SetThrottle(0.f);
 		HelmAngle = 0.f;
-		RebuildActions(SimTriggers, true, true);
+		// No automatic patrol during a mission: the visitor has to steer.
+		RebuildActions(SimTriggers, true, !(PC && PC->GetMissionRun().IsRunning()));
 	}
 	else
 	{
 		RebuildActions(ActionRow, false, false);
 	}
+	// Force the game panels to redraw for the new level.
+	LevelPanelKey.Reset();
+	MissionPanelKey.Reset();
 	UpdateVisibility();
 }
 
@@ -487,11 +500,19 @@ void UTldmARScreen::ShowHotspot(int32 Index)
 	InfoTitle->SetText(FText::FromString(Spot.Title));
 	InfoBody->SetText(FText::FromString(Spot.Body));
 	InfoPage->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), Index + 1, Exhibit->GetHotspotCount())));
+	if (Index != QuizHotspot)
+	{
+		QuizView = EQuizView::Closed;
+		QuizHotspot = Index;
+	}
+	RebuildQuizArea();
 	UpdateVisibility();
 }
 
 void UTldmARScreen::HideHotspot()
 {
+	QuizView = EQuizView::Closed;
+	QuizHotspot = INDEX_NONE;
 	UpdateVisibility();
 }
 
@@ -503,11 +524,15 @@ void UTldmARScreen::UpdateVisibility()
 		return;
 	}
 	const bool bOperate = (PC->GetMode() == ETldmARMode::Operate);
-	const bool bCard = PC->GetSelectedHotspot() != INDEX_NONE;
+	const bool bCard = PC->GetSelectedHotspot() != INDEX_NONE && PC->GetMode() == ETldmARMode::Discover;
 
 	OperateLayer->SetVisibility(bOperate ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-	InfoCard->SetVisibility(bCard && !bOperate ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	InfoCard->SetVisibility(bCard ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	ActionRow->SetVisibility(!bOperate && !bCard && PC->HasPlacedExhibit() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	if (MissionCard)
+	{
+		MissionCard->SetVisibility(bOperate && PC->HasMission() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	}
 }
 
 void UTldmARScreen::SetThrottle(float Value)
@@ -537,6 +562,10 @@ void UTldmARScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	UpdateStatus(InDeltaTime);
 	UpdateActionButtons();
 	UpdateSimulation(InDeltaTime);
+	RefreshPoints();
+	RefreshLevelPanel();
+	RefreshMissionPanel();
+	UpdateMissionHud();
 }
 
 void UTldmARScreen::UpdateStatus(float DeltaTime)
@@ -627,12 +656,17 @@ void UTldmARScreen::UpdateStatus(float DeltaTime)
 				Hint = FString::Printf(TEXT("Tap to place the %s"), *Selected->GetShortName());
 			}
 		}
-		else if (Mode == ETldmARMode::Explore && PC->GetSelectedHotspot() == INDEX_NONE)
+		else if (Mode == ETldmARMode::Explore)
 		{
-			// Two instructions take turns, so the pill never needs to be long.
-			Hint = (static_cast<int32>(Time / 4.f) % 2 == 0)
-				? TEXT("Drag to rotate  \u00B7  Two fingers to resize or lift")
-				: TEXT("Tap a brass pin to learn more");
+			Hint = TEXT("Drag to rotate  \u00B7  Two fingers to resize or lift");
+		}
+		else if (Mode == ETldmARMode::Discover && PC->GetSelectedHotspot() == INDEX_NONE)
+		{
+			const UTldmProgressSubsystem* Progress = PC->GetProgress();
+			const int32 Found = (Progress && Selected) ? Progress->GetFoundCount(Selected->Id) : 0;
+			Hint = (Selected && Found >= Selected->Hotspots.Num())
+				? TEXT("All hotspots found. Tap a brass pin to review it.")
+				: TEXT("Tap a part of the vehicle to find a hidden hotspot");
 		}
 		if (bShowCoach)
 		{
@@ -701,4 +735,343 @@ void UTldmARScreen::UpdateSimulation(float DeltaTime)
 		SimStats->SetText(FText::FromString(FString::Printf(TEXT("%d FPS   %.0f kn   HDG %03d"),
 			FMath::RoundToInt(PC->GetSmoothedFPS()), Exhibit->GetSpeedKnots(), FMath::RoundToInt(Exhibit->GetHeadingDegrees()) % 360)));
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Game panels (CR-01)
+// ---------------------------------------------------------------------------
+
+UWidget* UTldmARScreen::MakeHudButton(const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, TFunction<void()> OnClick)
+{
+	UButton* Button = MakeTextButton(Label, 21, Background, Foreground, FMargin(26.f, 14.f), 999.f, MoveTemp(OnClick));
+	return MakeLiquid(Button, Button);
+}
+
+UWidget* UTldmARScreen::MakeCheckRow(const FString& Label, bool bDone)
+{
+	UHorizontalBox* Row = MakeHBox();
+	UWidget* Mark = nullptr;
+	if (bDone)
+	{
+		Mark = MakeIconBadge(TEXT("check"), 22.f, 34.f, 17.f, TldmColors::Cyan(), TldmColors::OnAccent());
+	}
+	if (!Mark)
+	{
+		// Empty ring for a step still to do (also the fallback if the check icon is missing).
+		Mark = MakeOutlineBox(TldmColors::Clear(), bDone ? TldmColors::Cyan() : TldmColors::White(0.6f), 17.f, FMargin(0.f));
+	}
+	AddH(Row, MakeSizeBox(Mark, 34.f, 34.f));
+	AddH(Row, MakeText(Label, 21, bDone ? TldmColors::White(0.65f) : TldmColors::White(), !bDone, false), FMargin(12.f, 0.f, 0.f, 0.f));
+	return Row;
+}
+
+void UTldmARScreen::BuildLevelPanel(UCanvasPanel* Canvas)
+{
+	LevelBody = MakeVBox();
+	UWidget* Panel = MakeGlass(LevelBody, 26.f, FMargin(24.f, 18.f), true);
+	Panel->SetVisibility(ESlateVisibility::Collapsed); // shown by RefreshLevelPanel
+	LevelPanel = Panel;
+	AddToCanvas(Canvas, Panel, FAnchors(0.f, 0.f), FMargin(24.f, PanelTop, 0.f, 0.f), FVector2D(0.f, 0.f), true);
+}
+
+void UTldmARScreen::RefreshLevelPanel()
+{
+	ATldmPlayerController* PC = GetAppController();
+	const FTldmExhibit* Exhibit = PC ? PC->GetSelectedExhibit() : nullptr;
+	const UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr;
+	if (!PC || !Exhibit || !Progress || !LevelPanel || !LevelBody)
+	{
+		return;
+	}
+	const ETldmARMode Mode = PC->GetMode();
+	const bool bExploreDone = Progress->IsExploreDone(Exhibit->Id);
+	const int32 Found = Progress->GetFoundCount(Exhibit->Id);
+	const int32 Answered = Progress->GetAnsweredCount(*Exhibit);
+	const int32 Correct = Progress->GetCorrectCount(*Exhibit);
+	// The card covers the lower screen in Discover; keep the panel but drop it while a question is open.
+	const bool bShow = PC->HasPlacedExhibit() && (Mode == ETldmARMode::Explore || (Mode == ETldmARMode::Discover && QuizView == EQuizView::Closed));
+
+	const FString Key = FString::Printf(TEXT("%d|%d|%d%d%d|%d|%d|%d|%d|%d"), static_cast<int32>(Mode), bShow ? 1 : 0,
+		PC->HasPlacedOnce() ? 1 : 0, PC->HasScaledOnce() ? 1 : 0, PC->HasRotatedOnce() ? 1 : 0, bExploreDone ? 1 : 0, Found, Answered, Correct, PC->GetSelectedHotspot());
+	if (Key == LevelPanelKey)
+	{
+		return;
+	}
+	LevelPanelKey = Key;
+	LevelBody->ClearChildren();
+	LevelPanel->SetVisibility(bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	if (!bShow)
+	{
+		return;
+	}
+
+	if (Mode == ETldmARMode::Explore)
+	{
+		AddV(LevelBody, MakeText(TEXT("LEVEL 1  ·  EXPLORE"), 16, TldmColors::Brass(), true, false));
+		AddV(LevelBody, MakeCheckRow(TEXT("Place the model"), PC->HasPlacedOnce() || bExploreDone), FMargin(0.f, 12.f, 0.f, 0.f));
+		AddV(LevelBody, MakeCheckRow(TEXT("Pinch to resize"), PC->HasScaledOnce() || bExploreDone), FMargin(0.f, 10.f, 0.f, 0.f));
+		AddV(LevelBody, MakeCheckRow(TEXT("Twist or drag to rotate"), PC->HasRotatedOnce() || bExploreDone), FMargin(0.f, 10.f, 0.f, 0.f));
+		if (bExploreDone)
+		{
+			AddV(LevelBody, MakeText(TEXT("Level 2 unlocked"), 20, TldmColors::Cyan(), true, false), FMargin(0.f, 14.f, 0.f, 10.f));
+			AddV(LevelBody, MakeHudButton(TEXT("Go to Discover"), TldmColors::Brass(), TldmColors::White(),
+				[PC]() { PC->SetMode(ETldmARMode::Discover); }), FMargin(0.f), HAlign_Left);
+		}
+		return;
+	}
+
+	// Discover
+	AddV(LevelBody, MakeText(TEXT("LEVEL 2  ·  DISCOVER"), 16, TldmColors::Brass(), true, false));
+	AddV(LevelBody, MakeText(FString::Printf(TEXT("Hotspots found  %d / %d"), Found, Exhibit->Hotspots.Num()), 21, TldmColors::White(), true, false),
+		FMargin(0.f, 10.f, 0.f, 0.f));
+	AddV(LevelBody, MakeText(FString::Printf(TEXT("Correct answers  %d / %d"), Correct, Exhibit->Hotspots.Num()), 21, TldmColors::White(0.85f), false, false),
+		FMargin(0.f, 6.f, 0.f, 0.f));
+	if (Progress->IsDiscoverComplete(*Exhibit) && Correct < Exhibit->Hotspots.Num())
+	{
+		AddV(LevelBody, MakeText(TEXT("Retry a missed question to earn its points."), 18, TldmColors::Cyan(), false, false), FMargin(0.f, 8.f, 0.f, 0.f));
+	}
+}
+
+void UTldmARScreen::RefreshPoints()
+{
+	ATldmPlayerController* PC = GetAppController();
+	const UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr;
+	if (!Progress || !PointsText || Progress->GetRevision() == LastPointsRevision)
+	{
+		return;
+	}
+	LastPointsRevision = Progress->GetRevision();
+	PointsText->SetText(FText::FromString(FString::Printf(TEXT("%d pts"), Progress->GetTotalPoints())));
+	LevelPanelKey.Reset(); // counts on the level panel may have changed too
+	MissionPanelKey.Reset();
+}
+
+void UTldmARScreen::StepHotspot(int32 Direction)
+{
+	ATldmPlayerController* PC = GetAppController();
+	const ATldmExhibitActor* Exhibit = PC ? PC->GetPlacedExhibit() : nullptr;
+	if (!Exhibit)
+	{
+		return;
+	}
+	const int32 Count = Exhibit->GetHotspotCount();
+	int32 Index = PC->GetSelectedHotspot();
+	for (int32 Tries = 0; Tries < Count; ++Tries)
+	{
+		Index = (Index + Direction + Count) % Count;
+		if (Exhibit->IsHotspotRevealed(Index))
+		{
+			PC->SelectHotspot(Index);
+			return;
+		}
+	}
+}
+
+void UTldmARScreen::RebuildQuizArea()
+{
+	ATldmPlayerController* PC = GetAppController();
+	const FTldmExhibit* Exhibit = PC ? PC->GetSelectedExhibit() : nullptr;
+	const UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr;
+	if (!QuizArea || !InfoBody || !InfoNav)
+	{
+		return;
+	}
+	QuizArea->ClearChildren();
+	const bool bHasQuiz = Exhibit && Progress && Exhibit->Hotspots.IsValidIndex(QuizHotspot) && Exhibit->Hotspots[QuizHotspot].Quiz.IsValid();
+	if (!bHasQuiz)
+	{
+		QuizView = EQuizView::Closed;
+		InfoBody->SetVisibility(ESlateVisibility::Visible);
+		InfoNav->SetVisibility(ESlateVisibility::Visible);
+		return;
+	}
+	const FTldmQuiz& Quiz = Exhibit->Hotspots[QuizHotspot].Quiz;
+	const int32 Saved = Progress->GetAnswerPoints(Exhibit->Id, QuizHotspot);
+
+	// The question replaces the text while it is open, so the card stays a sensible height.
+	InfoBody->SetVisibility(QuizView == EQuizView::Closed ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	InfoNav->SetVisibility(QuizView == EQuizView::Closed ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+
+	switch (QuizView)
+	{
+	case EQuizView::Closed:
+	{
+		FString Status;
+		FString ButtonLabel = TEXT("Answer the question");
+		if (Saved > 0)
+		{
+			Status = FString::Printf(TEXT("Answered correctly  ·  +%d points"), Saved);
+			ButtonLabel = TEXT("Answer again");
+		}
+		else if (Saved == 0)
+		{
+			Status = TEXT("Not answered correctly yet. Try again to earn the points.");
+			ButtonLabel = TEXT("Try again");
+		}
+		else
+		{
+			Status = FString::Printf(TEXT("One question. A correct answer earns %d points."), Quiz.Points);
+		}
+		AddV(QuizArea, MakeText(Status, 19, Saved > 0 ? TldmColors::Cyan() : TldmColors::Brass(), true));
+		AddV(QuizArea, MakeHudButton(ButtonLabel, TldmColors::Brass(), TldmColors::White(),
+			[this]() { QuizView = EQuizView::Asking; RebuildQuizArea(); LevelPanelKey.Reset(); }), FMargin(0.f, 12.f, 0.f, 0.f), HAlign_Left);
+		break;
+	}
+	case EQuizView::Asking:
+	{
+		AddV(QuizArea, MakeText(TEXT("QUESTION"), 16, TldmColors::Brass(), true, false));
+		AddV(QuizArea, MakeText(Quiz.Question, 24, TldmColors::White(), true), FMargin(0.f, 6.f, 0.f, 14.f));
+		for (int32 i = 0; i < Quiz.Choices.Num(); ++i)
+		{
+			AddV(QuizArea, MakeHudButton(Quiz.Choices[i], TldmColors::White(0.14f), TldmColors::White(),
+				[this, PC, i]()
+				{
+					QuizChoice = i;
+					const FTldmPointsResult Result = PC->AnswerQuiz(QuizHotspot, i, bQuizCorrect);
+					QuizAward = Result.PointsAwarded;
+					QuizView = EQuizView::Answered;
+					RebuildQuizArea();
+				}), FMargin(0.f, 0.f, 0.f, 10.f));
+		}
+		break;
+	}
+	case EQuizView::Answered:
+	{
+		FString Message;
+		if (bQuizCorrect)
+		{
+			Message = QuizAward > 0 ? FString::Printf(TEXT("Correct!  +%d points"), QuizAward)
+				: FString(TEXT("Correct! You already earned the points for this one."));
+		}
+		else
+		{
+			// A wrong answer still teaches the fact.
+			Message = FString::Printf(TEXT("Not quite. The answer is: %s"), *Quiz.Choices[Quiz.Answer]);
+		}
+		AddV(QuizArea, MakeText(Message, 23, bQuizCorrect ? TldmColors::Cyan() : TldmColors::Amber(), true));
+		AddV(QuizArea, MakeHudButton(TEXT("Continue"), TldmColors::Brass(), TldmColors::White(),
+			[this]() { QuizView = EQuizView::Closed; RebuildQuizArea(); LevelPanelKey.Reset(); }), FMargin(0.f, 14.f, 0.f, 0.f), HAlign_Left);
+		break;
+	}
+	}
+}
+
+void UTldmARScreen::BuildMissionPanel(UCanvasPanel* Canvas)
+{
+	MissionBody = MakeVBox();
+	UWidget* Card = MakeGlass(MissionBody, 26.f, FMargin(24.f, 18.f), true);
+	Card->SetVisibility(ESlateVisibility::Collapsed); // shown in Command by UpdateVisibility
+	MissionCard = Card;
+	// Inside the Operate layer, so it hides with the rest of the Command controls.
+	AddToCanvas(OperateLayer ? OperateLayer.Get() : Canvas, Card, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(24.f, PanelTop, 24.f, 0.f), FVector2D(0.f, 0.f), true);
+}
+
+void UTldmARScreen::RefreshMissionPanel()
+{
+	ATldmPlayerController* PC = GetAppController();
+	const FTldmExhibit* Exhibit = PC ? PC->GetSelectedExhibit() : nullptr;
+	const UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr;
+	if (!PC || !Exhibit || !Progress || !MissionBody || PC->GetMode() != ETldmARMode::Operate || !Exhibit->Mission.IsValid())
+	{
+		return;
+	}
+	const FTldmMissionRun& Run = PC->GetMissionRun();
+	const FString Key = FString::Printf(TEXT("%d|%d|%d|%d"), static_cast<int32>(Run.GetState()), Run.GetStepIndex(), bMissionCardHidden ? 1 : 0,
+		Progress->GetBestMissionScore(Exhibit->Id));
+	if (Key == MissionPanelKey)
+	{
+		return;
+	}
+	MissionPanelKey = Key;
+	MissionBody->ClearChildren();
+	MissionTimerText = nullptr;
+	MissionStepText = nullptr;
+
+	const FTldmMission& Mission = Exhibit->Mission;
+	const int32 Best = Progress->GetBestMissionScore(Exhibit->Id);
+
+	switch (Run.GetState())
+	{
+	case ETldmMissionState::Idle:
+	{
+		if (bMissionCardHidden)
+		{
+			// Free driving: a small pill brings the mission back.
+			AddV(MissionBody, MakeHudButton(FString::Printf(TEXT("Mission: %s"), *Mission.Title), TldmColors::Brass(), TldmColors::White(),
+				[this]() { bMissionCardHidden = false; MissionPanelKey.Reset(); }), FMargin(0.f), HAlign_Left);
+			break;
+		}
+		AddV(MissionBody, MakeText(TEXT("LEVEL 3  ·  MISSION"), 16, TldmColors::Brass(), true, false));
+		AddV(MissionBody, MakeText(Mission.Title, 27, TldmColors::White(), true, false), FMargin(0.f, 4.f, 0.f, 6.f));
+		AddV(MissionBody, MakeText(Mission.Goal, 20, TldmColors::White(0.85f)));
+		const FString Facts = FString::Printf(TEXT("Time limit %s  ·  Up to %d points  ·  %s"), *FormatClock(Mission.TimeLimit), Mission.GetMaxScore(),
+			Best > 0 ? *FString::Printf(TEXT("Best %d"), Best) : TEXT("Not completed yet"));
+		AddV(MissionBody, MakeText(Facts, 18, TldmColors::Cyan(), true), FMargin(0.f, 10.f, 0.f, 14.f));
+		UHorizontalBox* Buttons = MakeHBox();
+		AddH(Buttons, MakeHudButton(TEXT("Start mission"), TldmColors::Brass(), TldmColors::White(), [PC]() { PC->StartMission(); }));
+		AddH(Buttons, MakeHudButton(TEXT("Free drive"), TldmColors::White(0.14f), TldmColors::White(),
+			[this]() { bMissionCardHidden = true; MissionPanelKey.Reset(); }), FMargin(12.f, 0.f, 0.f, 0.f));
+		AddV(MissionBody, Buttons, FMargin(0.f), HAlign_Left);
+		break;
+	}
+	case ETldmMissionState::Running:
+	{
+		UHorizontalBox* Row = MakeHBox();
+		MissionStepText = MakeText(TEXT(""), 21, TldmColors::White(), true);
+		MissionTimerText = MakeText(TEXT(""), 30, TldmColors::Cyan(), true, false, ETextJustify::Right);
+		UVerticalBox* Left = MakeVBox();
+		AddV(Left, MakeText(FString::Printf(TEXT("%s  ·  STEP %d OF %d"), *Mission.Title.ToUpper(), Run.GetStepIndex() + 1, Run.GetStepCount()),
+			16, TldmColors::Brass(), true, false));
+		AddV(Left, MissionStepText, FMargin(0.f, 4.f, 0.f, 0.f));
+		AddH(Row, Left, FMargin(0.f), true);
+		AddH(Row, MissionTimerText, FMargin(16.f, 0.f));
+		AddH(Row, MakeHudButton(TEXT("Stop"), TldmColors::White(0.14f), TldmColors::White(), [PC]() { PC->StopMission(); }));
+		AddV(MissionBody, Row);
+		break;
+	}
+	case ETldmMissionState::Succeeded:
+	case ETldmMissionState::Failed:
+	{
+		const bool bWon = Run.GetState() == ETldmMissionState::Succeeded;
+		AddV(MissionBody, MakeText(bWon ? TEXT("Mission complete") : TEXT("Time is up"), 28, bWon ? TldmColors::Cyan() : TldmColors::Amber(), true, false));
+		FString Detail;
+		if (bWon)
+		{
+			const int32 Award = PC->GetLastMissionAward();
+			Detail = Award > 0 ? FString::Printf(TEXT("Score %d. New best: +%d points."), Run.GetScore(), Award)
+				: FString::Printf(TEXT("Score %d. Your best stays at %d. Finish faster to beat it."), Run.GetScore(), Best);
+		}
+		else
+		{
+			Detail = FString::Printf(TEXT("You reached %d of %d steps. Try again: every attempt starts from the same place."), Run.GetStepIndex(), Run.GetStepCount());
+		}
+		AddV(MissionBody, MakeText(Detail, 20, TldmColors::White(0.9f)), FMargin(0.f, 6.f, 0.f, 14.f));
+		UHorizontalBox* Buttons = MakeHBox();
+		AddH(Buttons, MakeHudButton(TEXT("Try again"), TldmColors::Brass(), TldmColors::White(), [PC]() { PC->StartMission(); }));
+		AddH(Buttons, MakeHudButton(TEXT("Close"), TldmColors::White(0.14f), TldmColors::White(), [PC]() { PC->StopMission(); }),
+			FMargin(12.f, 0.f, 0.f, 0.f));
+		AddV(MissionBody, Buttons, FMargin(0.f), HAlign_Left);
+		break;
+	}
+	}
+}
+
+void UTldmARScreen::UpdateMissionHud()
+{
+	ATldmPlayerController* PC = GetAppController();
+	if (!PC || !PC->GetMissionRun().IsRunning() || !MissionTimerText || !MissionStepText)
+	{
+		return;
+	}
+	const FTldmMissionRun& Run = PC->GetMissionRun();
+	const float Left = Run.GetTimeLeft();
+	MissionTimerText->SetText(FText::FromString(FormatClock(Left)));
+	// The last ten seconds turn amber, so the visitor feels the pressure without reading numbers.
+	MissionTimerText->SetColorAndOpacity(FSlateColor(Left <= 10.f ? TldmColors::Amber() : TldmColors::Cyan()));
+	FString Step = Run.GetStepLabel();
+	if (Run.GetHoldProgress() > 0.f)
+	{
+		Step += FString::Printf(TEXT("  (%d%%)"), FMath::RoundToInt(Run.GetHoldProgress() * 100.f));
+	}
+	MissionStepText->SetText(FText::FromString(Step));
 }

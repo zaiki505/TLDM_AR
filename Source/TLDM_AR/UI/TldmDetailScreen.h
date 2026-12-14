@@ -6,7 +6,7 @@
 
 class UTextBlock;
 
-/** Exhibit Detail (pre-AR inspection): drag turntable, service record, components accordion, sticky Launch AR. */
+/** Exhibit Detail (pre-AR inspection): drag turntable, game progress, skins, service record, components accordion, sticky Launch AR. */
 UCLASS()
 class TLDM_AR_API UTldmDetailScreen : public UTldmScreen
 {
@@ -19,6 +19,10 @@ protected:
 private:
 	UWidget* MakeTurntable();
 	UWidget* MakeAccordionItem(int32 Index, const FTldmHotspot& Hotspot);
+	/** Level progress for this exhibit and the visitor's total points. */
+	UWidget* MakeProgressCard(const FTldmExhibit& Exhibit);
+	/** Skin options: unlocked ones can be chosen, locked ones show the points still needed. */
+	UWidget* MakeSkinsCard(const FTldmExhibit& Exhibit);
 
 	UPROPERTY() TObjectPtr<UTextBlock> AngleText;
 	UPROPERTY() TArray<TObjectPtr<UWidget>> AccordionBodies;

@@ -1,0 +1,45 @@
+# Adding the team's sound files
+
+Version 1.3.0 plays short audio cues and ambient music. The code is ready. It only needs the team's sound files, imported with the names below. Until a file is added, the app stays silent for that cue and keeps working.
+
+## 1. Names the app looks for
+
+Import every file into `Content/Audio/` and give the asset exactly this name:
+
+| Asset name | When it plays | Suggested length |
+|---|---|---|
+| `SFX_Success` | Correct answer, mission checkpoint reached, mission complete | 0.5 to 1 s |
+| `SFX_Failure` | Wrong answer, mission time is up | 0.5 to 1 s |
+| `SFX_Unlock` | Level 2 unlocked, new skin unlocked | 1 to 2 s |
+| `SFX_Reveal` | A hidden hotspot is found in Discover | under 1 s |
+| `MUS_Ambient` | Ambient music, from the Home page onwards, on a loop | 1 to 3 min |
+
+The app loads `/Game/Audio/<Name>.<Name>`, so the folder and the name must match exactly, including capital letters.
+
+## 2. Import steps (Unreal Editor)
+
+1. Save the files as **WAV**, 16-bit, 44.1 kHz or 48 kHz. Mono is enough for the cues. Stereo is fine for the music.
+2. In the Content Browser, open the `Audio` folder (create it under `Content` if it is missing).
+3. Drag the WAV files in. Unreal creates one Sound Wave asset per file.
+4. Rename each asset to the name in the table above (F2).
+5. Open `MUS_Ambient` and tick **Looping** in the Details panel, then save. The cues must **not** loop.
+6. Optional: lower a cue that is too loud with **Volume** on the same panel. The music already plays at 35 % volume.
+7. Save all, then press Play. Answer a question or tap a hidden part to hear the cues.
+
+`Config/DefaultGame.ini` already cooks `/Game/Audio`, so the files go into the APK with no extra setting.
+
+## 3. Using other names or more sounds
+
+The names live in `UTldmGameInstance::PlaySound` and `UTldmGameInstance::StartMusic` in `Source/TLDM_AR/Core/TldmGameInstance.cpp`. To add a cue:
+
+1. Add a value to `ETldmSound` in `Source/TLDM_AR/Core/TldmTypes.h`.
+2. Map it to an asset name in the `switch` inside `PlaySound`.
+3. Call `GI->PlaySound(ETldmSound::YourCue)` where it should play.
+
+## 4. Checking it works
+
+- The Output Log prints `Sound not added yet: /Game/Audio/...` once for each missing file. That line names the exact asset the app expected.
+- **About > Settings > Sound** turns all audio on or off. The choice is saved on the phone.
+- Keep files small. Five short WAV cues and one compressed music track add only a few MB to the APK.
+
+Audio files are binary, so they go through Git LFS like the other `.uasset` files (see `.gitattributes`).

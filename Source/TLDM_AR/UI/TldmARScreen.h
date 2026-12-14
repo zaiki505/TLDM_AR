@@ -21,9 +21,11 @@ class UImage;
  *   Top bar       back, exhibit name, scene / tracking status
  *   Hint pill     one contextual instruction at a time
  *   Right edge    floating Camera and Reset buttons (shared by both modes)
- *   Explore       animation buttons and the interpretive card, above the mode switch
- *   Operate       status banner, throttle (left thumb), helm (right thumb), triggers (centre)
- *   Bottom        two-option mode switch: Explore | Operate
+ *   Level panel   Level 1 checklist or Level 2 progress (top left, below the hint)
+ *   Explore       animation buttons, above the level switch
+ *   Discover      interpretive card with the hotspot question (Level 2)
+ *   Command       status banner, mission card, throttle (left thumb), helm (right thumb), triggers (centre)
+ *   Bottom        three-level switch: Explore | Discover | Command
  *
  * World-space UI (reticle, hotspot pins) lives in the 3D scene; this widget shows their details.
  */
@@ -43,7 +45,22 @@ protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
+	enum class EQuizView : uint8 { Closed, Asking, Answered };
+
 	void BuildTopBar(UCanvasPanel* Canvas);
+	void BuildLevelPanel(UCanvasPanel* Canvas);
+	void BuildMissionPanel(UCanvasPanel* Canvas);
+	void RefreshLevelPanel();
+	void RefreshMissionPanel();
+	void RefreshPoints();
+	void RebuildQuizArea();
+	void UpdateMissionHud();
+	/** Next or previous hotspot the visitor has already found. */
+	void StepHotspot(int32 Direction);
+	/** Pill button that squashes under the thumb. */
+	UWidget* MakeHudButton(const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, TFunction<void()> OnClick);
+	/** Row of the Level 1 checklist: check mark when done, empty ring when not. */
+	UWidget* MakeCheckRow(const FString& Label, bool bDone);
 	void BuildCoachAndHint(UCanvasPanel* Canvas);
 	void BuildFloatingButtons(UCanvasPanel* Canvas);
 	void BuildExplorePanel(UCanvasPanel* Canvas);
@@ -62,6 +79,21 @@ private:
 	// Top bar
 	UPROPERTY() TObjectPtr<UTextBlock> BadgeText;
 	UPROPERTY() TObjectPtr<UBorder> BadgeDot;
+	UPROPERTY() TObjectPtr<UTextBlock> PointsText;
+
+	// Level panel (Level 1 checklist, Level 2 progress)
+	UPROPERTY() TObjectPtr<UWidget> LevelPanel;
+	UPROPERTY() TObjectPtr<UVerticalBox> LevelBody;
+
+	// Level 2 question, inside the interpretive card
+	UPROPERTY() TObjectPtr<UVerticalBox> QuizArea;
+	UPROPERTY() TObjectPtr<UWidget> InfoNav;
+
+	// Level 3 mission
+	UPROPERTY() TObjectPtr<UWidget> MissionCard;
+	UPROPERTY() TObjectPtr<UVerticalBox> MissionBody;
+	UPROPERTY() TObjectPtr<UTextBlock> MissionTimerText;
+	UPROPERTY() TObjectPtr<UTextBlock> MissionStepText;
 
 	// Onboarding and hints
 	UPROPERTY() TObjectPtr<UWidget> CoachPanel;
@@ -110,4 +142,15 @@ private:
 	float HelmStartAngle = 0.f;
 	bool bHelmHeld = false;
 	bool bCoachVisible = false;
+
+	// Game state shown last, so panels only rebuild when something changed
+	FString LevelPanelKey;
+	FString MissionPanelKey;
+	int32 LastPointsRevision = -1;
+	EQuizView QuizView = EQuizView::Closed;
+	int32 QuizHotspot = INDEX_NONE;
+	int32 QuizChoice = INDEX_NONE;
+	bool bQuizCorrect = false;
+	int32 QuizAward = 0;
+	bool bMissionCardHidden = false;
 };

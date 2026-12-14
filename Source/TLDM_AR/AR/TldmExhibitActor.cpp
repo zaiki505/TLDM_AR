@@ -18,6 +18,9 @@ namespace
 	constexpr float PinBaseScale = 0.035f;    // 3.5 cm sphere
 	constexpr float PinPulseRange = 120.f;    // camera distance that makes pins pulse
 	constexpr float SonarDuration = 1.8f;
+	constexpr float PartAnimSeconds = 4.f;    // how long a Discover part animation runs
+	constexpr float MarkerAltitude = 32.f;    // default height of an aerial marker
+	const FName KeepColorTag(TEXT("TldmKeepColor"));
 
 	// Twin Pioneer (STOL). Lift-off speed as a fraction of MaxSpeed: flaps cut it sharply,
 	// which is what let the real aircraft use short jungle strips.
@@ -68,11 +71,14 @@ ATldmExhibitActor::ATldmExhibitActor()
 // Building
 // ---------------------------------------------------------------------------
 
-void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview)
+void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const FTldmSkin* InSkin)
 {
 	ClearModel();
 	Data = InData;
 	bPreview = bInPreview;
+	Skin = InSkin ? *InSkin : FTldmSkin();
+	bSkinPrimary = Skin.GetPrimary(SkinPrimary);
+	bSkinSecondary = Skin.GetSecondary(SkinSecondary);
 
 	if (!BuildCustomMesh())
 	{
@@ -108,6 +114,55 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview)
 	{
 		BuildHotspots();
 	}
+	RevealedHotspots.Init(false, Data.Hotspots.Num());
+}
+
+FLinearColor ATldmExhibitActor::Skinned(const FLinearColor& Default, bool bPrimary) const
+{
+	if (bPrimary && bSkinPrimary)
+	{
+		return SkinPrimary;
+	}
+	if (!bPrimary && bSkinSecondary)
+	{
+		return SkinSecondary;
+	}
+	return Default;
+}
+
+void ATldmExhibitActor::ApplySkinToCustomMesh(UStaticMeshComponent* Body)
+{
+	if (!Body)
+	{
+		return;
+	}
+	// 1. A material made for this skin and exhibit in Unreal (best result for Blender models).
+	if (const FString* Path = Skin.Materials.Find(Data.Id))
+	{
+		if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, **Path))
+		{
+			for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
+			{
+				Body->SetMaterial(i, Material);
+			}
+			return;
+		}
+		UE_LOG(LogTemp, Warning, TEXT("TLDM: could not load skin material %s"), **Path);
+	}
+	// 2. Otherwise tint any material that exposes a "SkinColor" vector parameter. Others are left as they are.
+	if (!bSkinPrimary)
+	{
+		return;
+	}
+	for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
+	{
+		if (UMaterialInterface* Material = Body->GetMaterial(i))
+		{
+			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Material, this);
+			M->SetVectorParameterValue(TEXT("SkinColor"), SkinPrimary);
+			Body->SetMaterial(i, M);
+		}
+	}
 }
 
 void ATldmExhibitActor::ClearModel()
@@ -129,6 +184,8 @@ void ATldmExhibitActor::ClearModel()
 	SonarRing = nullptr;
 	PropPivots.Reset();
 	FlapPivot = nullptr;
+	GunPivot = nullptr;
+	ClearMissionMarkers();
 }
 
 UStaticMeshComponent* ATldmExhibitActor::AddPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location,
@@ -201,8 +258,8 @@ bool ATldmExhibitActor::BuildCustomMesh()
 		return false;
 	}
 
-	// Custom meshes keep their own materials from Blender.
-	AddPart(SimRoot, Body, Data.MeshOffset, FVector(Data.MeshScale), Data.MeshRotation, FLinearColor::White, false);
+	// Custom meshes keep their own materials from Blender, unless the skin supplies or tints one.
+	ApplySkinToCustomMesh(AddPart(SimRoot, Body, Data.MeshOffset, FVector(Data.MeshScale), Data.MeshRotation, FLinearColor::White, false));
 
 	if (!Data.RotorMeshPath.IsEmpty())
 	{
@@ -218,10 +275,10 @@ bool ATldmExhibitActor::BuildCustomMesh()
 void ATldmExhibitActor::BuildHelicopter(bool bLynx)
 {
 	// Nose points +X. Roughly 45 cm long at table scale.
-	const FLinearColor Body = bLynx ? C(84, 92, 102) : C(58, 72, 92);
+	const FLinearColor Body = Skinned(bLynx ? C(84, 92, 102) : C(58, 72, 92), true);
 	const FLinearColor Dark = C(28, 30, 34);
 	const FLinearColor Glass = C(110, 162, 192);
-	const FLinearColor Store = bLynx ? C(214, 214, 218) : C(92, 100, 72);
+	const FLinearColor Store = Skinned(bLynx ? C(214, 214, 218) : C(92, 100, 72), false);
 	const float L = bLynx ? 1.1f : 1.f;
 
 	// Fuselage
@@ -287,10 +344,10 @@ void ATldmExhibitActor::BuildPlane()
 {
 	// Scottish Aviation Twin Pioneer. Nose points +X, about 60 cm long and 84 cm span at table scale.
 	// Key shapes: boxy cabin, high wing on struts, two radial engines, triple fins, fixed tailwheel gear.
-	const FLinearColor Body = C(196, 200, 204);   // natural metal
+	const FLinearColor Body = Skinned(C(196, 200, 204), true);   // natural metal
 	const FLinearColor Dark = C(38, 40, 44);
 	const FLinearColor Glass = C(110, 162, 192);
-	const FLinearColor Stripe = C(34, 58, 120);   // cheatline
+	const FLinearColor Stripe = Skinned(C(34, 58, 120), false);  // cheatline
 	const FLinearColor Cowl = C(70, 74, 80);
 	const FLinearColor Flap = C(176, 180, 186);
 
@@ -365,10 +422,10 @@ void ATldmExhibitActor::BuildPlane()
 void ATldmExhibitActor::BuildShip()
 {
 	// Bow points +X. Roughly 70 cm long at table scale.
-	const FLinearColor Hull = C(118, 126, 134);
+	const FLinearColor Hull = Skinned(C(118, 126, 134), true);
 	const FLinearColor Deck = C(86, 92, 100);
 	const FLinearColor AntiFoul = C(140, 42, 40);
-	const FLinearColor Super = C(204, 208, 212);
+	const FLinearColor Super = Skinned(C(204, 208, 212), false);
 	const FLinearColor Dark = C(36, 40, 46);
 	const FLinearColor Glass = C(40, 70, 96);
 	const FLinearColor Orange = C(232, 116, 40);
@@ -391,9 +448,10 @@ void ATldmExhibitActor::BuildShip()
 	AddPart(RadarPivot, CubeMesh, FVector::ZeroVector, FVector(0.03f, 0.14f, 0.02f), FRotator::ZeroRotator, Dark);
 	AddPart(RadarPivot, CubeMesh, FVector(0.f, 0.f, -1.5f), FVector(0.02f, 0.02f, 0.02f), FRotator::ZeroRotator, Super);
 
-	// Weapons
-	AddPart(SimRoot, CylinderMesh, FVector(20.f, 0.f, 13.f), FVector(0.07f, 0.07f, 0.035f), FRotator::ZeroRotator, Super);
-	AddPart(SimRoot, CylinderMesh, FVector(26.f, 0.f, 14.f), FVector(0.012f, 0.012f, 0.14f), FRotator(90.f, 0.f, 0.f), Dark);
+	// Weapons. The forward gun sits on a pivot so it can train left and right (Discover animation).
+	GunPivot = AddPivot(SimRoot, FVector(20.f, 0.f, 13.f));
+	AddPart(GunPivot, CylinderMesh, FVector::ZeroVector, FVector(0.07f, 0.07f, 0.035f), FRotator::ZeroRotator, Super);
+	AddPart(GunPivot, CylinderMesh, FVector(6.f, 0.f, 1.f), FVector(0.012f, 0.012f, 0.14f), FRotator(90.f, 0.f, 0.f), Dark);
 	AddPart(SimRoot, CylinderMesh, FVector(-26.f, 0.f, 12.5f), FVector(0.04f, 0.04f, 0.025f), FRotator::ZeroRotator, Super);
 
 	// Lifeboats
@@ -449,7 +507,7 @@ void ATldmExhibitActor::SetUserYaw(float InYaw)
 // Hotspots
 // ---------------------------------------------------------------------------
 
-int32 ATldmExhibitActor::FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx) const
+int32 ATldmExhibitActor::FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx, bool bIncludeHidden) const
 {
 	// Screen-space distance instead of a physics ray: a 3.5 cm sphere is too small to hit
 	// reliably with a fingertip, but "nearest pin within a thumb's width" always feels right.
@@ -461,6 +519,10 @@ int32 ATldmExhibitActor::FindHotspotAtScreen(const APlayerController* PC, const 
 	float BestDist = MaxDistancePx;
 	for (int32 i = 0; i < HotspotPins.Num(); ++i)
 	{
+		if (bDiscoveryMode && !bIncludeHidden && !IsHotspotRevealed(i))
+		{
+			continue;
+		}
 		FVector2D Projected;
 		if (HotspotPins[i] && PC->ProjectWorldLocationToScreen(HotspotPins[i]->GetComponentLocation(), Projected, false))
 		{
@@ -473,6 +535,99 @@ int32 ATldmExhibitActor::FindHotspotAtScreen(const APlayerController* PC, const 
 		}
 	}
 	return Best;
+}
+
+void ATldmExhibitActor::SetHotspotRevealed(int32 Index, bool bRevealed)
+{
+	if (RevealedHotspots.IsValidIndex(Index))
+	{
+		RevealedHotspots[Index] = bRevealed;
+	}
+}
+
+void ATldmExhibitActor::PlayPartAnimation(const FString& Animation, int32 HotspotIndex)
+{
+	StopPartAnimation();
+	PulseHotspot = HotspotIndex;
+	PartAnim = Animation.IsEmpty() ? FString(TEXT("Pulse")) : Animation;
+	PartAnimTime = 0.f;
+	PartAnimDuration = PartAnimSeconds;
+
+	if (PartAnim.Equals(TEXT("Rotor"), ESearchCase::IgnoreCase))
+	{
+		bPartAnimRestore = bRotorOn;
+		bRotorOn = true;
+	}
+	else if (PartAnim.Equals(TEXT("Radar"), ESearchCase::IgnoreCase))
+	{
+		bPartAnimRestore = bRadarOn;
+		bRadarOn = true;
+	}
+	else if (PartAnim.Equals(TEXT("Flaps"), ESearchCase::IgnoreCase))
+	{
+		bPartAnimRestore = bFlapsDown;
+		bFlapsDown = !bFlapsDown;
+	}
+	else if (PartAnim.Equals(TEXT("Sonar"), ESearchCase::IgnoreCase))
+	{
+		TriggerAction(ETldmAction::Sonar);
+		PartAnimDuration = SonarDuration;
+	}
+	else if (PartAnim.Equals(TEXT("Gun"), ESearchCase::IgnoreCase))
+	{
+		PartAnimDuration = 3.f;
+	}
+	else
+	{
+		PartAnimDuration = 2.f; // Pulse: the pin glows and swells.
+	}
+}
+
+void ATldmExhibitActor::StopPartAnimation()
+{
+	if (PartAnimTime < 0.f)
+	{
+		return;
+	}
+	if (PartAnim.Equals(TEXT("Rotor"), ESearchCase::IgnoreCase))
+	{
+		bRotorOn = bPartAnimRestore;
+	}
+	else if (PartAnim.Equals(TEXT("Radar"), ESearchCase::IgnoreCase))
+	{
+		bRadarOn = bPartAnimRestore;
+	}
+	else if (PartAnim.Equals(TEXT("Flaps"), ESearchCase::IgnoreCase))
+	{
+		bFlapsDown = bPartAnimRestore;
+	}
+	PartAnimTime = -1.f;
+	PartAnim.Reset();
+	PulseHotspot = INDEX_NONE;
+	GunYaw = 0.f;
+	if (GunPivot)
+	{
+		GunPivot->SetRelativeRotation(FRotator::ZeroRotator);
+	}
+}
+
+void ATldmExhibitActor::TickPartAnimation(float DeltaSeconds)
+{
+	if (PartAnimTime < 0.f)
+	{
+		return;
+	}
+	PartAnimTime += DeltaSeconds;
+	if (GunPivot && PartAnim.Equals(TEXT("Gun"), ESearchCase::IgnoreCase))
+	{
+		// Train to port, then starboard, then back to the bow.
+		GunYaw = 40.f * FMath::Sin(PartAnimTime / PartAnimDuration * 2.f * PI);
+		GunPivot->SetRelativeRotation(FRotator(0.f, GunYaw, 0.f));
+	}
+	if (PartAnimTime >= PartAnimDuration)
+	{
+		StopPartAnimation();
+	}
 }
 
 void ATldmExhibitActor::SetSelectedHotspot(int32 Index)
@@ -645,6 +800,142 @@ float ATldmExhibitActor::GetHeadingDegrees() const
 	return FRotator::ClampAxis(Heading);
 }
 
+float ATldmExhibitActor::GetSpeedFraction() const
+{
+	return FMath::Clamp(Speed / MaxSpeed, 0.f, 1.f);
+}
+
+// ---------------------------------------------------------------------------
+// Mission markers
+// ---------------------------------------------------------------------------
+
+UStaticMeshComponent* ATldmExhibitActor::AddMarkerPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location,
+	const FVector& Scale, const FLinearColor& Color, const FRotator& Rotation)
+{
+	UStaticMeshComponent* Part = AddPart(Parent, Mesh, Location, Scale, Rotation, Color);
+	Parts.Remove(Part); // markers have their own life cycle, separate from the model
+	MarkerParts.Add(Part);
+	return Part;
+}
+
+void ATldmExhibitActor::ShowMissionMarkers(const FTldmMission& Mission)
+{
+	ClearMissionMarkers();
+	if (bPreview)
+	{
+		return;
+	}
+	const FLinearColor Buoy = C(232, 116, 40);
+	const FLinearColor Aerial = TldmColors::Brass();
+	const FLinearColor Pad = C(220, 224, 228);
+	const FLinearColor Target = C(96, 104, 112);
+
+	FVector2D Previous = FVector2D::ZeroVector;
+	for (const FTldmMissionStep& Step : Mission.Steps)
+	{
+		// Markers hang off ModelPivot, not SimRoot: they stay put while the vehicle moves among them,
+		// and follow the visitor's pinch scale and rotation like the rest of the scene.
+		const FVector2D Here(Step.Location.X, Step.Location.Y);
+		USceneComponent* Root = AddPivot(ModelPivot, FVector(Step.Location.X, Step.Location.Y, 0.f));
+		Pivots.Remove(Root);
+		MarkerRoots.Add(Root);
+
+		FLinearColor Color = Pad;
+		if (Step.Type.Equals(TEXT("Reach"), ESearchCase::IgnoreCase) && Step.MinAltitude > 0.f)
+		{
+			// Aerial marker: a hoop of beads facing along the flight path, on a thin pole for depth.
+			Color = Aerial;
+			const float Z = Step.Location.Z > 0.0 ? static_cast<float>(Step.Location.Z) : MarkerAltitude;
+			const float R = FMath::Max(6.f, Step.Radius * 0.6f);
+			const FVector2D Dir = (Here - Previous).GetSafeNormal();
+			const float Yaw = Dir.IsNearlyZero() ? 0.f : static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X)));
+			USceneComponent* Hoop = AddPivot(Root, FVector(0.f, 0.f, Z));
+			Pivots.Remove(Hoop);
+			MarkerRoots.Add(Hoop);
+			Hoop->SetRelativeRotation(FRotator(0.f, Yaw, 0.f));
+			for (int32 i = 0; i < 12; ++i)
+			{
+				const float A = 2.f * PI * i / 12.f;
+				AddMarkerPart(Hoop, SphereMesh, FVector(0.f, R * FMath::Cos(A), R * FMath::Sin(A)), FVector(0.022f), Color);
+			}
+			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, (Z - R) * 0.5f), FVector(0.006f, 0.006f, FMath::Max(0.01f, (Z - R) / 100.f)), Color);
+		}
+		else if (Step.Type.Equals(TEXT("Reach"), ESearchCase::IgnoreCase))
+		{
+			// Channel buoy.
+			Color = Buoy;
+			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, 5.f), FVector(0.05f, 0.05f, 0.10f), Color);
+			AddMarkerPart(Root, SphereMesh, FVector(0.f, 0.f, 11.f), FVector(0.045f), Color);
+		}
+		else if (Step.Type.Equals(TEXT("Radar"), ESearchCase::IgnoreCase))
+		{
+			// Target ship to find on radar.
+			Color = Target;
+			AddMarkerPart(Root, CubeMesh, FVector(0.f, 0.f, 3.f), FVector(0.26f, 0.07f, 0.06f), Color);
+			AddMarkerPart(Root, CubeMesh, FVector(-3.f, 0.f, 8.f), FVector(0.08f, 0.05f, 0.05f), Color);
+		}
+		else if (Step.Type.Equals(TEXT("Hover"), ESearchCase::IgnoreCase) || Step.Type.Equals(TEXT("Land"), ESearchCase::IgnoreCase))
+		{
+			// Flat pad the size of the target area, with a centre spot.
+			const float D = FMath::Max(10.f, Step.Radius * 2.f) / 100.f;
+			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, 0.6f), FVector(D, D, 0.004f), Color);
+			UStaticMeshComponent* Spot = AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, 0.9f), FVector(D * 0.3f, D * 0.3f, 0.004f), C(36, 40, 46));
+			Spot->ComponentTags.Add(KeepColorTag);
+		}
+		// TakeOff has no marker.
+		MarkerColors.Add(Color);
+		Previous = Here;
+	}
+	SetMissionStep(INDEX_NONE);
+}
+
+void ATldmExhibitActor::SetMissionStep(int32 ActiveStep)
+{
+	// MarkerRoots may hold extra hoop pivots; step roots are the ones attached to ModelPivot.
+	int32 StepIndex = 0;
+	for (USceneComponent* Root : MarkerRoots)
+	{
+		if (!Root || Root->GetAttachParent() != ModelPivot)
+		{
+			continue;
+		}
+		const bool bDone = ActiveStep != INDEX_NONE && StepIndex < ActiveStep;
+		const bool bActive = StepIndex == ActiveStep;
+		Root->SetVisibility(!bDone, true);
+		TArray<USceneComponent*> Children;
+		Root->GetChildrenComponents(true, Children);
+		const FLinearColor Color = bActive ? TldmColors::Cyan() : (MarkerColors.IsValidIndex(StepIndex) ? MarkerColors[StepIndex] : TldmColors::Brass());
+		if (UMaterialInstanceDynamic* M = GetColorMaterial(Color))
+		{
+			for (USceneComponent* Child : Children)
+			{
+				// Keep the dark centre spot of pads; recolour everything else.
+				UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
+				if (Mesh && !Mesh->ComponentHasTag(KeepColorTag))
+				{
+					Mesh->SetMaterial(0, M);
+				}
+			}
+		}
+		++StepIndex;
+	}
+}
+
+void ATldmExhibitActor::ClearMissionMarkers()
+{
+	for (UStaticMeshComponent* Part : MarkerParts)
+	{
+		if (Part) { Part->DestroyComponent(); }
+	}
+	for (USceneComponent* Root : MarkerRoots)
+	{
+		if (Root) { Root->DestroyComponent(); }
+	}
+	MarkerParts.Reset();
+	MarkerRoots.Reset();
+	MarkerColors.Reset();
+}
+
 // ---------------------------------------------------------------------------
 // Tick
 // ---------------------------------------------------------------------------
@@ -655,6 +946,7 @@ void ATldmExhibitActor::Tick(float DeltaSeconds)
 	Time += DeltaSeconds;
 
 	TickAnimations(DeltaSeconds);
+	TickPartAnimation(DeltaSeconds);
 	TickMovement(DeltaSeconds);
 	TickHotspots(DeltaSeconds);
 }
@@ -893,18 +1185,23 @@ void ATldmExhibitActor::TickHotspots(float DeltaSeconds)
 
 	// Counter part of the pinch scale so pins stay tappable on tiny or huge models.
 	const float Compensation = 1.f / FMath::Sqrt(FMath::Max(UserScale, 0.2f));
-	const bool bVisible = bHotspotsVisible && !bPreview;
+	const bool bAnyVisible = bHotspotsVisible && !bPreview;
 
 	for (int32 i = 0; i < HotspotPins.Num(); ++i)
 	{
 		UStaticMeshComponent* Pin = HotspotPins[i];
+		const bool bVisible = bAnyVisible && (!bDiscoveryMode || IsHotspotRevealed(i));
 		Pin->SetVisibility(bVisible);
 		if (!bVisible)
 		{
 			continue;
 		}
 		float Pulse = 1.f;
-		if (i == SelectedHotspot)
+		if (i == PulseHotspot)
+		{
+			Pulse = 1.4f + 0.5f * (0.5f + 0.5f * FMath::Sin(Time * 10.f)); // just found: strong beat
+		}
+		else if (i == SelectedHotspot)
 		{
 			Pulse = 1.35f;
 		}

@@ -1,5 +1,6 @@
 #include "Core/TldmPlayerController.h"
 #include "Core/TldmGameInstance.h"
+#include "Core/TldmProgress.h"
 #include "Core/TldmARPawn.h"
 #include "AR/TldmARManager.h"
 #include "AR/TldmPreviewStudio.h"
@@ -29,6 +30,9 @@ namespace
 namespace
 {
 	constexpr float HotspotRadiusFraction = 0.10f;  // of viewport width
+	constexpr float DiscoverRadiusFraction = 0.16f; // tapping a part: a wider net, since the pin is still hidden
+	constexpr float ScaleCheckRatio = 0.12f;        // Level 1: a pinch that changes size by 12 % counts
+	constexpr float RotateCheckDegrees = 30.f;      // Level 1: turning the model this far counts
 	constexpr float DragDegreesPerScreen = 300.f;   // one full-width swipe
 	constexpr float LiftPerScreen = 120.f;          // model-space cm for a full-height two-finger drag
 	constexpr double ToastSeconds = 2.5;
@@ -85,6 +89,10 @@ void ATldmPlayerController::FinishSplash()
 {
 	ShowScreen(ETldmScreen::Home, ETldmTransition::Fade);
 	UTldmGameInstance* GI = GetTldmGameInstance();
+	if (GI)
+	{
+		GI->StartMusic();
+	}
 	if (GI && GI->IsAutoUpdateEnabled())
 	{
 		GI->CheckForUpdates();
@@ -163,6 +171,171 @@ const FTldmExhibit* ATldmPlayerController::GetSelectedExhibit() const
 	return GI ? GI->GetExhibit(SelectedIndex) : nullptr;
 }
 
+UTldmProgressSubsystem* ATldmPlayerController::GetProgress() const
+{
+	const UGameInstance* GI = GetGameInstance();
+	return GI ? GI->GetSubsystem<UTldmProgressSubsystem>() : nullptr;
+}
+
+const FTldmSkin* ATldmPlayerController::GetSelectedSkin() const
+{
+	const UTldmProgressSubsystem* Progress = GetProgress();
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	return Progress && Exhibit ? Progress->GetSelectedSkin(Exhibit->Id) : nullptr;
+}
+
+void ATldmPlayerController::SelectSkin(const FString& SkinId)
+{
+	UTldmProgressSubsystem* Progress = GetProgress();
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	if (!Progress || !Exhibit || !Progress->SelectSkin(Exhibit->Id, SkinId))
+	{
+		return;
+	}
+	if (Studio && CurrentScreenId == ETldmScreen::Detail)
+	{
+		Studio->ShowExhibit(*Exhibit, Progress->GetSelectedSkin(Exhibit->Id));
+	}
+}
+
+void ATldmPlayerController::AnnounceNewSkins(const FTldmPointsResult& Result)
+{
+	if (Result.NewSkins.Num() == 0)
+	{
+		return;
+	}
+	if (UTldmGameInstance* GI = GetTldmGameInstance())
+	{
+		GI->PlaySound(ETldmSound::Unlock);
+	}
+	ShowToast(FString::Printf(TEXT("New skin unlocked: %s. Choose it on the exhibit page."), *Result.NewSkins.Last().Name));
+}
+
+FTldmPointsResult ATldmPlayerController::AnswerQuiz(int32 HotspotIndex, int32 Choice, bool& bOutCorrect)
+{
+	bOutCorrect = false;
+	UTldmProgressSubsystem* Progress = GetProgress();
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	if (!Progress || !Exhibit || !Exhibit->Hotspots.IsValidIndex(HotspotIndex) || !Exhibit->Hotspots[HotspotIndex].Quiz.IsValid())
+	{
+		return FTldmPointsResult();
+	}
+	bOutCorrect = (Choice == Exhibit->Hotspots[HotspotIndex].Quiz.Answer);
+	const bool bWasComplete = Progress->IsDiscoverComplete(*Exhibit);
+	const FTldmPointsResult Result = Progress->RecordAnswer(*Exhibit, HotspotIndex, bOutCorrect);
+	if (UTldmGameInstance* GI = GetTldmGameInstance())
+	{
+		GI->PlaySound(bOutCorrect ? ETldmSound::Success : ETldmSound::Failure);
+	}
+	if (!bWasComplete && Progress->IsDiscoverComplete(*Exhibit))
+	{
+		ShowToast(FString::Printf(TEXT("Discover complete: %d of %d correct. Try a mission in Command."),
+			Progress->GetCorrectCount(*Exhibit), Progress->GetAnsweredCount(*Exhibit)));
+	}
+	AnnounceNewSkins(Result); // a skin message replaces the one above, as it matters more
+	return Result;
+}
+
+bool ATldmPlayerController::HasMission() const
+{
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	return Exhibit && Exhibit->Mission.IsValid();
+}
+
+void ATldmPlayerController::StartMission()
+{
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	if (!PlacedExhibit || !Exhibit || !Exhibit->Mission.IsValid())
+	{
+		return;
+	}
+	if (Mode != ETldmARMode::Operate)
+	{
+		SetMode(ETldmARMode::Operate);
+	}
+	LastMissionAward = 0;
+	MissionRun.Start(PlacedExhibit, Exhibit->Mission);
+	NotifyARScreen();
+}
+
+void ATldmPlayerController::StopMission()
+{
+	MissionRun.Abort();
+	NotifyARScreen();
+}
+
+void ATldmPlayerController::TickMission(float DeltaTime)
+{
+	if (!MissionRun.IsRunning())
+	{
+		return;
+	}
+	UTldmGameInstance* GI = GetTldmGameInstance();
+	switch (MissionRun.Tick(DeltaTime))
+	{
+	case ETldmMissionEvent::StepDone:
+		if (GI) { GI->PlaySound(ETldmSound::Success); }
+		break;
+	case ETldmMissionEvent::Succeeded:
+	{
+		if (GI) { GI->PlaySound(ETldmSound::Success); }
+		const FTldmExhibit* Exhibit = GetSelectedExhibit();
+		if (UTldmProgressSubsystem* Progress = GetProgress(); Progress && Exhibit)
+		{
+			const FTldmPointsResult Result = Progress->RecordMission(Exhibit->Id, MissionRun.GetScore());
+			LastMissionAward = Result.PointsAwarded;
+			AnnounceNewSkins(Result);
+		}
+		NotifyARScreen();
+		break;
+	}
+	case ETldmMissionEvent::Failed:
+		if (GI) { GI->PlaySound(ETldmSound::Failure); }
+		NotifyARScreen();
+		break;
+	default:
+		break;
+	}
+}
+
+void ATldmPlayerController::TickExploreChecklist()
+{
+	if (!PlacedExhibit)
+	{
+		return;
+	}
+	UTldmProgressSubsystem* Progress = GetProgress();
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	if (!Progress || !Exhibit || !bDidPlace || !bDidScale || !bDidRotate)
+	{
+		return;
+	}
+	if (Progress->MarkExploreDone(Exhibit->Id))
+	{
+		if (UTldmGameInstance* GI = GetTldmGameInstance())
+		{
+			GI->PlaySound(ETldmSound::Unlock);
+		}
+		ShowToast(TEXT("Level 2 unlocked. Tap Discover to find the hidden hotspots."));
+		NotifyARScreen();
+	}
+}
+
+void ATldmPlayerController::ApplySavedHotspots()
+{
+	const UTldmProgressSubsystem* Progress = GetProgress();
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	if (!PlacedExhibit || !Progress || !Exhibit)
+	{
+		return;
+	}
+	PlacedExhibit->SetDiscoveryMode(true);
+	for (int32 i = 0; i < Exhibit->Hotspots.Num(); ++i)
+	{
+		PlacedExhibit->SetHotspotRevealed(i, Progress->IsHotspotFound(Exhibit->Id, i));
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Navigation
 // ---------------------------------------------------------------------------
@@ -204,7 +377,9 @@ void ATldmPlayerController::ShowScreen(ETldmScreen Screen, ETldmTransition Trans
 		const int32 PreviewIndex = (Screen == ETldmScreen::Home && GI) ? GI->GetFeaturedIndex() : SelectedIndex;
 		if (bNeedsPreview && GI && GI->GetExhibit(PreviewIndex))
 		{
-			Studio->ShowExhibit(*GI->GetExhibit(PreviewIndex));
+			const UTldmProgressSubsystem* Progress = GetProgress();
+			const FTldmExhibit& PreviewExhibit = *GI->GetExhibit(PreviewIndex);
+			Studio->ShowExhibit(PreviewExhibit, Progress ? Progress->GetSelectedSkin(PreviewExhibit.Id) : nullptr);
 			Studio->SetAutoRotate(true);
 		}
 		Studio->SetCaptureEnabled(bNeedsPreview);
@@ -257,8 +432,14 @@ void ATldmPlayerController::SelectExhibit(int32 Index)
 
 void ATldmPlayerController::LaunchAR()
 {
-	Mode = ETldmARMode::Explore;
+	// A returning visitor who already finished Level 1 starts straight in Discover.
+	Mode = IsLevelUnlocked(ETldmARMode::Discover) ? ETldmARMode::Discover : ETldmARMode::Explore;
 	SelectedHotspot = INDEX_NONE;
+	bDidPlace = false;
+	bDidScale = false;
+	bDidRotate = false;
+	RotateTotal = 0.f;
+	LastMissionAward = 0;
 	bCameraOn = false;
 	ShowScreen(ETldmScreen::AR);
 	// Start in the virtual scene: instant, works anywhere, no scanning needed.
@@ -267,6 +448,7 @@ void ATldmPlayerController::LaunchAR()
 
 void ATldmPlayerController::ExitAR()
 {
+	MissionRun.Abort();
 	DestroyPlacedExhibit();
 	if (ARManager)
 	{
@@ -296,7 +478,7 @@ void ATldmPlayerController::GoBack()
 		}
 		else if (Mode == ETldmARMode::Operate)
 		{
-			SetMode(ETldmARMode::Explore);
+			SetMode(IsLevelUnlocked(ETldmARMode::Discover) ? ETldmARMode::Discover : ETldmARMode::Explore);
 		}
 		else
 		{
@@ -349,6 +531,7 @@ void ATldmPlayerController::EnterVirtualScene()
 	if (PlacedExhibit)
 	{
 		PlacedExhibit->SetBaseVisible(false);
+		bDidPlace = true; // the virtual scene places the model for the visitor
 	}
 	NotifyARScreen();
 }
@@ -371,7 +554,8 @@ void ATldmPlayerController::EnterCameraScene()
 	}
 	if (Mode == ETldmARMode::Operate)
 	{
-		Mode = ETldmARMode::Explore; // Nothing to drive until the model is placed.
+		// Nothing to drive until the model is placed.
+		Mode = IsLevelUnlocked(ETldmARMode::Discover) ? ETldmARMode::Discover : ETldmARMode::Explore;
 	}
 	NotifyARScreen();
 }
@@ -432,12 +616,28 @@ void ATldmPlayerController::NotifyARScreen()
 	}
 }
 
+bool ATldmPlayerController::IsLevelUnlocked(ETldmARMode Level) const
+{
+	const UTldmProgressSubsystem* Progress = GetProgress();
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	return Progress && Exhibit ? Progress->IsLevelUnlocked(*Exhibit, Level) : Level != ETldmARMode::Discover;
+}
+
 void ATldmPlayerController::SetMode(ETldmARMode NewMode)
 {
+	if (NewMode == ETldmARMode::Discover && !IsLevelUnlocked(ETldmARMode::Discover))
+	{
+		ShowToast(TEXT("Finish Explore first: place, resize and rotate the model."));
+		return;
+	}
 	if (NewMode == ETldmARMode::Operate && !PlacedExhibit)
 	{
-		ShowToast(TEXT("Place the model first, then tap Operate."));
+		ShowToast(TEXT("Place the model first, then tap Command."));
 		return;
+	}
+	if (NewMode != ETldmARMode::Operate)
+	{
+		MissionRun.Abort(); // leaving Command ends the attempt
 	}
 	ClearHotspot();
 	Mode = NewMode;
@@ -537,10 +737,16 @@ void ATldmPlayerController::PlayerTick(float DeltaTime)
 	}
 	if (PlacedExhibit)
 	{
-		PlacedExhibit->SetHotspotsVisible(Mode == ETldmARMode::Explore);
+		// Level 1 has no pins: it is only about the AR controls. Level 2 shows the pins found so far.
+		PlacedExhibit->SetHotspotsVisible(Mode == ETldmARMode::Discover);
 	}
 
 	HandleDesktopKeys(DeltaTime);
+	if (Mode == ETldmARMode::Explore)
+	{
+		TickExploreChecklist();
+	}
+	TickMission(DeltaTime);
 }
 
 float ATldmPlayerController::GetViewportWidth() const
@@ -555,10 +761,11 @@ void ATldmPlayerController::HandleDesktopKeys(float DeltaTime)
 {
 #if PLATFORM_DESKTOP
 	// Editor testing: Q / E twist, R / F lift. Mouse wheel resizes through the gesture layer.
-	if (PlacedExhibit && Mode == ETldmARMode::Explore)
+	if (PlacedExhibit && IsInspectMode())
 	{
-		if (IsInputKeyDown(EKeys::Q)) { PlacedExhibit->SetUserYaw(PlacedExhibit->GetUserYaw() - 90.f * DeltaTime); }
-		if (IsInputKeyDown(EKeys::E)) { PlacedExhibit->SetUserYaw(PlacedExhibit->GetUserYaw() + 90.f * DeltaTime); }
+		if (IsInputKeyDown(EKeys::Q)) { PlacedExhibit->SetUserYaw(PlacedExhibit->GetUserYaw() - 90.f * DeltaTime); RotateTotal += 90.f * DeltaTime; }
+		if (IsInputKeyDown(EKeys::E)) { PlacedExhibit->SetUserYaw(PlacedExhibit->GetUserYaw() + 90.f * DeltaTime); RotateTotal += 90.f * DeltaTime; }
+		bDidRotate = bDidRotate || RotateTotal >= RotateCheckDegrees;
 		if (IsInputKeyDown(EKeys::R)) { PlacedExhibit->SetUserLift(PlacedExhibit->GetUserLift() + 30.f * DeltaTime); }
 		if (IsInputKeyDown(EKeys::F)) { PlacedExhibit->SetUserLift(PlacedExhibit->GetUserLift() - 30.f * DeltaTime); }
 	}
@@ -575,9 +782,11 @@ void ATldmPlayerController::OnGestureTap(const FVector2D& ViewportPixels)
 
 void ATldmPlayerController::OnGestureDrag(float DeltaFraction)
 {
-	if (PlacedExhibit && Mode == ETldmARMode::Explore)
+	if (PlacedExhibit && IsInspectMode())
 	{
 		PlacedExhibit->SetUserYaw(PlacedExhibit->GetUserYaw() - DeltaFraction * DragDegreesPerScreen);
+		RotateTotal += FMath::Abs(DeltaFraction * DragDegreesPerScreen);
+		bDidRotate = bDidRotate || RotateTotal >= RotateCheckDegrees;
 	}
 }
 
@@ -593,19 +802,23 @@ void ATldmPlayerController::OnGesturePinchStart()
 
 void ATldmPlayerController::OnGesturePinch(float ScaleRatio, float AngleDeltaDegrees, float LiftFraction)
 {
-	if (PlacedExhibit && Mode == ETldmARMode::Explore)
+	if (PlacedExhibit && IsInspectMode())
 	{
 		PlacedExhibit->SetUserScale(PinchStartScale * ScaleRatio);
 		PlacedExhibit->SetUserYaw(PinchStartYaw + AngleDeltaDegrees);
 		PlacedExhibit->SetUserLift(PinchStartLift + LiftFraction * LiftPerScreen);
+		// Level 1 checklist. The pinch reports totals since it started, so compare with the start.
+		bDidScale = bDidScale || FMath::Abs(ScaleRatio - 1.f) >= ScaleCheckRatio;
+		bDidRotate = bDidRotate || FMath::Abs(AngleDeltaDegrees) >= RotateCheckDegrees;
 	}
 }
 
 void ATldmPlayerController::OnGestureWheel(float Delta)
 {
-	if (PlacedExhibit && Mode == ETldmARMode::Explore)
+	if (PlacedExhibit && IsInspectMode())
 	{
 		PlacedExhibit->SetUserScale(PlacedExhibit->GetUserScale() * (Delta > 0.f ? 1.08f : 1.f / 1.08f));
+		bDidScale = true; // PC testing: one wheel notch is a deliberate resize
 	}
 }
 
@@ -620,18 +833,47 @@ void ATldmPlayerController::HandleTap(const FVector2D& ScreenPos)
 		TryPlaceAt(ScreenPos);
 		return;
 	}
-	if (PlacedExhibit)
+	if (!PlacedExhibit || Mode != ETldmARMode::Discover)
 	{
-		const int32 Index = PlacedExhibit->FindHotspotAtScreen(this, ScreenPos, GetViewportWidth() * HotspotRadiusFraction);
-		if (Index != INDEX_NONE)
-		{
-			SelectHotspot(Index);
-		}
-		else if (SelectedHotspot != INDEX_NONE)
+		return; // Level 1 is about the controls only; taps there do nothing beyond placing.
+	}
+
+	// Found pins first, with the normal thumb radius, so an open pin is easy to re-open.
+	int32 Index = PlacedExhibit->FindHotspotAtScreen(this, ScreenPos, GetViewportWidth() * HotspotRadiusFraction);
+	if (Index == INDEX_NONE)
+	{
+		// Then hidden ones: tapping near a part reveals it.
+		Index = PlacedExhibit->FindHotspotAtScreen(this, ScreenPos, GetViewportWidth() * DiscoverRadiusFraction, true);
+	}
+	if (Index == INDEX_NONE)
+	{
+		if (SelectedHotspot != INDEX_NONE)
 		{
 			ClearHotspot(); // Tap on empty space closes the card.
 		}
+		return;
 	}
+
+	const FTldmExhibit* Exhibit = GetSelectedExhibit();
+	UTldmProgressSubsystem* Progress = GetProgress();
+	if (!PlacedExhibit->IsHotspotRevealed(Index))
+	{
+		PlacedExhibit->SetHotspotRevealed(Index, true);
+		if (Progress && Exhibit)
+		{
+			Progress->MarkHotspotFound(Exhibit->Id, Index);
+		}
+		if (UTldmGameInstance* GI = GetTldmGameInstance())
+		{
+			GI->PlaySound(ETldmSound::Reveal);
+		}
+	}
+	// Every tap on a part replays its animation, so the visitor can watch it again.
+	if (Exhibit && Exhibit->Hotspots.IsValidIndex(Index))
+	{
+		PlacedExhibit->PlayPartAnimation(Exhibit->Hotspots[Index].Animation, Index);
+	}
+	SelectHotspot(Index);
 }
 
 bool ATldmPlayerController::TryPlaceAt(const FVector2D& ScreenPos)
@@ -669,8 +911,11 @@ ATldmExhibitActor* ATldmPlayerController::SpawnExhibit(const FTransform& Transfo
 	ATldmExhibitActor* Actor = GetWorld()->SpawnActor<ATldmExhibitActor>(ATldmExhibitActor::StaticClass(), Transform, Params);
 	if (Actor)
 	{
-		Actor->Build(*Exhibit, false);
+		const UTldmProgressSubsystem* Progress = GetProgress();
+		Actor->Build(*Exhibit, false, Progress ? Progress->GetSelectedSkin(Exhibit->Id) : nullptr);
 		Actor->SetSimulationActive(Mode == ETldmARMode::Operate);
+		PlacedExhibit = Actor; // so ApplySavedHotspots can see it straight away
+		ApplySavedHotspots();
 	}
 	return Actor;
 }
@@ -695,6 +940,7 @@ void ATldmPlayerController::PlaceExhibit(const FTransform& Hit, const FARTraceRe
 		{
 			return;
 		}
+		bDidPlace = true;
 	}
 	else if (CurrentPin)
 	{
@@ -707,6 +953,7 @@ void ATldmPlayerController::PlaceExhibit(const FTransform& Hit, const FARTraceRe
 
 void ATldmPlayerController::DestroyPlacedExhibit()
 {
+	MissionRun.Abort();
 	SelectedHotspot = INDEX_NONE;
 	if (ARManager && CurrentPin)
 	{

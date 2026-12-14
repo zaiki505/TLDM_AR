@@ -3,9 +3,12 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "Core/TldmTypes.h"
+#include "Core/TldmMission.h"
 #include "TldmPlayerController.generated.h"
 
 class UTldmGameInstance;
+class UTldmProgressSubsystem;
+struct FTldmPointsResult;
 class UTldmScreen;
 class UTldmARScreen;
 class UTldmNavBar;
@@ -22,7 +25,8 @@ struct FARTraceResult;
  * AR page state is two independent switches:
  *   Camera:  off = themed virtual scene, model placed automatically.
  *            on  = ARCore passthrough, scan a surface, tap to place.
- *   Mode:    Explore (inspect) or Operate (drive). Works with the camera on or off.
+ *   Mode:    the game level. Explore (Level 1), Discover (Level 2) or Operate (Level 3, "Command").
+ *            Works with the camera on or off.
  */
 UCLASS()
 class TLDM_AR_API ATldmPlayerController : public APlayerController
@@ -65,7 +69,34 @@ public:
 	void ResetView();
 
 	ETldmARMode GetMode() const { return Mode; }
+	/** Switches level. Discover stays locked until Explore is finished for this exhibit. */
 	void SetMode(ETldmARMode NewMode);
+	/** Explore and Discover both let the visitor move, resize and rotate the model. */
+	bool IsInspectMode() const { return Mode == ETldmARMode::Explore || Mode == ETldmARMode::Discover; }
+	bool IsLevelUnlocked(ETldmARMode Level) const;
+
+	// ---- Game progress (CR-01) ---------------------------------------------------
+	UTldmProgressSubsystem* GetProgress() const;
+	/** Level 1 checklist for this visit. */
+	bool HasPlacedOnce() const { return bDidPlace; }
+	bool HasScaledOnce() const { return bDidScale; }
+	bool HasRotatedOnce() const { return bDidRotate; }
+	/**
+	 * Level 2: answers the question of a hotspot. Plays the success or failure cue, saves the best result
+	 * and announces any skin the new total unlocks. Returns the points result.
+	 */
+	FTldmPointsResult AnswerQuiz(int32 HotspotIndex, int32 Choice, bool& bOutCorrect);
+	/** Saves the skin choice and rebuilds the model and the turntable in it. */
+	void SelectSkin(const FString& SkinId);
+	const FTldmSkin* GetSelectedSkin() const;
+
+	// ---- Level 3 mission ---------------------------------------------------------
+	bool HasMission() const;
+	void StartMission();
+	void StopMission();
+	const FTldmMissionRun& GetMissionRun() const { return MissionRun; }
+	/** Points added by the last finished mission (0 if the best score was not beaten). */
+	int32 GetLastMissionAward() const { return LastMissionAward; }
 	void TriggerAction(ETldmAction Action);
 
 	void SelectHotspot(int32 Index);
@@ -102,6 +133,11 @@ private:
 	ATldmExhibitActor* SpawnExhibit(const FTransform& Transform);
 	void DestroyPlacedExhibit();
 	void NotifyARScreen();
+	void TickExploreChecklist();
+	void TickMission(float DeltaTime);
+	void AnnounceNewSkins(const FTldmPointsResult& Result);
+	/** Reveals in the model the hotspots this visitor already found on an earlier visit. */
+	void ApplySavedHotspots();
 	UTldmARScreen* GetARScreen() const;
 	float GetViewportWidth() const;
 
@@ -135,4 +171,14 @@ private:
 
 	FString ToastMessage;
 	double ToastTime = -1000.0;
+
+	// Level 1 checklist, per visit to the AR page
+	bool bDidPlace = false;
+	bool bDidScale = false;
+	bool bDidRotate = false;
+	float RotateTotal = 0.f;     // degrees turned by the visitor this visit
+
+	// Level 3
+	FTldmMissionRun MissionRun;
+	int32 LastMissionAward = 0;
 };

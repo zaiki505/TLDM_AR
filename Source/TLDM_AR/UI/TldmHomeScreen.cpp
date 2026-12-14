@@ -68,11 +68,14 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 	UVerticalBox* Steps = MakeVBox();
 	AddV(Steps, MakeInfoRow(TEXT("camera"), TEXT("Turn on the camera"),
 		TEXT("Point at a table or floor. When the ring turns cyan, tap to place the exhibit. Leave it off to use the virtual scene.")));
-	AddV(Steps, MakeInfoRow(TEXT("explore"), TEXT("Explore up close"),
-		TEXT("Drag to rotate, pinch to resize, move two fingers up to lift. Tap the brass pins to read about each part.")),
+	AddV(Steps, MakeInfoRow(TEXT("explore"), TEXT("Level 1: Explore"),
+		TEXT("Place the exhibit, pinch to resize and drag to rotate. Finish the checklist to unlock Discover.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
-	AddV(Steps, MakeInfoRow(TEXT("operate"), TEXT("Take the controls"),
-		TEXT("Switch to Operate to set the throttle, steer with the helm and run the vehicle controls: radar and sonar on the ship, rotor on the helicopter, engines and flaps on the aircraft.")),
+	AddV(Steps, MakeInfoRow(TEXT("search"), TEXT("Level 2: Discover"),
+		TEXT("Tap parts of the vehicle to find five hidden hotspots. Answer each question to earn points.")),
+		FMargin(0.f, 24.f, 0.f, 0.f));
+	AddV(Steps, MakeInfoRow(TEXT("operate"), TEXT("Level 3: Command"),
+		TEXT("Take the throttle and helm and finish a timed mission for more points. Points unlock new skins for the vehicles.")),
 		FMargin(0.f, 24.f, 0.f, 0.f));
 	AddV(Content, MakeBox(TldmColors::Paper(), 28.f, FMargin(28.f), Steps));
 

@@ -27,7 +27,8 @@ public:
 	virtual void PostInitializeComponents() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	void ShowExhibit(const FTldmExhibit& Exhibit);
+	/** Rebuilds the turntable model when the exhibit or its skin changes. */
+	void ShowExhibit(const FTldmExhibit& Exhibit, const FTldmSkin* Skin = nullptr);
 	void SetCaptureEnabled(bool bEnabled);
 	UTextureRenderTarget2D* GetRenderTarget() const { return RenderTarget; }
 
