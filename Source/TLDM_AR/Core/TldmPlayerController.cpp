@@ -48,6 +48,7 @@ namespace
 	constexpr float MissionZoomSpeed = 5.f;         // how quickly the model eases to its mission size
 	constexpr float CameraPullSpeed = 220.f;        // cm/s, virtual camera moving back for a mission
 	constexpr float MaxCameraPullBack = 600.f;      // cm behind the stage viewpoint
+	constexpr float MinVirtualCameraHeight = 30.f;  // cm above the floor (z = 0), however far the scene rises
 	constexpr float MarkerAltitude = 32.f;          // default height of an aerial marker, as in the exhibit actor
 	const FVector StudioLocation(0.f, 0.f, -100000.f);
 }
@@ -577,7 +578,7 @@ void ATldmPlayerController::FitMissionView(const FTldmMission& Mission)
 
 	// Points that must be on screen, in model space: the vehicle at the start and every marker.
 	MissionFitPoints.Reset();
-	const float Lift = PlacedExhibit->GetUserLift();
+	const float Lift = PlacedExhibit->GetModelLift();
 	MissionFitPoints.Add(FVector(0.f, 0.f, Lift));
 	MissionFitPoints.Add(FVector(0.f, 0.f, Lift + 20.f));
 	for (const FTldmMissionStep& Step : Mission.Steps)
@@ -644,11 +645,8 @@ void ATldmPlayerController::ClearMissionView()
 	bCameraFitting = false;
 	bCameraRestoring = false;
 	MissionFitPoints.Reset();
-	if (CameraPullBack > 0.f)
-	{
-		CameraPullBack = 0.f;
-		ApplyCameraPullBack();
-	}
+	CameraPullBack = 0.f;
+	ApplyVirtualView();
 }
 
 void ATldmPlayerController::TickMissionView(float DeltaTime)
@@ -671,7 +669,6 @@ void ATldmPlayerController::TickMissionView(float DeltaTime)
 		{
 			// Starts gently and speeds up, so short moves look smooth and long ones stay quick.
 			CameraPullBack = FMath::Min(CameraPullBack + (CameraPullSpeed + 2.f * CameraPullBack) * DeltaTime, MaxCameraPullBack);
-			ApplyCameraPullBack();
 		}
 	}
 	else if (bCameraRestoring)
@@ -682,21 +679,37 @@ void ATldmPlayerController::TickMissionView(float DeltaTime)
 			CameraPullBack = 0.f;
 			bCameraRestoring = false;
 		}
-		ApplyCameraPullBack();
 	}
+	ApplyVirtualView();
 }
 
-void ATldmPlayerController::ApplyCameraPullBack()
+void ATldmPlayerController::ApplyVirtualView()
 {
 	if (bCameraOn || !VirtualStage)
 	{
 		return;
 	}
+	const float Scale = PlacedExhibit ? PlacedExhibit->GetUserScale() : 1.f;
+	const float Lift = PlacedExhibit ? PlacedExhibit->GetUserLift() * Scale : 0.f; // world cm
+	const FVector Key(Scale, Lift, CameraPullBack);
+	if (Key.Equals(LastVirtualView, 0.001f))
+	{
+		return;
+	}
+	LastVirtualView = Key;
+
+	// The stage was built around the model's base at the origin, so scaling it keeps the two in step.
+	VirtualStage->SetActorScale3D(FVector(Scale));
 	if (APawn* ViewPawn = GetPawn())
 	{
-		// Straight back along the line of sight, so the view keeps its framing and only widens.
+		// Pull-back: straight back along the line of sight, so the framing only widens.
 		const FTransform View = VirtualStage->GetViewpoint();
-		ViewPawn->SetActorLocation(View.GetLocation() - View.GetRotation().GetForwardVector() * CameraPullBack);
+		FVector Location = View.GetLocation() - View.GetRotation().GetForwardVector() * CameraPullBack;
+		// Lift: lowering the camera makes the model and its ground rise together on screen.
+		// The camera stays a little above the floor, so it never ends up under the deck or the sea.
+		const float MaxDrop = FMath::Max(0.f, static_cast<float>(Location.Z) - MinVirtualCameraHeight);
+		Location.Z -= FMath::Min(Lift, MaxDrop);
+		ViewPawn->SetActorLocation(Location);
 	}
 }
 
@@ -954,6 +967,7 @@ void ATldmPlayerController::EnterVirtualScene()
 		if (VirtualStage)
 		{
 			ARPawn->SetActorTransform(VirtualStage->GetViewpoint());
+			LastVirtualView = FVector(-1.f); // the view was just reset, so the next tick applies scale and lift again
 		}
 	}
 
@@ -962,6 +976,7 @@ void ATldmPlayerController::EnterVirtualScene()
 	if (PlacedExhibit)
 	{
 		PlacedExhibit->SetBaseVisible(false);
+		PlacedExhibit->SetLiftWithScene(true); // the scene rises with the model, so it stays on the ground
 		bDidPlace = true; // the virtual scene places the model for the visitor
 	}
 	NotifyARScreen();

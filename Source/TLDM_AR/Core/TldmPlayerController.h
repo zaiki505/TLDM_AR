@@ -195,7 +195,12 @@ private:
 	void TickMissionView(float DeltaTime);
 	/** The part of the viewport, in pixels, not covered by the Command HUD. */
 	FBox2D GetMissionClearRect() const;
-	void ApplyCameraPullBack();
+	/**
+	 * Virtual scene (camera off): the stage takes the model's size, so the vehicle keeps its true size
+	 * against the deck, runway or sea, and the view drops by the lift, so the whole scene rises with it.
+	 * Also applies the mission zoom's pull-back.
+	 */
+	void ApplyVirtualView();
 	void AnnounceNewSkins(const FTldmPointsResult& Result);
 	/** Level 1 shows every pin. Level 2 hides them, except the part just tapped. */
 	void ApplyHotspotMode();
@@ -278,4 +283,5 @@ private:
 	bool bCameraFitting = false;        // virtual scene: moving back until every marker fits
 	bool bCameraRestoring = false;
 	float CameraPullBack = 0.f;         // cm behind the stage viewpoint
+	FVector LastVirtualView = FVector(-1.f); // scale, lift and pull-back last applied, to skip unchanged frames
 };

@@ -53,6 +53,13 @@ public:
 	/** Raises the model above its base, in model-space cm (Explore mode, two-finger drag). */
 	void SetUserLift(float InLift);
 	float GetUserLift() const { return UserLift; }
+	/**
+	 * Virtual scene: the whole scene rises with the lift instead of the model alone,
+	 * so the model stays on its deck, runway or sea. The controller moves the view for it.
+	 */
+	void SetLiftWithScene(bool bEnable) { bLiftWithScene = bEnable; }
+	/** The part of the lift applied to the model itself, in model-space cm. */
+	float GetModelLift() const { return bLiftWithScene ? 0.f : UserLift; }
 	/** Back to scale 1, original facing, no lift, vehicle centred. */
 	void ResetView();
 	/** The dark display base is hidden in the virtual scene, where the deck or sea replaces it. */
@@ -199,6 +206,7 @@ private:
 	float UserYaw = 0.f;
 	FQuat UserRotation = FQuat::Identity;  // ModelPivot relative rotation
 	float UserLift = 0.f;
+	bool bLiftWithScene = false;
 	float PivotHeight = 15.f;              // model-space cm: free rotation turns around this point, not the base
 
 	// Animation state

@@ -1131,8 +1131,8 @@ void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 		Roll = 1.5f * FMath::Sin(Time * 1.1f) - 6.f * EffRudder * SpeedFactor; // Heel out of turns.
 	}
 
-	LastSimZ = Z + UserLift;
-	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, Z + UserLift), FRotator(Pitch, Heading, Roll));
+	LastSimZ = Z + GetModelLift();
+	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ), FRotator(Pitch, Heading, Roll));
 }
 
 void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
@@ -1220,8 +1220,8 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 	const float Roll = 22.f * EffRudder * SpeedFactor * AirBlend;
 	const float Z = Altitude + AirBlend * 0.8f * FMath::Sin(Time * 1.3f);
 
-	LastSimZ = Z + UserLift;
-	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, Z + UserLift), FRotator(Pitch, Heading, Roll));
+	LastSimZ = Z + GetModelLift();
+	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ), FRotator(Pitch, Heading, Roll));
 }
 
 // ---------------------------------------------------------------------------
