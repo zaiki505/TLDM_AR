@@ -100,6 +100,12 @@ public:
 	void SetAutoPatrol(bool bEnable);
 	bool IsAutoPatrol() const { return bAutoPatrol; }
 	void CenterVehicle();
+	/**
+	 * Drives the vehicle back to its start point by itself, quickly (2 seconds at most), facing ahead at the end.
+	 * Used when a mission ends or the visitor leaves Command. Any new driving input or CenterVehicle stops it.
+	 */
+	void ReturnToStart();
+	bool IsReturningToStart() const { return bReturning; }
 	float GetSpeedKnots() const;
 	float GetHeadingDegrees() const;
 	/** Position in model space (cm), relative to the start point. Mission steps use the same space. */
@@ -130,6 +136,7 @@ private:
 	bool IsPastSoftBoundary(const FVector2D& Pos, float Z) const;
 	/** Undoes this tick's move when it carries the vehicle further out past the hard edge. */
 	void ApplyHardBoundary(const FVector2D& OldPos, float Z, const FVector2D& Home);
+	void TickReturnToStart(float DeltaSeconds);
 	UStaticMeshComponent* AddPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FRotator& Rotation, const FLinearColor& Color, bool bApplyColor = true);
 	USceneComponent* AddPivot(USceneComponent* Parent, const FVector& Location);
@@ -229,6 +236,13 @@ private:
 	float Heading = 0.f;        // degrees, model space
 	FVector2D SimPosition = FVector2D::ZeroVector;
 	float LastSimZ = 0.f;       // height of SimRoot last tick, for the view boundary
+
+	// Drive back to the start point
+	bool bReturning = false;
+	float ReturnTime = 0.f;
+	float ReturnDuration = 1.f;
+	FVector2D ReturnFrom = FVector2D::ZeroVector;
+	float ReturnFromAltitude = 0.f;
 
 	// Hotspots
 	int32 SelectedHotspot = INDEX_NONE;

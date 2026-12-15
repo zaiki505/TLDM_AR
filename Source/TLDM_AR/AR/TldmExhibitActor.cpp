@@ -19,6 +19,9 @@ namespace
 	constexpr float ViewHardMargin = 0.18f;   // past this it cannot move further out
 	constexpr float MaxRangeCm = 300.f;       // real-world cm from the start, so it never shrinks into the distance
 	constexpr float RangeTurnShare = 0.85f;   // the turn back starts here, well before the hard range stops it
+	constexpr float ReturnMaxSeconds = 2.f;   // drive back to the start point: never longer than this
+	constexpr float ReturnMinSeconds = 0.4f;
+	constexpr float ReturnCmPerSecond = 150.f; // model-space cm; long trips are capped by ReturnMaxSeconds
 	constexpr float HoverAltitude = 28.f;
 	constexpr float PinBaseScale = 0.035f;    // 3.5 cm sphere
 	constexpr float PinPulseRange = 120.f;    // camera distance that makes pins pulse
@@ -825,6 +828,7 @@ void ATldmExhibitActor::SetAutoPatrol(bool bEnable)
 
 void ATldmExhibitActor::CenterVehicle()
 {
+	bReturning = false;
 	SimPosition = FVector2D::ZeroVector;
 	Heading = 0.f;
 	Speed = 0.f;
@@ -1061,8 +1065,64 @@ void ATldmExhibitActor::TickAnimations(float DeltaSeconds)
 	}
 }
 
+void ATldmExhibitActor::ReturnToStart()
+{
+	Throttle = 0.f;
+	Rudder = 0.f;
+	bAutoPatrol = false;
+	const float Distance = static_cast<float>(SimPosition.Size());
+	if (Distance < 1.f)
+	{
+		CenterVehicle();
+		return;
+	}
+	bReturning = true;
+	ReturnTime = 0.f;
+	ReturnDuration = FMath::Clamp(Distance / ReturnCmPerSecond, ReturnMinSeconds, ReturnMaxSeconds);
+	ReturnFrom = SimPosition;
+	ReturnFromAltitude = Altitude;
+}
+
+void ATldmExhibitActor::TickReturnToStart(float DeltaSeconds)
+{
+	ReturnTime += DeltaSeconds;
+	const float Share = FMath::Clamp(ReturnTime / ReturnDuration, 0.f, 1.f);
+	const float Eased = FMath::SmoothStep(0.f, 1.f, Share); // gentle start and stop
+	const FVector2D Previous = SimPosition;
+	SimPosition = ReturnFrom * (1.f - Eased);
+
+	// Face the way it travels, then swing round to face ahead for the next run.
+	const FVector2D Travel = -ReturnFrom;
+	const float TravelHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Travel.Y, Travel.X)));
+	Heading = FRotator::NormalizeAxis(FMath::FixedTurn(Heading, Share < 0.7f ? TravelHeading : 0.f, 540.f * DeltaSeconds));
+	Speed = static_cast<float>(FVector2D::Distance(Previous, SimPosition)) / FMath::Max(DeltaSeconds, 0.001f);
+	if (IsPlane())
+	{
+		Altitude = ReturnFromAltitude * (1.f - Eased); // glide down: a plane waits on the ground
+	}
+
+	LastSimZ = Altitude + GetModelLift();
+	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ), FRotator(0.f, Heading, 0.f));
+	if (Share >= 1.f)
+	{
+		CenterVehicle(); // exact start point; a helicopter keeps its height (only a plane is put down)
+	}
+}
+
 void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 {
+	if (bReturning)
+	{
+		if (Throttle > 0.05f || FMath::Abs(Rudder) > 0.05f || bAutoPatrol)
+		{
+			bReturning = false; // the visitor took the controls
+		}
+		else
+		{
+			TickReturnToStart(DeltaSeconds);
+			return;
+		}
+	}
 	if (IsPlane())
 	{
 		TickPlaneMovement(DeltaSeconds);

@@ -632,8 +632,8 @@ void ATldmPlayerController::RestoreMissionView()
 	bMissionViewChanged = false;
 	if (PlacedExhibit)
 	{
-		// The closer view may not reach where the vehicle was driven, so it goes back to its start point.
-		PlacedExhibit->CenterVehicle();
+		// The closer view may not reach where the vehicle was driven, so it drives back to its start point.
+		PlacedExhibit->ReturnToStart();
 	}
 	if (PlacedExhibit && !FMath::IsNearlyEqual(PlacedExhibit->GetUserScale(), PreMissionScale, 0.01f))
 	{
@@ -1087,7 +1087,7 @@ void ATldmPlayerController::SetMode(ETldmARMode NewMode)
 		RestoreMissionView();
 		if (Mode == ETldmARMode::Operate && PlacedExhibit)
 		{
-			PlacedExhibit->CenterVehicle(); // free driving can end far from the start, out of the Explore view
+			PlacedExhibit->ReturnToStart(); // free driving can end far from the start, out of the Explore view
 		}
 	}
 	ClearHotspot();
