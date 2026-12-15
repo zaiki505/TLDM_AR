@@ -56,6 +56,10 @@ Only one part animation runs at a time, to protect the 30 FPS target.
 
 Command is the v1.2.0 Operate mode with a mission card on top. **Start mission** re-centres the vehicle, shows the markers and starts the timer. The active marker turns cyan. Finished markers disappear. **Free drive** hides the card for normal driving.
 
+**Driving area.** The vehicle may drive anywhere in view. About 10% of the screen width past any screen edge, it turns back towards the start point, or towards the middle of the screen when the start point is out of view. It cannot go further out than 18% of the screen width past an edge, or 3 m from the start. Without a camera view (the exhibit page preview) the old 110 cm circle applies.
+
+**Mission zoom.** When a mission starts, the view zooms out until the start point and every marker sit in the clear part of the screen, between the mission card and the throttle and helm. With the camera on, the model shrinks around its base, down to 0.25x at most. If even that is not enough, a message asks the visitor to aim the camera at the model. With the camera off, the virtual camera moves back along its line of sight instead, so the deck, runway and sea stay in proportion. When the mission ends or is stopped, or the visitor leaves Command, the size or camera position from before the mission comes back.
+
 Score = `points` + `timeBonus` x (time left / time limit). The best score per exhibit is kept.
 
 | Exhibit | Mission | Steps | Time |
@@ -66,7 +70,7 @@ Score = `points` + `timeBonus` x (time left / time limit). The best score per ex
 
 ### Mission step types
 
-Positions are centimetres in model space, measured from where the vehicle starts. X points ahead of the start, Y to the right. The vehicle steers home beyond about 110 cm, so keep markers inside 90 cm.
+Positions are centimetres in model space, measured from where the vehicle starts. X points ahead of the start, Y to the right. The mission zoom fits any layout on screen, but markers within about 100 cm keep the vehicle a useful size.
 
 | `type` | Done when | Fields used |
 |---|---|---|

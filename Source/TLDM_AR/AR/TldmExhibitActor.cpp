@@ -13,7 +13,11 @@ namespace
 	// All values are in model space (cm at table scale, before the user's pinch scale).
 	constexpr float MaxSpeed = 35.f;          // cm/s
 	constexpr float TurnRate = 70.f;          // deg/s at full rudder
-	constexpr float BoundaryRadius = 110.f;   // vehicle steers home beyond this
+	constexpr float BoundaryRadius = 110.f;   // fallback edge when there is no camera view (exhibit page preview)
+	// Command boundary: the camera view plus a margin, as a share of the screen width past each edge.
+	constexpr float ViewSoftMargin = 0.10f;   // past this the vehicle turns back
+	constexpr float ViewHardMargin = 0.18f;   // past this it cannot move further out
+	constexpr float MaxRangeCm = 300.f;       // real-world cm from the start, so it never shrinks into the distance
 	constexpr float HoverAltitude = 28.f;
 	constexpr float PinBaseScale = 0.035f;    // 3.5 cm sphere
 	constexpr float PinPulseRange = 120.f;    // camera distance that makes pins pulse
@@ -1094,20 +1098,21 @@ void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 	const float TurnScale = bHeli ? 1.f : (0.25f + 0.75f * SpeedFactor);
 	Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
 
-	// Soft boundary keeps the vehicle on the table.
-	if (SimPosition.Size() > BoundaryRadius)
+	// Soft boundary keeps the vehicle in view: a little past any screen edge, it turns back
+	// towards the middle of the screen.
+	const FVector2D Home = GetViewHome();
+	if (IsPastSoftBoundary(SimPosition, LastSimZ))
 	{
-		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-SimPosition.Y, -SimPosition.X)));
+		const FVector2D ToHome = Home - SimPosition;
+		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(ToHome.Y, ToHome.X)));
 		Heading = FMath::FixedTurn(Heading, HomeHeading, 90.f * DeltaSeconds);
 	}
 	Heading = FRotator::NormalizeAxis(Heading);
 
 	const float HeadingRad = FMath::DegreesToRadians(Heading);
+	const FVector2D OldPos = SimPosition;
 	SimPosition += FVector2D(FMath::Cos(HeadingRad), FMath::Sin(HeadingRad)) * Speed * DeltaSeconds;
-	if (SimPosition.Size() > BoundaryRadius * 1.25f)
-	{
-		SimPosition = SimPosition.GetSafeNormal() * BoundaryRadius * 1.25f;
-	}
+	ApplyHardBoundary(OldPos, LastSimZ, Home);
 
 	float Z = 0.f;
 	float Pitch = 0.f;
@@ -1126,6 +1131,7 @@ void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 		Roll = 1.5f * FMath::Sin(Time * 1.1f) - 6.f * EffRudder * SpeedFactor; // Heel out of turns.
 	}
 
+	LastSimZ = Z + UserLift;
 	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, Z + UserLift), FRotator(Pitch, Heading, Roll));
 }
 
@@ -1191,19 +1197,19 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 	const float TurnScale = bOnGround ? 0.5f * SpeedFactor : (0.4f + 0.6f * SpeedFactor);
 	Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
 
-	if (SimPosition.Size() > BoundaryRadius)
+	const FVector2D Home = GetViewHome();
+	if (IsPastSoftBoundary(SimPosition, LastSimZ))
 	{
-		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-SimPosition.Y, -SimPosition.X)));
+		const FVector2D ToHome = Home - SimPosition;
+		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(ToHome.Y, ToHome.X)));
 		Heading = FMath::FixedTurn(Heading, HomeHeading, (bOnGround ? 60.f : 90.f) * DeltaSeconds);
 	}
 	Heading = FRotator::NormalizeAxis(Heading);
 
 	const float HeadingRad = FMath::DegreesToRadians(Heading);
+	const FVector2D OldPos = SimPosition;
 	SimPosition += FVector2D(FMath::Cos(HeadingRad), FMath::Sin(HeadingRad)) * Speed * DeltaSeconds;
-	if (SimPosition.Size() > BoundaryRadius * 1.25f)
-	{
-		SimPosition = SimPosition.GetSafeNormal() * BoundaryRadius * 1.25f;
-	}
+	ApplyHardBoundary(OldPos, LastSimZ, Home);
 
 	// Attitude: tail down at rest, tail up as the take-off run builds speed, nose up while climbing,
 	// banked in turns once flying.
@@ -1214,7 +1220,176 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 	const float Roll = 22.f * EffRudder * SpeedFactor * AirBlend;
 	const float Z = Altitude + AirBlend * 0.8f * FMath::Sin(Time * 1.3f);
 
+	LastSimZ = Z + UserLift;
 	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, Z + UserLift), FRotator(Pitch, Heading, Roll));
+}
+
+// ---------------------------------------------------------------------------
+// View boundary and mission zoom
+// ---------------------------------------------------------------------------
+
+float ATldmExhibitActor::GetViewOverflow(const FVector& ModelPoint) const
+{
+	const APlayerController* PC = bPreview ? nullptr : UGameplayStatics::GetPlayerController(this, 0);
+	if (!PC)
+	{
+		return -1.f;
+	}
+	int32 SizeX = 0;
+	int32 SizeY = 0;
+	PC->GetViewportSize(SizeX, SizeY);
+	if (SizeX <= 0 || SizeY <= 0)
+	{
+		return -1.f;
+	}
+	FVector2D Screen;
+	const FVector World = ModelPivot->GetComponentTransform().TransformPosition(ModelPoint);
+	if (!PC->ProjectWorldLocationToScreen(World, Screen, false))
+	{
+		return 100.f; // behind the camera
+	}
+	// One measure for both axes (share of the width), so the margin is the same width on every edge.
+	const double Dx = FMath::Max3(0.0, -Screen.X, Screen.X - SizeX);
+	const double Dy = FMath::Max3(0.0, -Screen.Y, Screen.Y - SizeY);
+	return static_cast<float>(FMath::Max(Dx, Dy) / SizeX);
+}
+
+FVector2D ATldmExhibitActor::GetViewHome() const
+{
+	// The start point while it is on screen. When the phone has moved away from it, the floor under
+	// the middle of the screen, so the vehicle always comes back into view.
+	if (GetViewOverflow(FVector::ZeroVector) <= 0.f)
+	{
+		return FVector2D::ZeroVector;
+	}
+	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	int32 SizeX = 0;
+	int32 SizeY = 0;
+	if (PC)
+	{
+		PC->GetViewportSize(SizeX, SizeY);
+	}
+	FVector Origin;
+	FVector Direction;
+	if (!PC || SizeX <= 0 || SizeY <= 0 || !PC->DeprojectScreenPositionToWorld(SizeX * 0.5f, SizeY * 0.5f, Origin, Direction))
+	{
+		return FVector2D::ZeroVector;
+	}
+	// Where the line through the middle of the screen meets the model's floor.
+	const FTransform Pivot = ModelPivot->GetComponentTransform();
+	const FVector Up = Pivot.GetUnitAxis(EAxis::Z);
+	const double Denom = FVector::DotProduct(Direction, Up);
+	if (Denom > -0.05)
+	{
+		return FVector2D::ZeroVector; // looking level or upwards: the floor is not under the middle
+	}
+	const double T = FVector::DotProduct(Pivot.GetLocation() - Origin, Up) / Denom;
+	if (T <= 0.0)
+	{
+		return FVector2D::ZeroVector;
+	}
+	const FVector Local = Pivot.InverseTransformPosition(Origin + Direction * T);
+	FVector2D Home(Local.X, Local.Y);
+	const float HalfRange = 0.5f * MaxRangeCm / FMath::Max(UserScale, 0.01f);
+	if (Home.Size() > HalfRange)
+	{
+		Home = Home.GetSafeNormal() * HalfRange;
+	}
+	return Home;
+}
+
+bool ATldmExhibitActor::IsPastSoftBoundary(const FVector2D& Pos, float Z) const
+{
+	if (Pos.Size() > MaxRangeCm / FMath::Max(UserScale, 0.01f))
+	{
+		return true;
+	}
+	const float Overflow = GetViewOverflow(FVector(Pos.X, Pos.Y, Z));
+	if (Overflow < 0.f)
+	{
+		return Pos.Size() > BoundaryRadius; // no camera view: the fixed circle
+	}
+	return Overflow > ViewSoftMargin;
+}
+
+void ATldmExhibitActor::ApplyHardBoundary(const FVector2D& OldPos, float Z, const FVector2D& Home)
+{
+	const float Overflow = GetViewOverflow(FVector(SimPosition.X, SimPosition.Y, Z));
+	const bool bPastHard = Overflow < 0.f
+		? SimPosition.Size() > BoundaryRadius * 1.25f
+		: (Overflow > ViewHardMargin || SimPosition.Size() > MaxRangeCm / FMath::Max(UserScale, 0.01f));
+	// Moving back towards the view is always allowed, so moving the phone never traps the vehicle.
+	if (bPastHard && FVector2D::DistSquared(SimPosition, Home) > FVector2D::DistSquared(OldPos, Home))
+	{
+		SimPosition = OldPos; // holds at the edge until the soft boundary has turned it back
+	}
+}
+
+bool ATldmExhibitActor::ArePointsOnScreen(const TArray<FVector>& ModelPoints, const FBox2D& ScreenRect) const
+{
+	const APlayerController* PC = bPreview ? nullptr : UGameplayStatics::GetPlayerController(this, 0);
+	if (!PC)
+	{
+		return true;
+	}
+	const FTransform Pivot = ModelPivot->GetComponentTransform();
+	for (const FVector& Point : ModelPoints)
+	{
+		FVector2D Screen;
+		if (!PC->ProjectWorldLocationToScreen(Pivot.TransformPosition(Point), Screen, false) || !ScreenRect.IsInside(Screen))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool ATldmExhibitActor::FitPointsToScreen(const TArray<FVector>& ModelPoints, const FBox2D& ScreenRect, float& OutScale)
+{
+	OutScale = UserScale;
+	const APlayerController* PC = bPreview ? nullptr : UGameplayStatics::GetPlayerController(this, 0);
+	if (!PC || ModelPoints.Num() == 0)
+	{
+		return true;
+	}
+	const float Original = UserScale;
+	auto Fits = [this, &ModelPoints, &ScreenRect](float Scale)
+	{
+		SetUserScale(Scale);
+		return ArePointsOnScreen(ModelPoints, ScreenRect);
+	};
+
+	bool bAllFit = true;
+	if (!Fits(Original))
+	{
+		constexpr float MinScale = 0.25f;
+		if (!Fits(MinScale))
+		{
+			OutScale = MinScale;
+			bAllFit = false;
+		}
+		else
+		{
+			// Shrinking pulls every point towards the model's base, so a binary search finds the largest fit.
+			float Lo = MinScale;
+			float Hi = Original;
+			for (int32 i = 0; i < 10; ++i)
+			{
+				const float Mid = 0.5f * (Lo + Hi);
+				if (Fits(Mid))
+				{
+					Lo = Mid;
+				}
+				else
+				{
+					Hi = Mid;
+				}
+			}
+			OutScale = Lo;
+		}
+	}
+	SetUserScale(Original);
+	return bAllFit;
 }
 
 void ATldmExhibitActor::TickHotspots(float DeltaSeconds)

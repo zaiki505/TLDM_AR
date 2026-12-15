@@ -102,7 +102,27 @@ public:
 	float GetSpeedFraction() const;
 	bool IsRadarOn() const { return bRadarOn; }
 
+	/**
+	 * Mission zoom: the largest scale, from the current scale down to 0.25, at which every model-space point
+	 * projects inside ScreenRect (viewport pixels). Leaves the scale unchanged. Returns false when even 0.25
+	 * does not fit; OutScale is then 0.25.
+	 */
+	bool FitPointsToScreen(const TArray<FVector>& ModelPoints, const FBox2D& ScreenRect, float& OutScale);
+	/** True when every model-space point projects inside ScreenRect (viewport pixels) with the current view. */
+	bool ArePointsOnScreen(const TArray<FVector>& ModelPoints, const FBox2D& ScreenRect) const;
+
 private:
+	/**
+	 * How far a model-space point lies outside the screen, as a share of the screen width.
+	 * 0 when on screen, a large number when behind the camera, below 0 when there is no camera view.
+	 */
+	float GetViewOverflow(const FVector& ModelPoint) const;
+	/** The point on the model's floor under the centre of the screen, in model space. Falls back to the start. */
+	FVector2D GetViewHome() const;
+	/** True when the vehicle should turn back: past the soft edge of the view, or past the safety range. */
+	bool IsPastSoftBoundary(const FVector2D& Pos, float Z) const;
+	/** Undoes this tick's move when it carries the vehicle further out past the hard edge. */
+	void ApplyHardBoundary(const FVector2D& OldPos, float Z, const FVector2D& Home);
 	UStaticMeshComponent* AddPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FRotator& Rotation, const FLinearColor& Color, bool bApplyColor = true);
 	USceneComponent* AddPivot(USceneComponent* Parent, const FVector& Location);
@@ -200,6 +220,7 @@ private:
 	float Speed = 0.f;          // cm/s, model space
 	float Heading = 0.f;        // degrees, model space
 	FVector2D SimPosition = FVector2D::ZeroVector;
+	float LastSimZ = 0.f;       // height of SimRoot last tick, for the view boundary
 
 	// Hotspots
 	int32 SelectedHotspot = INDEX_NONE;

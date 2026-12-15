@@ -224,6 +224,13 @@ void UTldmARScreen::BuildExplorePanel(UCanvasPanel* Canvas)
 	AddToCanvas(Canvas, ActionRow, FAnchors(0.5f, 1.f), FMargin(0.f, AboveBar, 0.f, 0.f), FVector2D(0.5f, 1.f), true);
 }
 
+FMargin UTldmARScreen::GetMissionClearInsets()
+{
+	constexpr float RunningCardHeight = 130.f; // mission card while running: title line and up to two lines of step text
+	constexpr float ControlLabels = 90.f;      // the labels above and below the throttle track
+	return FMargin(24.f, PanelTop + RunningCardHeight, 24.f, -AboveBar + ThrottleTrackHeight + ControlLabels);
+}
+
 void UTldmARScreen::BuildOperatePanel(UCanvasPanel* Canvas)
 {
 	ATldmPlayerController* PC = GetAppController();
