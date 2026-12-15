@@ -49,6 +49,7 @@ namespace
 	constexpr float CameraPullSpeed = 220.f;        // cm/s, virtual camera moving back for a mission
 	constexpr float MaxCameraPullBack = 1200.f;     // cm behind the stage viewpoint
 	constexpr float ModelMaxLift = 60.f;            // the exhibit's own lift limit (SetUserLift), model-space cm
+	constexpr float VirtualLiftReach = 0.8f;        // full lift at normal size: the base rises most of the way to the middle
 	constexpr float MarkerAltitude = 32.f;          // default height of an aerial marker, as in the exhibit actor
 	const FVector StudioLocation(0.f, 0.f, -100000.f);
 }
@@ -723,15 +724,16 @@ void ATldmPlayerController::ApplyVirtualView()
 		const FTransform View = VirtualStage->GetViewpoint();
 		FVector Location = View.GetLocation() - View.GetRotation().GetForwardVector() * CameraPullBack;
 		// Lift: lowering the camera makes the model and its ground rise together on screen.
-		// The full lift brings the model's base up to the middle of the screen, where the line of sight
-		// passes above the start point, so the model never rises behind the top panels or off the screen.
+		// The full lift brings the model's base most of the way up to the middle of the screen, where the
+		// line of sight passes above the start point, so the model does not rise behind the top panels.
 		const FVector Forward = View.GetRotation().GetForwardVector();
 		const FVector2D FlatForward(Forward.X, Forward.Y);
 		const double FlatLength = FlatForward.SizeSquared();
 		const double T = FlatLength > KINDA_SMALL_NUMBER ? -FVector2D::DotProduct(FVector2D(Location.X, Location.Y), FlatForward) / FlatLength : 0.0;
 		const float SightHeight = FMath::Max(0.f, static_cast<float>(Location.Z + Forward.Z * T)); // height of the sight line above the start
 		const float LiftShare = PlacedExhibit ? FMath::Clamp(PlacedExhibit->GetUserLift() / ModelMaxLift, 0.f, 1.f) : 0.f;
-		Location.Z -= LiftShare * SightHeight;
+		// A bigger model is taller on screen, so it rises less, keeping its top below the panels.
+		Location.Z -= LiftShare * SightHeight * VirtualLiftReach / FMath::Max(1.f, Scale);
 		ViewPawn->SetActorLocation(Location);
 	}
 }

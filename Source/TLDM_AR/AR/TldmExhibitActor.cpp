@@ -1095,7 +1095,8 @@ void ATldmExhibitActor::TickReturnToStart(float DeltaSeconds)
 	const FVector2D Travel = -ReturnFrom;
 	const float TravelHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Travel.Y, Travel.X)));
 	Heading = FRotator::NormalizeAxis(FMath::FixedTurn(Heading, Share < 0.7f ? TravelHeading : 0.f, 540.f * DeltaSeconds));
-	Speed = static_cast<float>(FVector2D::Distance(Previous, SimPosition)) / FMath::Max(DeltaSeconds, 0.001f);
+	// Shown on the HUD as knots, so keep it within the vehicle's real top speed even on a fast return.
+	Speed = FMath::Min(static_cast<float>(FVector2D::Distance(Previous, SimPosition)) / FMath::Max(DeltaSeconds, 0.001f), MaxSpeed);
 	if (IsPlane())
 	{
 		Altitude = ReturnFromAltitude * (1.f - Eased); // glide down: a plane waits on the ground
