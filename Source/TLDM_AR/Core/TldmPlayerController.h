@@ -183,6 +183,24 @@ private:
 	void NotifyARScreen();
 	void TickExploreChecklist();
 	void TickMission(float DeltaTime);
+	/**
+	 * Mission zoom: brings every marker of the mission into the clear part of the screen.
+	 * Camera on: shrinks the model. Camera off: moves the virtual camera back.
+	 */
+	void FitMissionView(const FTldmMission& Mission);
+	/** Puts back the size or camera position from before the mission. */
+	void RestoreMissionView();
+	/** Forgets the mission zoom without animating, for example when the model is removed. */
+	void ClearMissionView();
+	void TickMissionView(float DeltaTime);
+	/** The part of the viewport, in pixels, not covered by the Command HUD. */
+	FBox2D GetMissionClearRect() const;
+	/**
+	 * Virtual scene (camera off): the stage takes the model's size, so the vehicle keeps its true size
+	 * against the deck, runway or sea, and the view drops by the lift, so the whole scene rises with it.
+	 * Also applies the mission zoom's pull-back.
+	 */
+	void ApplyVirtualView();
 	void AnnounceNewSkins(const FTldmPointsResult& Result);
 	/** Level 1 shows every pin. Level 2 hides them, except the part just tapped. */
 	void ApplyHotspotMode();
@@ -255,4 +273,15 @@ private:
 	// Level 3
 	FTldmMissionRun MissionRun;
 	int32 LastMissionAward = 0;
+
+	// Mission zoom
+	bool bMissionViewChanged = false;  // the view was changed for a mission and is put back afterwards
+	float PreMissionScale = 1.f;
+	bool bScaleAnimating = false;
+	float ScaleTarget = 1.f;
+	TArray<FVector> MissionFitPoints;   // model space
+	bool bCameraFitting = false;        // virtual scene: moving back until every marker fits
+	bool bCameraRestoring = false;
+	float CameraPullBack = 0.f;         // cm behind the stage viewpoint
+	FVector LastVirtualView = FVector(-1.f); // scale, lift and pull-back last applied, to skip unchanged frames
 };

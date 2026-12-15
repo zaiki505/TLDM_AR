@@ -40,6 +40,11 @@ public:
 	void OnModeChanged();
 	/** Camera, Reset and Skin buttons. Called again when the camera or the skin changes. */
 	void RebuildFloatingButtons();
+	/**
+	 * Command HUD: the space taken by the mission card at the top and by the throttle and helm at the bottom,
+	 * in slate units. The mission zoom keeps every marker inside what is left.
+	 */
+	static FMargin GetMissionClearInsets();
 	void ShowHotspot(int32 Index);
 	void HideHotspot();
 

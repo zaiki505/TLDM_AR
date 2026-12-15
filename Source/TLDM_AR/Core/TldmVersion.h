@@ -9,5 +9,5 @@
  * Installed apps compare their own version with the latest release tag on startup.
  * See docs/RELEASES.md.
  */
-#define TLDM_APP_VERSION TEXT("1.3.0")
+#define TLDM_APP_VERSION TEXT("1.3.1")
 #define TLDM_UPDATE_REPO TEXT("zaiki505/TLDM_AR")

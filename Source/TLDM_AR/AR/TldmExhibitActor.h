@@ -53,6 +53,13 @@ public:
 	/** Raises the model above its base, in model-space cm (Explore mode, two-finger drag). */
 	void SetUserLift(float InLift);
 	float GetUserLift() const { return UserLift; }
+	/**
+	 * Virtual scene: the whole scene rises with the lift instead of the model alone,
+	 * so the model stays on its deck, runway or sea. The controller moves the view for it.
+	 */
+	void SetLiftWithScene(bool bEnable) { bLiftWithScene = bEnable; }
+	/** The part of the lift applied to the model itself, in model-space cm. */
+	float GetModelLift() const { return bLiftWithScene ? 0.f : UserLift; }
 	/** Back to scale 1, original facing, no lift, vehicle centred. */
 	void ResetView();
 	/** The dark display base is hidden in the virtual scene, where the deck or sea replaces it. */
@@ -93,6 +100,12 @@ public:
 	void SetAutoPatrol(bool bEnable);
 	bool IsAutoPatrol() const { return bAutoPatrol; }
 	void CenterVehicle();
+	/**
+	 * Drives the vehicle back to its start point by itself, quickly (2 seconds at most), facing ahead at the end.
+	 * Used when a mission ends or the visitor leaves Command. Any new driving input or CenterVehicle stops it.
+	 */
+	void ReturnToStart();
+	bool IsReturningToStart() const { return bReturning; }
 	float GetSpeedKnots() const;
 	float GetHeadingDegrees() const;
 	/** Position in model space (cm), relative to the start point. Mission steps use the same space. */
@@ -102,7 +115,28 @@ public:
 	float GetSpeedFraction() const;
 	bool IsRadarOn() const { return bRadarOn; }
 
+	/**
+	 * Mission zoom: the largest scale, from the current scale down to 0.25, at which every model-space point
+	 * projects inside ScreenRect (viewport pixels). Leaves the scale unchanged. Returns false when even 0.25
+	 * does not fit; OutScale is then 0.25.
+	 */
+	bool FitPointsToScreen(const TArray<FVector>& ModelPoints, const FBox2D& ScreenRect, float& OutScale);
+	/** True when every model-space point projects inside ScreenRect (viewport pixels) with the current view. */
+	bool ArePointsOnScreen(const TArray<FVector>& ModelPoints, const FBox2D& ScreenRect) const;
+
 private:
+	/**
+	 * How far a model-space point lies outside the screen, as a share of the screen width.
+	 * 0 when on screen, a large number when behind the camera, below 0 when there is no camera view.
+	 */
+	float GetViewOverflow(const FVector& ModelPoint) const;
+	/** The point on the model's floor under the centre of the screen, in model space. Falls back to the start. */
+	FVector2D GetViewHome() const;
+	/** True when the vehicle should turn back: past the soft edge of the view, or past the safety range. */
+	bool IsPastSoftBoundary(const FVector2D& Pos, float Z) const;
+	/** Undoes this tick's move when it carries the vehicle further out past the hard edge. */
+	void ApplyHardBoundary(const FVector2D& OldPos, float Z, const FVector2D& Home);
+	void TickReturnToStart(float DeltaSeconds);
 	UStaticMeshComponent* AddPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FRotator& Rotation, const FLinearColor& Color, bool bApplyColor = true);
 	USceneComponent* AddPivot(USceneComponent* Parent, const FVector& Location);
@@ -179,6 +213,7 @@ private:
 	float UserYaw = 0.f;
 	FQuat UserRotation = FQuat::Identity;  // ModelPivot relative rotation
 	float UserLift = 0.f;
+	bool bLiftWithScene = false;
 	float PivotHeight = 15.f;              // model-space cm: free rotation turns around this point, not the base
 
 	// Animation state
@@ -200,6 +235,14 @@ private:
 	float Speed = 0.f;          // cm/s, model space
 	float Heading = 0.f;        // degrees, model space
 	FVector2D SimPosition = FVector2D::ZeroVector;
+	float LastSimZ = 0.f;       // height of SimRoot last tick, for the view boundary
+
+	// Drive back to the start point
+	bool bReturning = false;
+	float ReturnTime = 0.f;
+	float ReturnDuration = 1.f;
+	FVector2D ReturnFrom = FVector2D::ZeroVector;
+	float ReturnFromAltitude = 0.f;
 
 	// Hotspots
 	int32 SelectedHotspot = INDEX_NONE;

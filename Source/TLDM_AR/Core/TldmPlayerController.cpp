@@ -19,6 +19,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "InputCoreTypes.h"
 
 namespace
@@ -44,6 +45,12 @@ namespace
 	constexpr double ToastSeconds = 2.5;
 	constexpr float SplashSeconds = 2.2f;
 	constexpr float VirtualModelYaw = 150.f;        // three-quarter view towards the fixed camera
+	constexpr float MissionZoomSpeed = 5.f;         // how quickly the model eases to its mission size
+	constexpr float CameraPullSpeed = 220.f;        // cm/s, virtual camera moving back for a mission
+	constexpr float MaxCameraPullBack = 1200.f;     // cm behind the stage viewpoint
+	constexpr float ModelMaxLift = 60.f;            // the exhibit's own lift limit (SetUserLift), model-space cm
+	constexpr float VirtualLiftReach = 0.8f;        // full lift at normal size: the base rises most of the way to the middle
+	constexpr float MarkerAltitude = 32.f;          // default height of an aerial marker, as in the exhibit actor
 	const FVector StudioLocation(0.f, 0.f, -100000.f);
 }
 
@@ -484,12 +491,14 @@ void ATldmPlayerController::StartMission()
 	}
 	LastMissionAward = 0;
 	MissionRun.Start(PlacedExhibit, Exhibit->Mission);
+	FitMissionView(Exhibit->Mission);
 	NotifyARScreen();
 }
 
 void ATldmPlayerController::StopMission()
 {
 	MissionRun.Abort();
+	RestoreMissionView();
 	NotifyARScreen();
 }
 
@@ -515,15 +524,217 @@ void ATldmPlayerController::TickMission(float DeltaTime)
 			LastMissionAward = Result.PointsAwarded;
 			AnnounceNewSkins(Result);
 		}
+		RestoreMissionView();
 		NotifyARScreen();
 		break;
 	}
 	case ETldmMissionEvent::Failed:
 		if (GI) { GI->PlaySound(ETldmSound::Failure); }
+		RestoreMissionView();
 		NotifyARScreen();
 		break;
 	default:
 		break;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mission zoom
+// ---------------------------------------------------------------------------
+
+FBox2D ATldmPlayerController::GetMissionClearRect() const
+{
+	int32 SizeX = 0;
+	int32 SizeY = 0;
+	GetViewportSize(SizeX, SizeY);
+	const float Scale = UWidgetLayoutLibrary::GetViewportScale(this);
+	const FMargin Insets = UTldmARScreen::GetMissionClearInsets();
+	FBox2D Rect(FVector2D(Insets.Left * Scale, Insets.Top * Scale), FVector2D(SizeX - Insets.Right * Scale, SizeY - Insets.Bottom * Scale));
+	if (Rect.Max.X - Rect.Min.X < SizeX * 0.5f || Rect.Max.Y - Rect.Min.Y < SizeY * 0.25f)
+	{
+		// A very short screen: use the middle of the screen instead.
+		Rect = FBox2D(FVector2D(SizeX * 0.05f, SizeY * 0.2f), FVector2D(SizeX * 0.95f, SizeY * 0.7f));
+	}
+	return Rect;
+}
+
+void ATldmPlayerController::FitMissionView(const FTldmMission& Mission)
+{
+	if (!PlacedExhibit)
+	{
+		return;
+	}
+	// Settle any zoom still running, so the fit starts from where the view would end up.
+	if (bScaleAnimating)
+	{
+		PlacedExhibit->SetUserScale(ScaleTarget);
+		bScaleAnimating = false;
+	}
+	bCameraRestoring = false;
+	if (!bMissionViewChanged)
+	{
+		PreMissionScale = PlacedExhibit->GetUserScale();
+		bMissionViewChanged = true;
+	}
+
+	// Points that must be on screen, in model space: the vehicle at the start and every marker.
+	MissionFitPoints.Reset();
+	const float Lift = PlacedExhibit->GetModelLift();
+	MissionFitPoints.Add(FVector(0.f, 0.f, Lift));
+	MissionFitPoints.Add(FVector(0.f, 0.f, Lift + 20.f));
+	for (const FTldmMissionStep& Step : Mission.Steps)
+	{
+		if (Step.Type.Equals(TEXT("TakeOff"), ESearchCase::IgnoreCase))
+		{
+			continue; // no marker
+		}
+		const float X = static_cast<float>(Step.Location.X);
+		const float Y = static_cast<float>(Step.Location.Y);
+		const float Pad = FMath::Clamp(Step.Radius, 8.f, 25.f);
+		MissionFitPoints.Add(FVector(X - Pad, Y, 0.f));
+		MissionFitPoints.Add(FVector(X + Pad, Y, 0.f));
+		MissionFitPoints.Add(FVector(X, Y - Pad, 0.f));
+		MissionFitPoints.Add(FVector(X, Y + Pad, 0.f));
+		const bool bAerial = Step.Type.Equals(TEXT("Reach"), ESearchCase::IgnoreCase) && Step.MinAltitude > 0.f;
+		const float MarkerZ = Step.Location.Z > 0.0 ? static_cast<float>(Step.Location.Z) : MarkerAltitude;
+		const float HoopRadius = FMath::Max(6.f, Step.Radius * 0.6f);
+		const float Top = bAerial ? MarkerZ + HoopRadius : 14.f;
+		MissionFitPoints.Add(FVector(X, Y, Top));
+		if (bAerial)
+		{
+			// The hoop is a ring standing up at its height, so its sides count too, whichever way it faces.
+			MissionFitPoints.Add(FVector(X - HoopRadius, Y, MarkerZ));
+			MissionFitPoints.Add(FVector(X + HoopRadius, Y, MarkerZ));
+			MissionFitPoints.Add(FVector(X, Y - HoopRadius, MarkerZ));
+			MissionFitPoints.Add(FVector(X, Y + HoopRadius, MarkerZ));
+		}
+	}
+
+	if (bCameraOn)
+	{
+		// The phone cannot be moved for the visitor, so the model shrinks around its base instead.
+		float Fit = PlacedExhibit->GetUserScale();
+		const bool bAllFit = PlacedExhibit->FitPointsToScreen(MissionFitPoints, GetMissionClearRect(), Fit);
+		if (Fit < PlacedExhibit->GetUserScale() - 0.01f)
+		{
+			ScaleTarget = Fit;
+			bScaleAnimating = true;
+		}
+		if (!bAllFit)
+		{
+			ShowToast(TEXT("Aim the camera at the model to see every marker."));
+		}
+	}
+	else
+	{
+		// The virtual camera moves back a little each frame until everything fits (TickMissionView).
+		bCameraFitting = true;
+	}
+}
+
+void ATldmPlayerController::RestoreMissionView()
+{
+	bCameraFitting = false;
+	if (!bMissionViewChanged)
+	{
+		return;
+	}
+	bMissionViewChanged = false;
+	if (PlacedExhibit)
+	{
+		// The closer view may not reach where the vehicle was driven, so it drives back to its start point.
+		PlacedExhibit->ReturnToStart();
+	}
+	if (PlacedExhibit && !FMath::IsNearlyEqual(PlacedExhibit->GetUserScale(), PreMissionScale, 0.01f))
+	{
+		ScaleTarget = PreMissionScale;
+		bScaleAnimating = true;
+	}
+	bCameraRestoring = CameraPullBack > 0.f;
+}
+
+void ATldmPlayerController::ClearMissionView()
+{
+	bMissionViewChanged = false;
+	bScaleAnimating = false;
+	bCameraFitting = false;
+	bCameraRestoring = false;
+	MissionFitPoints.Reset();
+	CameraPullBack = 0.f;
+	ApplyVirtualView();
+}
+
+void ATldmPlayerController::TickMissionView(float DeltaTime)
+{
+	// After a mission the vehicle first drives back to its start point in the wider view,
+	// so it stays visible; only then does the view return.
+	const bool bWaitForVehicle = PlacedExhibit && PlacedExhibit->IsReturningToStart() && !bCameraFitting;
+	if (bScaleAnimating && PlacedExhibit && !bWaitForVehicle)
+	{
+		const float Next = FMath::FInterpTo(PlacedExhibit->GetUserScale(), ScaleTarget, DeltaTime, MissionZoomSpeed);
+		const bool bDone = FMath::IsNearlyEqual(Next, ScaleTarget, 0.002f);
+		PlacedExhibit->SetUserScale(bDone ? ScaleTarget : Next);
+		bScaleAnimating = !bDone;
+	}
+
+	if (bCameraFitting)
+	{
+		if (!PlacedExhibit || CameraPullBack >= MaxCameraPullBack || PlacedExhibit->ArePointsOnScreen(MissionFitPoints, GetMissionClearRect()))
+		{
+			bCameraFitting = false;
+		}
+		else
+		{
+			// Starts gently and speeds up, so short moves look smooth and long ones stay quick.
+			CameraPullBack = FMath::Min(CameraPullBack + (CameraPullSpeed + 2.f * CameraPullBack) * DeltaTime, MaxCameraPullBack);
+		}
+	}
+	else if (bCameraRestoring && !bWaitForVehicle)
+	{
+		CameraPullBack = FMath::FInterpTo(CameraPullBack, 0.f, DeltaTime, 4.f);
+		if (CameraPullBack < 0.5f)
+		{
+			CameraPullBack = 0.f;
+			bCameraRestoring = false;
+		}
+	}
+	ApplyVirtualView();
+}
+
+void ATldmPlayerController::ApplyVirtualView()
+{
+	if (bCameraOn || !VirtualStage)
+	{
+		return;
+	}
+	const float Scale = PlacedExhibit ? PlacedExhibit->GetUserScale() : 1.f;
+	const float Lift = PlacedExhibit ? PlacedExhibit->GetUserLift() : 0.f;
+	const FVector Key(Scale, Lift, CameraPullBack);
+	if (Key.Equals(LastVirtualView, 0.001f))
+	{
+		return;
+	}
+	LastVirtualView = Key;
+
+	// The stage was built around the model's base at the origin, so scaling it keeps the two in step.
+	VirtualStage->SetActorScale3D(FVector(Scale));
+	if (APawn* ViewPawn = GetPawn())
+	{
+		// Pull-back: straight back along the line of sight, so the framing only widens.
+		const FTransform View = VirtualStage->GetViewpoint();
+		FVector Location = View.GetLocation() - View.GetRotation().GetForwardVector() * CameraPullBack;
+		// Lift: lowering the camera makes the model and its ground rise together on screen.
+		// The full lift brings the model's base most of the way up to the middle of the screen, where the
+		// line of sight passes above the start point, so the model does not rise behind the top panels.
+		const FVector Forward = View.GetRotation().GetForwardVector();
+		const FVector2D FlatForward(Forward.X, Forward.Y);
+		const double FlatLength = FlatForward.SizeSquared();
+		const double T = FlatLength > KINDA_SMALL_NUMBER ? -FVector2D::DotProduct(FVector2D(Location.X, Location.Y), FlatForward) / FlatLength : 0.0;
+		const float SightHeight = FMath::Max(0.f, static_cast<float>(Location.Z + Forward.Z * T)); // height of the sight line above the start
+		const float LiftShare = PlacedExhibit ? FMath::Clamp(PlacedExhibit->GetUserLift() / ModelMaxLift, 0.f, 1.f) : 0.f;
+		// A bigger model is taller on screen, so it rises less, keeping its top below the panels.
+		Location.Z -= LiftShare * SightHeight * VirtualLiftReach / FMath::Max(1.f, Scale);
+		ViewPawn->SetActorLocation(Location);
 	}
 }
 
@@ -781,6 +992,7 @@ void ATldmPlayerController::EnterVirtualScene()
 		if (VirtualStage)
 		{
 			ARPawn->SetActorTransform(VirtualStage->GetViewpoint());
+			LastVirtualView = FVector(-1.f); // the view was just reset, so the next tick applies scale and lift again
 		}
 	}
 
@@ -789,6 +1001,7 @@ void ATldmPlayerController::EnterVirtualScene()
 	if (PlacedExhibit)
 	{
 		PlacedExhibit->SetBaseVisible(false);
+		PlacedExhibit->SetLiftWithScene(true); // the scene rises with the model, so it stays on the ground
 		bDidPlace = true; // the virtual scene places the model for the visitor
 	}
 	NotifyARScreen();
@@ -891,6 +1104,11 @@ void ATldmPlayerController::SetMode(ETldmARMode NewMode)
 	if (NewMode != ETldmARMode::Operate)
 	{
 		MissionRun.Abort(); // leaving Command ends the attempt
+		RestoreMissionView();
+		if (Mode == ETldmARMode::Operate && PlacedExhibit)
+		{
+			PlacedExhibit->ReturnToStart(); // free driving can end far from the start, out of the Explore view
+		}
 	}
 	ClearHotspot();
 	const ETldmARMode OldMode = Mode;
@@ -1040,6 +1258,7 @@ void ATldmPlayerController::PlayerTick(float DeltaTime)
 		TickExploreChecklist();
 	}
 	TickMission(DeltaTime);
+	TickMissionView(DeltaTime);
 }
 
 float ATldmPlayerController::GetViewportWidth() const
@@ -1095,6 +1314,7 @@ void ATldmPlayerController::OnGestureDrag(float DeltaX, float DeltaY)
 void ATldmPlayerController::OnGesturePinchStart()
 {
 	PinchLastAngle = 0.f;
+	bScaleAnimating = false; // the visitor takes over the size
 	if (PlacedExhibit)
 	{
 		PinchStartScale = PlacedExhibit->GetUserScale();
@@ -1122,6 +1342,7 @@ void ATldmPlayerController::OnGestureWheel(float Delta)
 {
 	if (PlacedExhibit && IsInspectMode())
 	{
+		bScaleAnimating = false;
 		PlacedExhibit->SetUserScale(PlacedExhibit->GetUserScale() * (Delta > 0.f ? 1.08f : 1.f / 1.08f));
 		bDidScale = true; // PC testing: one wheel notch is a deliberate resize
 	}
@@ -1239,6 +1460,7 @@ void ATldmPlayerController::PlaceExhibit(const FTransform& Hit, const FARTraceRe
 void ATldmPlayerController::DestroyPlacedExhibit()
 {
 	MissionRun.Abort();
+	ClearMissionView();
 	SelectedHotspot = INDEX_NONE;
 	if (ARManager && CurrentPin)
 	{
