@@ -18,6 +18,7 @@ namespace
 	constexpr float ViewSoftMargin = 0.10f;   // past this the vehicle turns back
 	constexpr float ViewHardMargin = 0.18f;   // past this it cannot move further out
 	constexpr float MaxRangeCm = 300.f;       // real-world cm from the start, so it never shrinks into the distance
+	constexpr float RangeTurnShare = 0.85f;   // the turn back starts here, well before the hard range stops it
 	constexpr float HoverAltitude = 28.f;
 	constexpr float PinBaseScale = 0.035f;    // 3.5 cm sphere
 	constexpr float PinPulseRange = 120.f;    // camera distance that makes pins pulse
@@ -1300,7 +1301,8 @@ FVector2D ATldmExhibitActor::GetViewHome() const
 
 bool ATldmExhibitActor::IsPastSoftBoundary(const FVector2D& Pos, float Z) const
 {
-	if (Pos.Size() > MaxRangeCm / FMath::Max(UserScale, 0.01f))
+	// The turn must start before the hard range, or a vehicle held at the range never turns and stays stuck.
+	if (Pos.Size() > RangeTurnShare * MaxRangeCm / FMath::Max(UserScale, 0.01f))
 	{
 		return true;
 	}

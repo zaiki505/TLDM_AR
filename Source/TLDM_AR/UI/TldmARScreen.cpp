@@ -228,7 +228,8 @@ FMargin UTldmARScreen::GetMissionClearInsets()
 {
 	constexpr float RunningCardHeight = 130.f; // mission card while running: title line and up to two lines of step text
 	constexpr float ControlLabels = 90.f;      // the labels above and below the throttle track
-	return FMargin(24.f, PanelTop + RunningCardHeight, 24.f, -AboveBar + ThrottleTrackHeight + ControlLabels);
+	constexpr float FloatingButtons = 150.f;   // Camera, Reset and Skin buttons down the right edge
+	return FMargin(24.f, PanelTop + RunningCardHeight, FloatingButtons, -AboveBar + ThrottleTrackHeight + ControlLabels);
 }
 
 void UTldmARScreen::BuildOperatePanel(UCanvasPanel* Canvas)
