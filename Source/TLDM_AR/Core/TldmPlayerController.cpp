@@ -47,8 +47,8 @@ namespace
 	constexpr float VirtualModelYaw = 150.f;        // three-quarter view towards the fixed camera
 	constexpr float MissionZoomSpeed = 5.f;         // how quickly the model eases to its mission size
 	constexpr float CameraPullSpeed = 220.f;        // cm/s, virtual camera moving back for a mission
-	constexpr float MaxCameraPullBack = 600.f;      // cm behind the stage viewpoint
-	constexpr float MinVirtualCameraHeight = 30.f;  // cm above the floor (z = 0), however far the scene rises
+	constexpr float MaxCameraPullBack = 1200.f;     // cm behind the stage viewpoint
+	constexpr float ModelMaxLift = 60.f;            // the exhibit's own lift limit (SetUserLift), model-space cm
 	constexpr float MarkerAltitude = 32.f;          // default height of an aerial marker, as in the exhibit actor
 	const FVector StudioLocation(0.f, 0.f, -100000.f);
 }
@@ -596,8 +596,17 @@ void ATldmPlayerController::FitMissionView(const FTldmMission& Mission)
 		MissionFitPoints.Add(FVector(X, Y + Pad, 0.f));
 		const bool bAerial = Step.Type.Equals(TEXT("Reach"), ESearchCase::IgnoreCase) && Step.MinAltitude > 0.f;
 		const float MarkerZ = Step.Location.Z > 0.0 ? static_cast<float>(Step.Location.Z) : MarkerAltitude;
-		const float Top = bAerial ? MarkerZ + FMath::Max(6.f, Step.Radius * 0.6f) : 14.f;
+		const float HoopRadius = FMath::Max(6.f, Step.Radius * 0.6f);
+		const float Top = bAerial ? MarkerZ + HoopRadius : 14.f;
 		MissionFitPoints.Add(FVector(X, Y, Top));
+		if (bAerial)
+		{
+			// The hoop is a ring standing up at its height, so its sides count too, whichever way it faces.
+			MissionFitPoints.Add(FVector(X - HoopRadius, Y, MarkerZ));
+			MissionFitPoints.Add(FVector(X + HoopRadius, Y, MarkerZ));
+			MissionFitPoints.Add(FVector(X, Y - HoopRadius, MarkerZ));
+			MissionFitPoints.Add(FVector(X, Y + HoopRadius, MarkerZ));
+		}
 	}
 
 	if (bCameraOn)
@@ -656,7 +665,10 @@ void ATldmPlayerController::ClearMissionView()
 
 void ATldmPlayerController::TickMissionView(float DeltaTime)
 {
-	if (bScaleAnimating && PlacedExhibit)
+	// After a mission the vehicle first drives back to its start point in the wider view,
+	// so it stays visible; only then does the view return.
+	const bool bWaitForVehicle = PlacedExhibit && PlacedExhibit->IsReturningToStart() && !bCameraFitting;
+	if (bScaleAnimating && PlacedExhibit && !bWaitForVehicle)
 	{
 		const float Next = FMath::FInterpTo(PlacedExhibit->GetUserScale(), ScaleTarget, DeltaTime, MissionZoomSpeed);
 		const bool bDone = FMath::IsNearlyEqual(Next, ScaleTarget, 0.002f);
@@ -676,7 +688,7 @@ void ATldmPlayerController::TickMissionView(float DeltaTime)
 			CameraPullBack = FMath::Min(CameraPullBack + (CameraPullSpeed + 2.f * CameraPullBack) * DeltaTime, MaxCameraPullBack);
 		}
 	}
-	else if (bCameraRestoring)
+	else if (bCameraRestoring && !bWaitForVehicle)
 	{
 		CameraPullBack = FMath::FInterpTo(CameraPullBack, 0.f, DeltaTime, 4.f);
 		if (CameraPullBack < 0.5f)
@@ -695,7 +707,7 @@ void ATldmPlayerController::ApplyVirtualView()
 		return;
 	}
 	const float Scale = PlacedExhibit ? PlacedExhibit->GetUserScale() : 1.f;
-	const float Lift = PlacedExhibit ? PlacedExhibit->GetUserLift() * Scale : 0.f; // world cm
+	const float Lift = PlacedExhibit ? PlacedExhibit->GetUserLift() : 0.f;
 	const FVector Key(Scale, Lift, CameraPullBack);
 	if (Key.Equals(LastVirtualView, 0.001f))
 	{
@@ -711,9 +723,15 @@ void ATldmPlayerController::ApplyVirtualView()
 		const FTransform View = VirtualStage->GetViewpoint();
 		FVector Location = View.GetLocation() - View.GetRotation().GetForwardVector() * CameraPullBack;
 		// Lift: lowering the camera makes the model and its ground rise together on screen.
-		// The camera stays a little above the floor, so it never ends up under the deck or the sea.
-		const float MaxDrop = FMath::Max(0.f, static_cast<float>(Location.Z) - MinVirtualCameraHeight);
-		Location.Z -= FMath::Min(Lift, MaxDrop);
+		// The full lift brings the model's base up to the middle of the screen, where the line of sight
+		// passes above the start point, so the model never rises behind the top panels or off the screen.
+		const FVector Forward = View.GetRotation().GetForwardVector();
+		const FVector2D FlatForward(Forward.X, Forward.Y);
+		const double FlatLength = FlatForward.SizeSquared();
+		const double T = FlatLength > KINDA_SMALL_NUMBER ? -FVector2D::DotProduct(FVector2D(Location.X, Location.Y), FlatForward) / FlatLength : 0.0;
+		const float SightHeight = FMath::Max(0.f, static_cast<float>(Location.Z + Forward.Z * T)); // height of the sight line above the start
+		const float LiftShare = PlacedExhibit ? FMath::Clamp(PlacedExhibit->GetUserLift() / ModelMaxLift, 0.f, 1.f) : 0.f;
+		Location.Z -= LiftShare * SightHeight;
 		ViewPawn->SetActorLocation(Location);
 	}
 }
