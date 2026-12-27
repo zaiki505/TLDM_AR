@@ -83,7 +83,7 @@ namespace
 
 	constexpr float PressScale = 0.92f;
 	constexpr float SegmentedHeight = 80.f;
-	constexpr float ScrollEdgeHeight = 64.f;
+	constexpr float ScrollEdgeHeight = 72.f;
 
 	constexpr float GlassBlurStrength = 14.f;
 
@@ -946,8 +946,10 @@ UVerticalBox* UTldmScreen::MakeScrollContent(UVerticalBox* Column, const FMargin
 		{
 			UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
 			UImage* Strip = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-			Strip->SetBrushFromMaterial(Instance);
-			Strip->SetDesiredSizeOverride(FVector2D(1.f, ScrollEdgeHeight));
+			FSlateBrush Brush; // carries the height: SetDesiredSizeOverride does nothing before the image is on screen
+			Brush.SetResourceObject(Instance);
+			Brush.ImageSize = FVector2D(1.f, ScrollEdgeHeight);
+			Strip->SetBrush(Brush);
 			Strip->SetVisibility(ESlateVisibility::Collapsed);
 			AddToOverlay(Area, Strip, HAlign_Fill, i == 0 ? VAlign_Top : VAlign_Bottom);
 			Edges.Strips[i] = Strip;
@@ -1016,18 +1018,24 @@ void UTldmScreen::TickScrollEdges()
 	}
 }
 
-UImage* UTldmScreen::MakeSoftPicture(UTexture* Picture, float Size)
+UImage* UTldmScreen::MakeSoftPicture(UTexture* Picture, float Width, float Height)
 {
 	UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
 	FSlateBrush Brush;
 	Brush.SetResourceObject(Picture);
+	const float Band = FMath::Min(Height / FMath::Max(Width, 1.f), 1.f);
 	if (UMaterialInterface* Material = TldmGlass::LoadMaterial(TEXT("M_TldmSoftPicture")))
 	{
 		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
 		Instance->SetTextureParameterValue(TEXT("Picture"), Picture);
+		Instance->SetVectorParameterValue(TEXT("Crop"), FLinearColor(Band, 0.f, 0.f, 0.f));
 		Brush.SetResourceObject(Instance);
 	}
-	Brush.ImageSize = FVector2D(Size, Size);
+	else
+	{
+		Brush.SetUVRegion(FBox2D(FVector2D(0.f, 0.5f - Band * 0.5f), FVector2D(1.f, 0.5f + Band * 0.5f)));
+	}
+	Brush.ImageSize = FVector2D(Width, Height);
 	Image->SetBrush(Brush);
 	return Image;
 }
