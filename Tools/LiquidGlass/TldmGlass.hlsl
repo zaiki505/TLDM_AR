@@ -40,6 +40,11 @@ struct FGlass
 	{
 		return lerp(Under, C * (0.62 + 0.75 * Luma(Under)), Amount);
 	}
+	// Dims a colour to a limit without changing its hue. A limit per channel turns blue water green.
+	float3 Hold(float3 C, float Limit)
+	{
+		return C * min(1.0, Limit / max(max(C.r, max(C.g, C.b)), 1e-3));
+	}
 	// How far the rim bends the page: nothing at Depth inside, Distance at the edge.
 	float Bend(float Inside, float Depth, float Distance)
 	{
@@ -142,8 +147,8 @@ Page /= Weight;
 // 2. Face. Light glass lifts dark pages and dark glass holds bright pages down, so words stay readable.
 //    Text panels go further in the same direction.
 float3 LightFace = lerp(lerp(0.5, 1.03, G.Saturate(Page, 1.2)), 1.0, lerp(0.25, 0.6, Dense));
-float3 DarkFace = min(lerp(0.09, 0.85, G.Saturate(Page, 1.3)), 0.36);
-DarkFace = min(lerp(DarkFace, float3(0.047, 0.071, 0.110), 0.45 * Dense), lerp(0.36, 0.27, Dense));
+float3 DarkFace = G.Hold(lerp(0.09, 0.85, G.Saturate(Page, 1.3)), 0.36);
+DarkFace = G.Hold(lerp(DarkFace, float3(0.047, 0.071, 0.110), 0.45 * Dense), lerp(0.36, 0.27, Dense));
 float3 Face = lerp(min(LightFace, 0.96), DarkFace, Dark);
 Face = G.Colour(Face, Tint.rgb, Tint.a);
 

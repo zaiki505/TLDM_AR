@@ -421,10 +421,11 @@ void UTldmARScreen::BuildModeSwitch(UCanvasPanel* Canvas)
 		UTextBlock* Label = MakeText(Item.Label, 23, TldmColors::White(), true, false);
 		if (Icon) { AddH(Content, Icon, FMargin(0.f, 0.f, 12.f, 0.f)); }
 		AddH(Content, Label);
-		UBorder* Fill = MakeBox(FLinearColor::White, 999.f, FMargin(0.f), Content);
+		UBorder* Fill = MakeBox(FLinearColor::White, 999.f, FMargin(0.f));
 		Fill->SetBrushColor(TldmColors::Clear());
-		Fill->SetHorizontalAlignment(HAlign_Center);
+		Fill->SetHorizontalAlignment(HAlign_Center); // before the content: a border hands these to its slot when it is filled
 		Fill->SetVerticalAlignment(VAlign_Center);
+		Fill->SetContent(Content);
 		AddH(Row, Fill, FMargin(ModeInsetX, ModeInsetY), true, VAlign_Fill);
 		ModeFills.Add(Fill);
 		ModeIcons.Add(Icon);
