@@ -46,7 +46,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 	if (Featured != INDEX_NONE)
 	{
 		AddV(Content, MakeHeroCard(Featured));
-		AddV(Content, MakeSizeBox(Springy(MakeIconButton(TEXT("ar"), TEXT("Explore in AR"), 28, 46.f, TldmColors::Brass(), TldmColors::White(),
+		AddV(Content, MakeSizeBox(MakeGlassButton(MakeIconButton(TEXT("ar"), TEXT("Explore in AR"), 28, 46.f, TldmColors::Clear(), TldmColors::White(),
 			FMargin(0.f), 30.f,
 			[PC, Featured]()
 			{
@@ -55,7 +55,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 					PC->SelectExhibit(Featured);
 					PC->LaunchAR();
 				}
-			})), 0.f, 112.f), FMargin(0.f, 20.f, 0.f, 0.f));
+			}), 30.f, TldmColors::Bone(), BrassGlass()), 0.f, 112.f), FMargin(0.f, 20.f, 0.f, 0.f));
 	}
 
 	// ---- The fleet ---------------------------------------------------------------
@@ -95,11 +95,11 @@ UWidget* UTldmHomeScreen::MakeHeader()
 	AddV(Title, MakeText(TEXT("Royal Malaysian Navy Museum"), 22, TldmColors::Heading(), true, true), FMargin(0.f, 2.f, 0.f, 0.f)); // wraps instead of running under the buttons
 	AddH(Header, Title, FMargin(18.f, 0.f), true);
 	// Theme toggle shows the theme you would switch to.
-	AddH(Header, MakeSizeBox(Springy(MakeIconButton(TldmColors::IsDark() ? TEXT("light") : TEXT("dark"), TEXT(""), 0, 34.f,
-		TldmColors::Paper(), TldmColors::Heading(), FMargin(0.f), 36.f,
-		[PC]() { if (PC) { PC->ToggleDarkMode(); } })), 72.f, 72.f), FMargin(0.f, 0.f, 12.f, 0.f));
-	AddH(Header, MakeSizeBox(Springy(MakeIconButton(TEXT("info"), TEXT(""), 0, 36.f, TldmColors::Paper(), TldmColors::Heading(), FMargin(0.f), 36.f,
-		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::About); } })), 72.f, 72.f));
+	AddH(Header, MakeSizeBox(MakeGlassButton(MakeIconButton(TldmColors::IsDark() ? TEXT("light") : TEXT("dark"), TEXT(""), 0, 34.f,
+		TldmColors::Clear(), TldmColors::Heading(), FMargin(0.f), 36.f,
+		[PC]() { if (PC) { PC->ToggleDarkMode(); } }), 36.f, TldmColors::Bone()), 72.f, 72.f), FMargin(0.f, 0.f, 12.f, 0.f));
+	AddH(Header, MakeSizeBox(MakeGlassButton(MakeIconButton(TEXT("info"), TEXT(""), 0, 36.f, TldmColors::Clear(), TldmColors::Heading(), FMargin(0.f), 36.f,
+		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::About); } }), 36.f, TldmColors::Bone()), 72.f, 72.f));
 	return Header;
 }
 
@@ -215,8 +215,8 @@ void UTldmHomeScreen::RefreshUpdateBanner()
 	AddV(Text, MakeText(FString::Printf(TEXT("Update %s available"), *GI->GetLatestVersion()), 24, TldmColors::Heading(), true));
 	AddV(Text, MakeText(TEXT("Download the new version from GitHub, then tap Install."), 20, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 14.f));
 	UHorizontalBox* Buttons = MakeHBox();
-	AddH(Buttons, Springy(MakeIconButton(TEXT("download"), TEXT("Download"), 21, 30.f, TldmColors::Brass(), TldmColors::White(), FMargin(22.f, 12.f), 999.f,
-		[GI]() { GI->OpenUpdateDownload(); })));
+	AddH(Buttons, MakeGlassButton(MakeIconButton(TEXT("download"), TEXT("Download"), 21, 30.f, TldmColors::Clear(), TldmColors::White(), FMargin(22.f, 12.f), 999.f,
+		[GI]() { GI->OpenUpdateDownload(); }), 999.f, TldmColors::BrassTint(), BrassGlass()));
 	AddH(Buttons, Springy(MakeTextButton(TEXT("Later"), 21, TldmColors::Clear(), TldmColors::BrassDark(), FMargin(22.f, 12.f), 999.f,
 		[this, GI]()
 		{

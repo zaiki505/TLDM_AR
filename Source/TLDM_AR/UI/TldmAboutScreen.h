@@ -25,7 +25,7 @@ private:
 	UWidget* MakeCategoryRow(const FString& Icon, const FString& Title, const FString& Body, ETldmAboutPage Page);
 	UWidget* MakeSettings();
 	UWidget* MakeCard(UWidget* Content);
-	UWidget* MakeMemberRow(const FString& Initials, const FString& Name, const FString& Role);
+	UWidget* MakeMemberRow(const FString& Photo, const FString& Initials, const FString& Name, const FString& Role);
 
 	UPROPERTY() TObjectPtr<UTextBlock> UpdateStatus;
 	UPROPERTY() TObjectPtr<UWidget> DownloadButton;

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "UObject/WeakObjectPtr.h"
 
+class UButton;
 class UImage;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -40,6 +41,8 @@ struct FTldmGlassPiece
 	bool bDark = false;
 	ETldmGlassKind Kind = ETldmGlassKind::Control;
 	FLinearColor Tint = FLinearColor(0.f, 0.f, 0.f, 0.f);  // alpha is the strength
+	FLinearColor Page = FLinearColor(0.f, 0.f, 0.f, 0.f);  // alpha 1: glass on a plain page of this colour
+	TWeakObjectPtr<UButton> Button;                         // lifts and glows while this button is held
 	FTldmGlassSpring Glow;
 	FVector2D Touch = FVector2D::ZeroVector;
 
@@ -64,6 +67,7 @@ struct FTldmGlassPiece
 struct FTldmGlassLens
 {
 	int32 Count = 1;
+	float Grow = 1.f;             // how far the lifted lens outgrows its pill; less for low bars
 	float Width = 0.f;            // bar width
 	int32 Index = 0;
 	bool bPressed = false;
@@ -83,6 +87,8 @@ struct FTldmGlassLens
 	void Move(const FVector2D& Local, const FVector2D& Size);
 	/** Returns the tab under the finger. */
 	int32 Release(const FVector2D& Local, const FVector2D& Size);
+	/** Drops the touch and goes back to a tab, for a finger that turns out to be scrolling. */
+	void Cancel(int32 Tab);
 	void Tick(float DeltaTime);
 	/** Lens rectangle for a bar of this height. Insets are the pill's gap to its tab at rest. */
 	FVector4 GetRect(float BarHeight, float InsetX, float InsetY) const;

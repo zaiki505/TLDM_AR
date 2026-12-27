@@ -54,8 +54,6 @@ namespace
 		return TEXT("interact");
 	}
 
-	// Brass marks the main action and the selected level only. Both are tinted glass.
-	FLinearColor BrassGlass() { return TldmColors::Brass().CopyWithNewOpacity(0.85f); }
 	FLinearColor CyanGlass() { return TldmColors::Cyan().CopyWithNewOpacity(0.85f); }
 	FLinearColor NoTint() { return FLinearColor(0.f, 0.f, 0.f, 0.f); }
 

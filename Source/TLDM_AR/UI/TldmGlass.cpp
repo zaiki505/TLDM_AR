@@ -126,6 +126,7 @@ void FTldmGlassPiece::PushToMaterial()
 	Glass->SetVectorParameterValue(TEXT("LensTint"), ToDisplay(LensTint));
 	Glass->SetVectorParameterValue(TEXT("State"), FLinearColor(FMath::Clamp(LensLift, 0.f, 1.f), FMath::Max(Glow.Value, 0.f), Touch.X, Touch.Y));
 	Glass->SetVectorParameterValue(TEXT("Drop"), ToParam(Drop));
+	Glass->SetVectorParameterValue(TEXT("Flat"), ToDisplay(Page));
 }
 
 // ---------------------------------------------------------------------------
@@ -193,6 +194,14 @@ int32 FTldmGlassLens::Release(const FVector2D& Local, const FVector2D& Size)
 	return Index;
 }
 
+void FTldmGlassLens::Cancel(int32 Tab)
+{
+	bPressed = false;
+	bDragging = false;
+	Glow.Target = 0.f;
+	Select(Tab);
+}
+
 void FTldmGlassLens::Tick(float DeltaTime)
 {
 	SinceLift += DeltaTime;
@@ -213,6 +222,6 @@ FVector4 FTldmGlassLens::GetRect(float BarHeight, float InsetX, float InsetY) co
 {
 	const float Up = FMath::Clamp(Lift.Value, 0.f, 1.f);
 	return FVector4(X.Value, 0.f,
-		(Width / Count * 0.5f - InsetX + LensGrowX * Up) * (1.f + Squash.Value),
-		(BarHeight * 0.5f - InsetY + LensGrowY * Up) * (1.f - Squash.Value * 0.7f));
+		(Width / Count * 0.5f - InsetX + LensGrowX * Grow * Up) * (1.f + Squash.Value),
+		(BarHeight * 0.5f - InsetY + LensGrowY * Grow * Up) * (1.f - Squash.Value * 0.7f));
 }

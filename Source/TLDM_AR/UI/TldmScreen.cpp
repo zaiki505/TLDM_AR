@@ -79,6 +79,7 @@ namespace
 	constexpr float UnderParallax = 0.28f;
 
 	constexpr float PressScale = 0.92f;
+	constexpr float SegmentedHeight = 80.f;
 
 	constexpr float GlassBlurStrength = 14.f;
 
@@ -178,6 +179,7 @@ void UTldmScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	TickSprings(InDeltaTime);
+	TickSegmented(InDeltaTime); // before the glass, which sends the lens to the material
 	TickGlass(InDeltaTime);
 
 	if (TransitionTime < 0.f)
@@ -451,7 +453,6 @@ UWidget* UTldmScreen::MakeGlass(UWidget* Content, float Radius, const FMargin& I
 
 UWidget* UTldmScreen::MakeLiquidGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone, const FLinearColor& Tint)
 {
-	const bool bPill = Radius >= PillRadius;
 	if (!TldmGlass::ShouldBend())
 	{
 		if (Kind == ETldmGlassKind::Inset || Tint.A > 0.f)
@@ -462,7 +463,11 @@ UWidget* UTldmScreen::MakeLiquidGlass(UWidget* Content, float Radius, const FMar
 		}
 		return MakeGlass(Content, Radius, InPadding, bDarkTone);
 	}
+	return BuildGlass(Content, Radius, InPadding, Kind, bDarkTone, Tint);
+}
 
+UWidget* UTldmScreen::BuildGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone, const FLinearColor& Tint)
+{
 	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(TldmGlass::LoadMaterial(), this);
 	UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
 	Image->SetBrushFromMaterial(Material);
@@ -482,11 +487,67 @@ UWidget* UTldmScreen::MakeLiquidGlass(UWidget* Content, float Radius, const FMar
 	Piece.Root = Layers;
 	Piece.Image = Image;
 	Piece.Material = Material;
-	Piece.Radius = bPill ? -1.f : Radius;
+	Piece.Radius = Radius >= PillRadius ? -1.f : Radius;
 	Piece.bDark = bDarkTone;
 	Piece.Kind = Kind;
 	Piece.Tint = Tint;
 	return Layers;
+}
+
+FLinearColor UTldmScreen::BrassGlass()
+{
+	return TldmColors::Brass().CopyWithNewOpacity(0.85f);
+}
+
+UWidget* UTldmScreen::MakePageGlass(UWidget* Content, float Radius, const FLinearColor& Page, const FLinearColor& Tint)
+{
+	if (!TldmGlass::LoadMaterial())
+	{
+		return MakeOutlineBox(Tint.A > 0.f ? Tint.CopyWithNewOpacity(1.f) : TldmColors::Paper(), TldmColors::Line(), Radius, FMargin(0.f), Content);
+	}
+	// Coloured glass carries white words, so it is always the dark kind.
+	UWidget* Root = BuildGlass(Content, Radius, FMargin(0.f), ETldmGlassKind::Control, TldmColors::IsDark() || Tint.A > 0.f, Tint);
+	FindGlass(Root)->Page = Page.CopyWithNewOpacity(1.f);
+	return Root;
+}
+
+UWidget* UTldmScreen::MakeGlassButton(UButton* Button, float Radius, const FLinearColor& Page, const FLinearColor& Tint)
+{
+	UWidget* Root = MakePageGlass(Button, Radius, Page, Tint);
+	SetSpringFeel(Root, 480.f, 22.f);
+	if (FTldmGlassPiece* Glass = FindGlass(Root))
+	{
+		Glass->Button = Button;
+	}
+	TWeakObjectPtr<UWidget> Weak(Root);
+	UTldmClickProxy* Proxy = NewObject<UTldmClickProxy>(this);
+	Proxy->OnPress = [this, Weak]()
+	{
+		UWidget* Target = Weak.Get();
+		if (!Target)
+		{
+			return;
+		}
+		const float Longer = FMath::Max(static_cast<float>(Target->GetCachedGeometry().GetLocalSize().GetMax()), 1.f);
+		const float Lift = 1.f + FMath::Clamp(12.f / Longer, 0.02f, 0.13f);
+		SetSpringTarget(Target, FVector2D(Lift, Lift));
+		if (FTldmGlassPiece* Glass = FindGlass(Target))
+		{
+			Glass->Glow.Target = 1.f;
+		}
+	};
+	Proxy->OnRelease = [this, Weak]()
+	{
+		SetSpringTarget(Weak.Get(), FVector2D(1.f, 1.f));
+		if (FTldmGlassPiece* Glass = FindGlass(Weak.Get()))
+		{
+			Glass->Glow.Target = 0.f;
+		}
+	};
+	Proxies.Add(Proxy);
+	Button->OnPressed.AddDynamic(Proxy, &UTldmClickProxy::HandlePress);
+	Button->OnReleased.AddDynamic(Proxy, &UTldmClickProxy::HandleRelease);
+	return Root;
 }
 
 UTldmBackdropCapture* UTldmScreen::AddBackdropCapture(UCanvasPanel* Root)
@@ -527,6 +588,13 @@ void UTldmScreen::TickGlass(float DeltaTime)
 	GlassPieces.RemoveAll([](const FTldmGlassPiece& Piece) { return !Piece.Root.IsValid() || !Piece.Image.IsValid(); });
 	for (FTldmGlassPiece& Piece : GlassPieces)
 	{
+		// Never stay lifted if the button lost its press without a release event.
+		const UButton* Button = Piece.Button.Get();
+		if (Button && Piece.Glow.Target > 0.f && !Button->IsPressed())
+		{
+			Piece.Glow.Target = 0.f;
+			SetSpringTarget(Piece.Root.Get(), FVector2D(1.f, 1.f));
+		}
 		Piece.Glow.Step(Piece.Glow.Target > 0.f ? 0.1f : 0.5f, 1.f, DeltaTime);
 		Piece.PushToMaterial();
 	}
@@ -853,9 +921,13 @@ UWidget* UTldmScreen::MakeIconChip(const FString& Icon, const FString& Label, co
 
 UWidget* UTldmScreen::MakeIconBadge(const FString& Icon, float IconSize, float BoxSize, float Radius, const FLinearColor& Background, const FLinearColor& Foreground)
 {
-	UBorder* Box = MakeBox(Background, Radius, FMargin(0.f), MakeIcon(Icon, IconSize, Foreground));
-	Box->SetHorizontalAlignment(HAlign_Center);
+	UBorder* Box = MakeBox(Background, Radius, FMargin(0.f));
+	Box->SetHorizontalAlignment(HAlign_Center); // before the content: a border hands these to its slot when it is filled
 	Box->SetVerticalAlignment(VAlign_Center);
+	if (UImage* Image = MakeIcon(Icon, IconSize, Foreground))
+	{
+		Box->SetContent(Image);
+	}
 	return MakeSizeBox(Box, BoxSize, BoxSize);
 }
 
@@ -891,25 +963,139 @@ UWidget* UTldmScreen::MakeInfoRow(const FString& Icon, const FString& Title, con
 	return Row;
 }
 
-UWidget* UTldmScreen::MakeSegmented(const TArray<FString>& Icons, const TArray<FString>& Labels, int32 Selected, TFunction<void(int32)> OnSelect)
+UWidget* UTldmScreen::MakeSegmented(const TArray<FString>& Icons, const TArray<FString>& Labels, int32 Selected, const FLinearColor& Page,
+	TFunction<void(int32)> OnSelect)
 {
 	UHorizontalBox* Row = MakeHBox();
 	for (int32 i = 0; i < Labels.Num(); ++i)
 	{
-		const bool bActive = (i == Selected);
-		const FString Icon = Icons.IsValidIndex(i) ? Icons[i] : FString();
-		TFunction<void(int32)> Callback = OnSelect;
-		UButton* Segment = Springy(MakeIconButton(Icon, Labels[i], 21, 30.f,
-			bActive ? TldmColors::Navy() : TldmColors::Clear(), bActive ? TldmColors::White() : TldmColors::Heading(),
-			FMargin(8.f, 16.f), 24.f, [Callback, i]() { if (Callback) { Callback(i); } }));
-		AddH(Row, Segment, FMargin(0.f), true, VAlign_Fill);
-
-		if (i < Labels.Num() - 1)
+		UHorizontalBox* Content = MakeHBox();
+		if (UImage* Icon = MakeIcon(Icons.IsValidIndex(i) ? Icons[i] : FString(), 30.f, TldmColors::Heading()))
 		{
-			const bool bHidden = bActive || (i + 1 == Selected);
-			AddH(Row, MakeSizeBox(MakeBox(bHidden ? TldmColors::Clear() : TldmColors::Line(), 0.f, FMargin(0.f)), 2.f, 40.f),
-				FMargin(4.f, 0.f), false, VAlign_Center);
+			AddH(Content, Icon, FMargin(0.f, 0.f, 12.f, 0.f));
+		}
+		AddH(Content, MakeText(Labels[i], 21, TldmColors::Heading(), true, false));
+		UOverlay* Cell = MakeOverlay();
+		AddToOverlay(Cell, Content, HAlign_Center, VAlign_Center);
+		AddH(Row, Cell, FMargin(0.f), true, VAlign_Fill);
+	}
+	UWidget* Glass = MakePageGlass(Row, 999.f, Page);
+	SetSpringFeel(Glass, 305.f, 21.f); // same small bounce as the navigation bar
+
+	TSharedPtr<FTldmSegmented> Control = MakeShared<FTldmSegmented>();
+	Control->Glass = Glass;
+	Control->Lens.Count = Labels.Num();
+	Control->Lens.Grow = 0.65f;
+	Control->Lens.Select(Selected);
+	Control->Selected = Control->Lens.Index;
+	Control->OnSelect = MoveTemp(OnSelect);
+	SegmentedControls.Add(Control);
+
+	UTldmTouchPad* Pad = MakeTouchPad();
+	TWeakObjectPtr<UTldmTouchPad> WeakPad(Pad);
+	Pad->OnPad = [this, Control, WeakPad](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
+	{
+		UWidget* Bar = Control->Glass.Get();
+		UTldmTouchPad* Touched = WeakPad.Get();
+		if (!Bar || !Touched)
+		{
+			return;
+		}
+		// Measured on the screen, because the control itself moves along when the page scrolls.
+		const FGeometry& Geometry = Touched->GetCachedGeometry();
+		const float ScreenY = static_cast<float>(FVector2D(Geometry.LocalToAbsolute(Local)).Y)
+			/ FMath::Max(static_cast<float>(Geometry.GetAccumulatedLayoutTransform().GetScale()), 0.01f);
+		FVector2D Scale, Offset;
+		TldmGlass::Lean(Local, Size, Scale, Offset);
+
+		switch (Event)
+		{
+		case ETldmPadEvent::Pressed:
+			Control->bScrolling = false;
+			Control->PressY = ScreenY;
+			for (UPanelWidget* Parent = Touched->GetParent(); Parent && !Control->Scroll.IsValid(); Parent = Parent->GetParent())
+			{
+				Control->Scroll = Cast<UScrollBox>(Parent);
+			}
+			Control->StartOffset = Control->Scroll.IsValid() ? Control->Scroll->GetScrollOffset() : 0.f;
+			Control->Lens.Press(Local, Size);
+			SetSpringTarget(Bar, Scale, Offset);
+			break;
+
+		case ETldmPadEvent::Moved:
+		{
+			const float Travel = ScreenY - Control->PressY;
+			if (!Control->bScrolling && !Control->Lens.bDragging && Control->Scroll.IsValid() && FMath::Abs(Travel) > 14.f)
+			{
+				Control->bScrolling = true;
+				Control->Lens.Cancel(Control->Selected);
+				SetSpringTarget(Bar, FVector2D(1.f, 1.f));
+			}
+			if (Control->bScrolling)
+			{
+				if (UScrollBox* Scroll = Control->Scroll.Get())
+				{
+					Scroll->SetScrollOffset(FMath::Clamp(Control->StartOffset - Travel, 0.f, FMath::Max(Scroll->GetScrollOffsetOfEnd(), 0.f)));
+				}
+				break;
+			}
+			Control->Lens.Move(Local, Size);
+			SetSpringTarget(Bar, Scale, Offset);
+			break;
+		}
+
+		case ETldmPadEvent::Released:
+			if (Control->bScrolling)
+			{
+				Control->bScrolling = false;
+				break;
+			}
+			SetSpringTarget(Bar, FVector2D(1.f, 1.f));
+			if (Control->Lens.Release(Local, Size) != Control->Selected)
+			{
+				Control->Selected = Control->Lens.Index;
+				Control->bPending = true;
+				Control->Waited = 0.f;
+			}
+			break;
+		}
+	};
+
+	UOverlay* Stack = MakeOverlay();
+	AddToOverlay(Stack, Glass, HAlign_Fill, VAlign_Fill);
+	AddToOverlay(Stack, Pad, HAlign_Fill, VAlign_Fill);
+	return MakeSizeBox(Stack, 0.f, SegmentedHeight);
+}
+
+void UTldmScreen::TickSegmented(float DeltaTime)
+{
+	SegmentedControls.RemoveAll([](const TSharedPtr<FTldmSegmented>& Control) { return !Control->Glass.IsValid(); });
+	for (int32 i = 0; i < SegmentedControls.Num(); ++i) // by index: OnSelect may rebuild parts of the page
+	{
+		const TSharedPtr<FTldmSegmented> Control = SegmentedControls[i];
+		FTldmGlassLens& Lens = Control->Lens;
+		Lens.SetWidth(static_cast<float>(Control->Glass->GetCachedGeometry().GetLocalSize().X));
+		Lens.Tick(DeltaTime);
+		if (FTldmGlassPiece* Piece = FindGlass(Control->Glass.Get()))
+		{
+			Piece->Lens = Lens.GetRect(SegmentedHeight, 6.f, 6.f);
+			Piece->LensLift = Lens.Lift.Value;
+			Piece->LensTint = BrassGlass();
+			Piece->Glow = Lens.Glow;
+			Piece->Touch = Lens.Touch;
+		}
+		if (Control->bPending)
+		{
+			// Let the lens arrive first. The new theme, for example, redraws the whole page.
+			Control->Waited += DeltaTime;
+			if (Control->Waited > 0.4f || FMath::Abs(Lens.X.Target - Lens.X.Value) < 6.f)
+			{
+				Control->bPending = false;
+				if (Control->OnSelect)
+				{
+					Control->OnSelect(Control->Selected);
+				}
+			}
 		}
 	}
-	return MakeOutlineBox(TldmColors::Paper(), TldmColors::Line(), 30.f, FMargin(6.f), Row);
 }
