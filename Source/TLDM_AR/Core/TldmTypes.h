@@ -61,7 +61,9 @@ enum class ETldmTransition : uint8
 	Fade,
 	Rise,          // between tab pages
 	SlideForward,  // deeper into the app (Collection -> Detail)
-	SlideBack      // back out (Detail -> Collection)
+	SlideBack,     // back out (Detail -> Collection)
+	PushForward,   // to a tab on the right: both pages move together, side by side
+	PushBack       // to a tab on the left
 };
 
 /** Sub pages of the About tab. Main lists the categories; each category opens its own page. */

@@ -125,6 +125,11 @@ public:
 	 */
 	void PlayEnter(ETldmTransition Transition);
 	void PlayExit(ETldmTransition Transition);
+	/**
+	 * Enters side by side with the page that leaves, and moves both. The leaving page is removed at the end.
+	 * It may still be moving itself: the row then carries on from where it is.
+	 */
+	void PlayPush(UTldmScreen* Leaving, bool bForward);
 	bool IsExiting() const { return bExiting; }
 
 	/** Space a page leaves at the bottom of its scroll content so nothing hides under the floating tab bar. */
@@ -266,6 +271,8 @@ private:
 	void TickScrollEdges();
 	UWidget* BuildGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone, const FLinearColor& Tint);
 	void ApplyTransition(float Alpha);
+	void ApplyPush(float Offset);
+	void EndPush();
 	float GetPageWidth() const;
 
 	TArray<FTldmSpringState> Springs;
@@ -283,4 +290,10 @@ private:
 	ETldmTransition ActiveTransition = ETldmTransition::None;
 	float TransitionTime = -1.f;   // < 0 means no transition running
 	bool bExiting = false;
+
+	float PushStart = 0.f;
+	float PushOffset = 0.f;                    // where this page is in the row, 0 when it fills the screen
+	float PartnerSide = 0.f;                   // where the partner lies, measured from this page
+	TWeakObjectPtr<UTldmScreen> PushPartner;   // the page this one takes along
+	TWeakObjectPtr<UTldmScreen> PushDriver;    // the page that takes this one along
 };
