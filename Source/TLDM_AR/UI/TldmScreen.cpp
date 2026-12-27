@@ -77,6 +77,7 @@ namespace
 {
 	constexpr float FadeSeconds = 0.28f;
 	constexpr float SlideSeconds = 0.38f;
+	constexpr float PushSeconds = 0.45f;
 	constexpr float RiseDistance = 36.f;
 	/** The page underneath moves a little the other way, which reads as depth (parallax). */
 	constexpr float UnderParallax = 0.28f;
@@ -117,6 +118,7 @@ void UTldmScreen::PlayExit(ETldmTransition Transition)
 {
 	// An exiting page must not take taps meant for the page that replaces it.
 	SetVisibility(ESlateVisibility::HitTestInvisible);
+	EndPush();
 	ActiveTransition = Transition;
 	bExiting = true;
 	if (Transition == ETldmTransition::None || Transition == ETldmTransition::Auto)
@@ -125,6 +127,49 @@ void UTldmScreen::PlayExit(ETldmTransition Transition)
 		return;
 	}
 	TransitionTime = 0.f;
+}
+
+void UTldmScreen::PlayPush(UTldmScreen* Leaving, bool bForward)
+{
+	const float Side = (bForward ? 1.f : -1.f) * GetPageWidth();
+	PushStart = Side;
+	if (Leaving)
+	{
+		PushStart += Leaving->PushOffset;
+		PushPartner = Leaving;
+		PartnerSide = -Side;
+		Leaving->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Leaving->SetRenderOpacity(1.f);
+		Leaving->ActiveTransition = ETldmTransition::None;
+		Leaving->TransitionTime = -1.f;
+		Leaving->bExiting = true;
+		Leaving->PushDriver = this;
+	}
+	ActiveTransition = bForward ? ETldmTransition::PushForward : ETldmTransition::PushBack;
+	bExiting = false;
+	TransitionTime = 0.f;
+	ApplyPush(PushStart);
+}
+
+void UTldmScreen::ApplyPush(float Offset)
+{
+	PushOffset = Offset;
+	SetRenderTranslation(FVector2D(Offset, 0.f));
+	if (UTldmScreen* Partner = PushPartner.Get())
+	{
+		Partner->ApplyPush(Offset + PartnerSide);
+	}
+}
+
+void UTldmScreen::EndPush()
+{
+	PushOffset = 0.f;
+	if (UTldmScreen* Partner = PushPartner.Get())
+	{
+		PushPartner.Reset();
+		Partner->EndPush(); // it may still have a page of its own in tow
+		Partner->RemoveFromParent();
+	}
 }
 
 float UTldmScreen::GetPageWidth() const
@@ -187,8 +232,26 @@ void UTldmScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	TickGlass(InDeltaTime);
 	TickScrollEdges();
 
+	if (bExiting && PushDriver.IsStale())
+	{
+		RemoveFromParent(); // nobody is left to move this page out
+		return;
+	}
 	if (TransitionTime < 0.f)
 	{
+		return;
+	}
+	if (ActiveTransition == ETldmTransition::PushForward || ActiveTransition == ETldmTransition::PushBack)
+	{
+		// Building the new page takes one long frame. It must not swallow the start of the movement.
+		TransitionTime += FMath::Min(InDeltaTime, 1.f / 30.f);
+		const float Progress = TransitionTime / PushSeconds;
+		ApplyPush(PushStart * (1.f - EaseOutQuart(Progress)));
+		if (Progress >= 1.f)
+		{
+			TransitionTime = -1.f;
+			EndPush();
+		}
 		return;
 	}
 	TransitionTime += InDeltaTime;

@@ -159,12 +159,12 @@ ETldmTransition ATldmPlayerController::PickTransition(ETldmScreen From, ETldmScr
 	const int32 B = Depth(To);
 	if (B > A) { return ETldmTransition::SlideForward; }
 	if (B < A) { return ETldmTransition::SlideBack; }
-	// Between tabs, slide in the direction of the tab bar: a tab to the right slides in from the right.
+	// Tab pages lie side by side in the order of the tab bar, and the whole row moves.
 	const int32 TabA = UTldmNavBar::TabIndexOf(From);
 	const int32 TabB = UTldmNavBar::TabIndexOf(To);
 	if (TabA != INDEX_NONE && TabB != INDEX_NONE && TabA != TabB)
 	{
-		return TabB > TabA ? ETldmTransition::SlideForward : ETldmTransition::SlideBack;
+		return TabB > TabA ? ETldmTransition::PushForward : ETldmTransition::PushBack;
 	}
 	return ETldmTransition::Rise;
 }
@@ -798,10 +798,14 @@ void ATldmPlayerController::ShowScreen(ETldmScreen Screen, ETldmTransition Trans
 	// Let the old page animate out while the new one animates in on top of it.
 	OutgoingScreens.RemoveAll([](const TObjectPtr<UTldmScreen>& Old) { return !Old || !Old->IsInViewport(); });
 	UTldmScreen* Leaving = CurrentScreen;
+	const bool bPush = (Transition == ETldmTransition::PushForward || Transition == ETldmTransition::PushBack);
 	if (CurrentScreen)
 	{
 		OutgoingScreens.Add(CurrentScreen);
-		CurrentScreen->PlayExit(Transition);
+		if (!bPush) // in a push, the new page moves the old one along
+		{
+			CurrentScreen->PlayExit(Transition);
+		}
 		CurrentScreen = nullptr;
 	}
 
@@ -838,7 +842,14 @@ void ATldmPlayerController::ShowScreen(ETldmScreen Screen, ETldmTransition Trans
 	{
 		Widget->InitScreen(this);
 		Widget->AddToViewport(++ScreenZOrder);
-		Widget->PlayEnter(Transition);
+		if (bPush)
+		{
+			Widget->PlayPush(Leaving, Transition == ETldmTransition::PushForward);
+		}
+		else
+		{
+			Widget->PlayEnter(Transition);
+		}
 		CurrentScreen = Widget;
 	}
 
