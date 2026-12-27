@@ -24,7 +24,7 @@ ATldmPreviewStudio::ATldmPreviewStudio()
 
 	Capture = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("Capture"));
 	Capture->SetupAttachment(Root);
-	Capture->FOVAngle = 35.f;
+	Capture->FOVAngle = 2.f * FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(17.5f)) * ViewMargin)); // the model needs 35 degrees
 	Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
 	Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 	Capture->bCaptureEveryFrame = false;

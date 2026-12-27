@@ -29,7 +29,7 @@ Tex.GetDimensions(TexW, TexH);
 float2 InvTex = 1.0 / max(float2(TexW, TexH), 1.0);
 float2 Here = Parameters.SvPosition.xy;
 float Room = max((1.0 - T) * Edge.y * Edge.z - 1.0, 0.0);   // pixels left before the cut
-float Radius = 26.0 * Edge.z * T * T;
+float Radius = 30.0 * Edge.z * T * sqrt(T);
 float Turn = frac(52.9829189 * frac(dot(floor(Here), float2(0.06711056, 0.00583715)))) * 6.2831853;
 
 float3 Page = 0.0;
@@ -45,5 +45,5 @@ for (int i = 0; i < Taps; ++i)
 	Page += Texture2DSampleLevel(Tex, TexSampler, (Here + Off) * InvTex, 0).rgb * W;
 	Weight += W;
 }
-Page = lerp(Page / Weight, Flat.rgb, smoothstep(0.35, 1.0, T));
+Page = lerp(Page / Weight, Flat.rgb, smoothstep(0.25, 1.0, T));
 return float4(E.ToLinear(Page), saturate(T * 6.0));

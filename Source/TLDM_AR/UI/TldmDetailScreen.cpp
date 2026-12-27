@@ -83,7 +83,7 @@ UWidget* UTldmDetailScreen::MakeTurntable()
 
 	if (Studio && Studio->GetRenderTarget())
 	{
-		UImage* Preview = MakeSoftPicture(Studio->GetRenderTarget(), 600.f);
+		UImage* Preview = MakeSoftPicture(Studio->GetRenderTarget(), 600.f * ATldmPreviewStudio::ViewMargin, 540.f);
 		AddToOverlay(Stage, Preview, HAlign_Center, VAlign_Center, FMargin(10.f));
 	}
 
