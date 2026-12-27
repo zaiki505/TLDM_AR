@@ -18,6 +18,7 @@
 
 namespace
 {
+	constexpr float PageSide = 36.f; // left and right page margin
 	constexpr float PageGap = 44.f; // vertical rhythm between sections
 }
 
@@ -28,7 +29,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 	const int32 Featured = GI ? GI->GetFeaturedIndex() : INDEX_NONE;
 
 	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Bone());
-	UVerticalBox* Content = MakeScrollContent(Column, FMargin(36.f, 24.f, 36.f, 40.f + NavBarReserve));
+	UVerticalBox* Content = MakeScrollContent(Column, FMargin(PageSide, 24.f, PageSide, 40.f + NavBarReserve));
 
 	AddV(Content, MakeHeader());
 
@@ -61,7 +62,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 	// ---- The fleet ---------------------------------------------------------------
 	AddV(Content, MakeSectionHeader(TEXT("The fleet"), TEXT("Featured exhibits"), TEXT("See all"),
 		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::Collection); } }), FMargin(0.f, PageGap, 0.f, 18.f));
-	AddV(Content, MakeFleetStrip());
+	AddV(Content, MakeFleetStrip(), FMargin(-PageSide, 0.f)); // cards run off the edge of the screen instead of stopping at the margin
 
 	// ---- How it works ----------------------------------------------------------
 	AddV(Content, MakeSectionHeader(TEXT("How it works"), TEXT("Get your bearings")), FMargin(0.f, PageGap, 0.f, 18.f));
@@ -115,11 +116,7 @@ UWidget* UTldmHomeScreen::MakeHeroCard(int32 FeaturedIndex)
 	// Live turntable render of the featured exhibit.
 	if (PC && PC->GetStudio() && PC->GetStudio()->GetRenderTarget())
 	{
-		UImage* Preview = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-		FSlateBrush Brush;
-		Brush.SetResourceObject(PC->GetStudio()->GetRenderTarget());
-		Brush.ImageSize = FVector2D(520.f, 520.f);
-		Preview->SetBrush(Brush);
+		UImage* Preview = MakeSoftPicture(PC->GetStudio()->GetRenderTarget(), 520.f);
 		AddToOverlay(Hero, Preview, HAlign_Center, VAlign_Top, FMargin(12.f, 40.f, 12.f, 0.f));
 	}
 
@@ -147,9 +144,8 @@ UWidget* UTldmHomeScreen::MakeHeroCard(int32 FeaturedIndex)
 
 UWidget* UTldmHomeScreen::MakeFleetStrip()
 {
-	UScrollBox* Strip = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass());
+	UScrollBox* Strip = MakeScrollBox();
 	Strip->SetOrientation(Orient_Horizontal);
-	Strip->SetScrollBarVisibility(ESlateVisibility::Collapsed);
 
 	UHorizontalBox* Row = MakeHBox();
 	if (const UTldmGameInstance* GI = GetTldmGameInstance())
@@ -157,7 +153,7 @@ UWidget* UTldmHomeScreen::MakeFleetStrip()
 		const TArray<FTldmExhibit>& Exhibits = GI->GetExhibits();
 		for (int32 i = 0; i < Exhibits.Num(); ++i)
 		{
-			AddH(Row, MakeFleetCard(i, Exhibits[i]), FMargin(0.f, 0.f, 18.f, 0.f), false, VAlign_Top);
+			AddH(Row, MakeFleetCard(i, Exhibits[i]), FMargin(i == 0 ? PageSide : 0.f, 0.f, i == Exhibits.Num() - 1 ? PageSide : 18.f, 0.f), false, VAlign_Top);
 		}
 	}
 	Strip->AddChild(Row);

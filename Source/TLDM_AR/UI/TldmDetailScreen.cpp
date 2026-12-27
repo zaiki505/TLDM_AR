@@ -83,11 +83,7 @@ UWidget* UTldmDetailScreen::MakeTurntable()
 
 	if (Studio && Studio->GetRenderTarget())
 	{
-		UImage* Preview = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-		FSlateBrush Brush;
-		Brush.SetResourceObject(Studio->GetRenderTarget());
-		Brush.ImageSize = FVector2D(600.f, 600.f);
-		Preview->SetBrush(Brush);
+		UImage* Preview = MakeSoftPicture(Studio->GetRenderTarget(), 600.f);
 		AddToOverlay(Stage, Preview, HAlign_Center, VAlign_Center, FMargin(10.f));
 	}
 

@@ -27,6 +27,8 @@ class USpacer;
 class UOverlay;
 class UScrollBox;
 class UImage;
+class UMaterialInstanceDynamic;
+class UTexture;
 class UTldmTouchPad;
 class UTldmBackdropCapture;
 class UBackgroundBlur;
@@ -69,6 +71,16 @@ struct FTldmSegmented
 	bool bScrolling = false;
 	float PressY = 0.f;
 	float StartOffset = 0.f;
+};
+
+/** Progressive blur at the top and bottom of a scroll area. It grows in only when there is content past that edge. */
+struct FTldmScrollEdges
+{
+	TWeakObjectPtr<UScrollBox> Scroll;
+	TWeakObjectPtr<UWidget> Capture;
+	TWeakObjectPtr<UImage> Strips[2];                      // top, bottom
+	TWeakObjectPtr<UMaterialInstanceDynamic> Materials[2];
+	FLinearColor Page = FLinearColor(0.f, 0.f, 0.f, 0.f);
 };
 
 /**
@@ -166,6 +178,10 @@ protected:
 	UVerticalBox* MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background);
 	/** Scroll area that fills the column. Returns the inner column for content. */
 	UVerticalBox* MakeScrollContent(UVerticalBox* Column, const FMargin& InPadding);
+	/** Scroll box without a bar and without the engine's dark shadow lines at its ends. */
+	UScrollBox* MakeScrollBox();
+	/** A square picture whose edge blurs and fades into the card behind it. */
+	UImage* MakeSoftPicture(UTexture* Picture, float Size);
 	// ---- Glass and motion ------------------------------------------------
 	/**
 	 * Frosted glass panel: a real background blur (UBackgroundBlur) with a translucent tint
@@ -247,6 +263,7 @@ private:
 	/** True while a finger (or the mouse button) is down on this widget. */
 	bool IsHeldOver(const UWidget* Widget) const;
 	void TickSegmented(float DeltaTime);
+	void TickScrollEdges();
 	UWidget* BuildGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone, const FLinearColor& Tint);
 	void ApplyTransition(float Alpha);
 	float GetPageWidth() const;
@@ -259,6 +276,8 @@ private:
 	TArray<FTldmGlassBlur> GlassBlurs;
 	TArray<FTldmGlassPiece> GlassPieces;
 	TArray<TSharedPtr<FTldmSegmented>> SegmentedControls;
+	TArray<FTldmScrollEdges> ScrollEdges;
+	FLinearColor PageColor = FLinearColor(0.f, 0.f, 0.f, 0.f); // set by MakePageColumn
 	UPROPERTY() TObjectPtr<UWidget> EdgeShadow;
 
 	ETldmTransition ActiveTransition = ETldmTransition::None;

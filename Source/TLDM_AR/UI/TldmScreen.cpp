@@ -7,6 +7,7 @@
 #include "Core/TldmGameInstance.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateNoResource.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/BackgroundBlur.h"
 #include "Components/Border.h"
@@ -82,6 +83,7 @@ namespace
 
 	constexpr float PressScale = 0.92f;
 	constexpr float SegmentedHeight = 80.f;
+	constexpr float ScrollEdgeHeight = 64.f;
 
 	constexpr float GlassBlurStrength = 14.f;
 
@@ -183,6 +185,7 @@ void UTldmScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	TickSprings(InDeltaTime);
 	TickSegmented(InDeltaTime); // before the glass, which sends the lens to the material
 	TickGlass(InDeltaTime);
+	TickScrollEdges();
 
 	if (TransitionTime < 0.f)
 	{
@@ -909,6 +912,7 @@ void UTldmScreen::AddToOverlay(UOverlay* Overlay, UWidget* Child, EHorizontalAli
 
 UVerticalBox* UTldmScreen::MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background)
 {
+	PageColor = Background;
 	UBorder* BackgroundBox = MakeBox(Background, 0.f, FMargin(0.f));
 	AddToCanvas(Root, BackgroundBox, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
 
@@ -923,9 +927,33 @@ UVerticalBox* UTldmScreen::MakePageColumn(UCanvasPanel* Root, const FLinearColor
 
 UVerticalBox* UTldmScreen::MakeScrollContent(UVerticalBox* Column, const FMargin& InPadding)
 {
-	UScrollBox* Scroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass());
-	Scroll->SetScrollBarVisibility(ESlateVisibility::Collapsed);
-	AddV(Column, Scroll, FMargin(0.f), HAlign_Fill, true);
+	UScrollBox* Scroll = MakeScrollBox();
+	UOverlay* Area = MakeOverlay();
+	AddToOverlay(Area, Scroll, HAlign_Fill, VAlign_Fill);
+	AddV(Column, Area, FMargin(0.f), HAlign_Fill, true);
+
+	if (UMaterialInterface* Material = TldmGlass::LoadMaterial(TEXT("M_TldmEdge")))
+	{
+		FTldmScrollEdges& Edges = ScrollEdges.AddDefaulted_GetRef();
+		Edges.Scroll = Scroll;
+		Edges.Page = PageColor;
+		// The page as drawn so far, for the two strips. The navigation bar takes its own, later copy.
+		UTldmBackdropCapture* Capture = WidgetTree->ConstructWidget<UTldmBackdropCapture>(UTldmBackdropCapture::StaticClass());
+		Capture->SetVisibility(ESlateVisibility::Collapsed);
+		AddToOverlay(Area, Capture, HAlign_Fill, VAlign_Fill);
+		Edges.Capture = Capture;
+		for (int32 i = 0; i < 2; ++i)
+		{
+			UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
+			UImage* Strip = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+			Strip->SetBrushFromMaterial(Instance);
+			Strip->SetDesiredSizeOverride(FVector2D(1.f, ScrollEdgeHeight));
+			Strip->SetVisibility(ESlateVisibility::Collapsed);
+			AddToOverlay(Area, Strip, HAlign_Fill, i == 0 ? VAlign_Top : VAlign_Bottom);
+			Edges.Strips[i] = Strip;
+			Edges.Materials[i] = Instance;
+		}
+	}
 
 	UVerticalBox* Content = MakeVBox();
 	if (UScrollBoxSlot* NewSlot = Cast<UScrollBoxSlot>(Scroll->AddChild(Content)))
@@ -933,6 +961,75 @@ UVerticalBox* UTldmScreen::MakeScrollContent(UVerticalBox* Column, const FMargin
 		NewSlot->SetPadding(InPadding);
 	}
 	return Content;
+}
+
+UScrollBox* UTldmScreen::MakeScrollBox()
+{
+	UScrollBox* Scroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass());
+	Scroll->SetScrollBarVisibility(ESlateVisibility::Collapsed);
+	FScrollBoxStyle Style = Scroll->GetWidgetStyle();
+	Style.SetTopShadowBrush(FSlateNoResource());
+	Style.SetBottomShadowBrush(FSlateNoResource());
+	Style.SetLeftShadowBrush(FSlateNoResource());
+	Style.SetRightShadowBrush(FSlateNoResource());
+	Scroll->SetWidgetStyle(Style);
+	return Scroll;
+}
+
+void UTldmScreen::TickScrollEdges()
+{
+	const bool bBlur = TldmGlass::ShouldBend();
+	for (const FTldmScrollEdges& Edges : ScrollEdges)
+	{
+		const UScrollBox* Scroll = Edges.Scroll.Get();
+		if (!Scroll)
+		{
+			continue;
+		}
+		const float Offset = Scroll->GetScrollOffset();
+		const float Hidden[2] = { Offset, Scroll->GetScrollOffsetOfEnd() - Offset }; // content past the top and the bottom
+		bool bAny = false;
+		for (int32 i = 0; i < 2; ++i)
+		{
+			UImage* Strip = Edges.Strips[i].Get();
+			UMaterialInstanceDynamic* Material = Edges.Materials[i].Get();
+			if (!Strip || !Material)
+			{
+				continue;
+			}
+			const float Amount = FMath::Clamp(Hidden[i] / ScrollEdgeHeight, 0.f, 1.f);
+			const bool bShow = Amount > 0.01f;
+			bAny |= bShow;
+			Strip->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+			if (bShow)
+			{
+				Strip->SetRenderOpacity(Amount);
+				const float Scale = Scroll->GetCachedGeometry().GetAccumulatedLayoutTransform().GetScale();
+				Material->SetVectorParameterValue(TEXT("Edge"), FLinearColor(i == 0 ? -1.f : 1.f, ScrollEdgeHeight, Scale, bBlur ? 1.f : 0.f));
+				Material->SetVectorParameterValue(TEXT("Flat"), TldmGlass::ToDisplay(Edges.Page));
+			}
+		}
+		if (UWidget* Capture = Edges.Capture.Get())
+		{
+			Capture->SetVisibility(bAny && bBlur ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+	}
+}
+
+UImage* UTldmScreen::MakeSoftPicture(UTexture* Picture, float Size)
+{
+	UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+	FSlateBrush Brush;
+	Brush.SetResourceObject(Picture);
+	if (UMaterialInterface* Material = TldmGlass::LoadMaterial(TEXT("M_TldmSoftPicture")))
+	{
+		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
+		Instance->SetTextureParameterValue(TEXT("Picture"), Picture);
+		Brush.SetResourceObject(Instance);
+	}
+	Brush.ImageSize = FVector2D(Size, Size);
+	Image->SetBrush(Brush);
+	return Image;
 }
 
 UWidget* UTldmScreen::MakeChip(const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, int32 Size)
