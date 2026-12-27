@@ -13,8 +13,8 @@ namespace
 {
 	constexpr int32 RenderSize = 640;
 	constexpr float AutoRotateSpeed = 14.f; // deg/s
-	/** Unlit, so one even colour. The camera brightens it to about (83, 114, 154) on screen. */
-	const FLinearColor BackdropColor(0.0134f, 0.0248f, 0.0564f);
+	/** Unlit, so one even colour. It shows as about (83, 114, 154) on screen. */
+	const FLinearColor BackdropColor(0.062f, 0.0885f, 0.15f);
 }
 
 ATldmPreviewStudio::ATldmPreviewStudio()
@@ -50,6 +50,7 @@ void ATldmPreviewStudio::PostInitializeComponents()
 	RenderTarget = NewObject<UTextureRenderTarget2D>(this);
 	RenderTarget->ClearColor = TldmColors::Navy();
 	RenderTarget->InitCustomFormat(RenderSize, RenderSize, PF_B8G8R8A8, false);
+	RenderTarget->TargetGamma = 1.f; // the texture itself stores sRGB. Without this the picture is brightened twice and grey paint looks white.
 	RenderTarget->UpdateResourceImmediate(true);
 	Capture->TextureTarget = RenderTarget;
 
@@ -96,8 +97,8 @@ void ATldmPreviewStudio::FrameCamera(ETldmModelKind Kind)
 	// Three-quarter view from slightly above. Longer or wider models need the camera further back.
 	const bool bShip = Kind == ETldmModelKind::Ship;
 	const bool bPlane = Kind == ETldmModelKind::Plane;
-	const FVector Target(0.f, 0.f, bShip ? 12.f : (bPlane ? 17.f : 16.f));
-	const float Distance = bShip ? 135.f : (bPlane ? 150.f : 105.f);
+	const FVector Target(0.f, 0.f, bShip ? 9.f : (bPlane ? 9.f : 10.f));
+	const float Distance = bShip ? 148.f : (bPlane ? 160.f : 142.f);
 	const FVector ViewDir = FVector(-1.f, 0.f, 0.42f).GetSafeNormal();
 	const FVector CameraLocation = Target + ViewDir * Distance;
 	const FRotator LookAt = (Target - CameraLocation).Rotation();

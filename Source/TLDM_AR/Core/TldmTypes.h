@@ -30,14 +30,24 @@ enum class ETldmARMode : uint8
 	Operate
 };
 
-/** Short audio cues. The team's sound files are loaded from /Game/Audio (see docs/AUDIO.md). */
+/** Short audio cues, loaded from /Game/Audio (see docs/AUDIO.md). */
 UENUM(BlueprintType)
 enum class ETldmSound : uint8
 {
 	Success,   // correct answer, checkpoint reached, mission complete
 	Failure,   // wrong answer, mission time out
 	Unlock,    // level unlocked, new skin unlocked
-	Reveal     // hidden hotspot found
+	Reveal,    // hidden hotspot found
+	Sonar      // the patrol vessel's sonar ping
+};
+
+/** Sounds that share one volume slider in Settings. */
+enum class ETldmVolume : uint8
+{
+	Music,     // ambient music
+	Vehicles,  // engines, rotor and sonar
+	Effects,   // cues for answers, pins, missions and unlocks
+	Count
 };
 
 /** Simplified tracking state shown in the HUD badge. */
@@ -214,7 +224,7 @@ struct FTldmMission
 /**
  * A colour scheme unlocked by a vehicle's own points (Level 2 finds and answers plus its Level 3 mission).
  * Placeholder models are recoloured with Primary and Secondary.
- * Blender models use Materials[exhibit id] if set, otherwise a "SkinColor" vector parameter on their materials.
+ * Blender models use Materials[exhibit id] if set, otherwise the skin parameters of M_TldmVehicle.
  */
 USTRUCT(BlueprintType)
 struct FTldmSkin
@@ -228,6 +238,10 @@ struct FTldmSkin
 	/** Hex colours such as "#5A6470". Empty keeps the model's own colours. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") FString Primary;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") FString Secondary;
+	/** 0 to 1. At 1 the two colours form a camouflage pattern on Blender models. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") float Camouflage = 0.f;
+	/** 0 to 1. How metallic the paint looks on Blender models. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") float Metallic = 0.f;
 	/** Optional material per exhibit id for Blender models, e.g. "westland-wasp": "/Game/Models/MI_Wasp_Gold.MI_Wasp_Gold". */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skin") TMap<FString, FString> Materials;
 
@@ -242,6 +256,20 @@ struct FTldmSkin
 	}
 	bool GetPrimary(FLinearColor& Out) const { return ParseHex(Primary, Out); }
 	bool GetSecondary(FLinearColor& Out) const { return ParseHex(Secondary, Out); }
+};
+
+/** A separate mesh that the app turns around its own origin. */
+USTRUCT(BlueprintType)
+struct FTldmModelPart
+{
+	GENERATED_BODY()
+
+	/** "Rotor", "TailRotor", "Propeller", "Flaps", "Radar" or "Gun". Decides how it moves. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") FString Role;
+	/** For example /Game/Models/SM_Wasp_Rotor.SM_Wasp_Rotor. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") FString MeshPath;
+	/** Where the part turns, in the main mesh's own centimetres (before meshScale and meshOffset). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") FVector Pivot = FVector::ZeroVector;
 };
 
 /** One museum exhibit. Loaded from Content/Data/Exhibits.json. */
@@ -270,9 +298,8 @@ struct FTldmExhibit
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") FVector MeshOffset = FVector::ZeroVector;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") FRotator MeshRotation = FRotator::ZeroRotator;
 
-	/** Optional. A separate rotor mesh that spins, e.g. /Game/Models/SM_Wasp_Rotor.SM_Wasp_Rotor. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") FString RotorMeshPath;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") FVector RotorOffset = FVector::ZeroVector;
+	/** Parts that move on their own, such as rotors, propellers, flaps, the radar and the gun. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") TArray<FTldmModelPart> MovingParts;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Exhibit") TArray<FTldmHotspot> Hotspots;
 

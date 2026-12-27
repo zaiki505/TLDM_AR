@@ -15,3 +15,4 @@
 *.ini text eol=crlf
 *.json text eol=lf
 *.md text eol=lf
+Tools/Models/source/*.png filter=lfs diff=lfs merge=lfs -text

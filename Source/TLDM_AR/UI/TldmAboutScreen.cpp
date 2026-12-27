@@ -99,8 +99,8 @@ UWidget* UTldmAboutScreen::MakeCategoryRow(const FString& Icon, const FString& T
 	{
 		AddH(Row, Arrow);
 	}
-	return Springy(MakeButton(Row, TldmColors::Paper(), 28.f, FMargin(24.f, 22.f),
-		[PC, Page]() { if (PC) { PC->OpenAboutPage(Page); } }));
+	return MakeButton(Row, TldmColors::Paper(), 28.f, FMargin(24.f, 22.f),
+		[PC, Page]() { if (PC) { PC->OpenAboutPage(Page); } });
 }
 
 void UTldmAboutScreen::BuildProfile(UVerticalBox* Content)
@@ -297,16 +297,48 @@ UWidget* UTldmAboutScreen::MakeSettings()
 
 	// Sound
 	AddV(Box, MakeText(TEXT("Sound"), 24, TldmColors::Heading(), true));
-	AddV(Box, MakeText(TEXT("Short cues for right answers, missions and unlocks, plus quiet ambient music."), 20, TldmColors::Muted()),
+	AddV(Box, MakeText(TEXT("Turn all sound on or off, or set the volume of each kind below."), 20, TldmColors::Muted()),
 		FMargin(0.f, 4.f, 0.f, 14.f));
+	UVerticalBox* Sliders = MakeVBox();
+	TWeakObjectPtr<UVerticalBox> WeakSliders(Sliders);
+	auto ShowSliders = [WeakSliders](bool bSoundOn)
+	{
+		// With sound off the sliders stay in view, faded, and keep their values.
+		if (WeakSliders.IsValid())
+		{
+			WeakSliders->SetRenderOpacity(bSoundOn ? 1.f : 0.4f);
+			WeakSliders->SetVisibility(bSoundOn ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::HitTestInvisible);
+		}
+	};
 	AddV(Box, MakeSegmented({ FString(), FString() }, { TEXT("On"), TEXT("Off") }, (GI && GI->IsSoundEnabled()) ? 0 : 1, TldmColors::Paper(),
-		[GI](int32 Index)
+		[GI, ShowSliders](int32 Index)
 		{
 			if (GI && GI->IsSoundEnabled() != (Index == 0))
 			{
 				GI->SetSoundEnabled(Index == 0);
 			}
+			ShowSliders(Index == 0);
 		}));
+	auto AddSlider = [this, GI, Sliders](ETldmVolume Group, const TCHAR* Title, const TCHAR* Body)
+	{
+		AddV(Sliders, MakeSlider(Title, Body, GI ? GI->GetVolume(Group) : 1.f, TldmColors::Paper(),
+			[GI, Group](float Value, bool bDone)
+			{
+				if (GI)
+				{
+					GI->SetVolume(Group, Value, bDone);
+					if (bDone)
+					{
+						GI->PreviewVolume(Group);
+					}
+				}
+			}), FMargin(0.f, 18.f, 0.f, 0.f));
+	};
+	AddSlider(ETldmVolume::Music, TEXT("Background music"), TEXT("The quiet music that plays on every page."));
+	AddSlider(ETldmVolume::Vehicles, TEXT("Vehicle sounds"), TEXT("Engines, rotor and sonar."));
+	AddSlider(ETldmVolume::Effects, TEXT("Sound effects"), TEXT("Answers, pins, missions and unlocks."));
+	ShowSliders(GI && GI->IsSoundEnabled());
+	AddV(Box, Sliders, FMargin(0.f, 6.f, 0.f, 0.f));
 
 	AddV(Box, MakeSizeBox(MakeBox(TldmColors::Line(), 0.f, FMargin(0.f)), 0.f, 2.f), FMargin(0.f, 28.f));
 

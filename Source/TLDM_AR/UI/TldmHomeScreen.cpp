@@ -19,6 +19,7 @@
 namespace
 {
 	constexpr float PageSide = 36.f; // left and right page margin
+	constexpr float StripRoom = 8.f; // above and below the cards, which wobble when they are pressed
 	constexpr float PageGap = 44.f; // vertical rhythm between sections
 }
 
@@ -62,7 +63,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 	// ---- The fleet ---------------------------------------------------------------
 	AddV(Content, MakeSectionHeader(TEXT("The fleet"), TEXT("Featured exhibits"), TEXT("See all"),
 		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::Collection); } }), FMargin(0.f, PageGap, 0.f, 18.f));
-	AddV(Content, MakeFleetStrip(), FMargin(-PageSide, 0.f)); // cards run off the edge of the screen instead of stopping at the margin
+	AddV(Content, MakeFleetStrip(), FMargin(-PageSide, -StripRoom)); // cards run off the edge of the screen instead of stopping at the margin
 
 	// ---- How it works ----------------------------------------------------------
 	AddV(Content, MakeSectionHeader(TEXT("How it works"), TEXT("Get your bearings")), FMargin(0.f, PageGap, 0.f, 18.f));
@@ -153,7 +154,7 @@ UWidget* UTldmHomeScreen::MakeFleetStrip()
 		const TArray<FTldmExhibit>& Exhibits = GI->GetExhibits();
 		for (int32 i = 0; i < Exhibits.Num(); ++i)
 		{
-			AddH(Row, MakeFleetCard(i, Exhibits[i]), FMargin(i == 0 ? PageSide : 0.f, 0.f, i == Exhibits.Num() - 1 ? PageSide : 18.f, 0.f), false, VAlign_Top);
+			AddH(Row, MakeFleetCard(i, Exhibits[i]), FMargin(i == 0 ? PageSide : 0.f, StripRoom, i == Exhibits.Num() - 1 ? PageSide : 18.f, StripRoom), false, VAlign_Top);
 		}
 	}
 	Strip->AddChild(Row);
@@ -213,12 +214,12 @@ void UTldmHomeScreen::RefreshUpdateBanner()
 	UHorizontalBox* Buttons = MakeHBox();
 	AddH(Buttons, MakeGlassButton(MakeIconButton(TEXT("download"), TEXT("Download"), 21, 30.f, TldmColors::Clear(), TldmColors::White(), FMargin(22.f, 12.f), 999.f,
 		[GI]() { GI->OpenUpdateDownload(); }), 999.f, TldmColors::BrassTint(), BrassGlass()));
-	AddH(Buttons, Springy(MakeTextButton(TEXT("Later"), 21, TldmColors::Clear(), TldmColors::BrassDark(), FMargin(22.f, 12.f), 999.f,
+	AddH(Buttons, MakeTextButton(TEXT("Later"), 21, TldmColors::Clear(), TldmColors::BrassDark(), FMargin(22.f, 12.f), 999.f,
 		[this, GI]()
 		{
 			GI->bUpdateBannerDismissed = true;
 			RefreshUpdateBanner();
-		})), FMargin(8.f, 0.f, 0.f, 0.f));
+		}), FMargin(8.f, 0.f, 0.f, 0.f));
 	AddV(Text, Buttons, FMargin(0.f), HAlign_Left);
 	AddH(Row, Text, FMargin(20.f, 0.f, 0.f, 0.f), true, VAlign_Top);
 	AddV(BannerSlot, MakeOutlineBox(TldmColors::BrassTint(), TldmColors::Brass(), 26.f, FMargin(24.f), Row), FMargin(0.f, 28.f, 0.f, 0.f));

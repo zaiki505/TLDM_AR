@@ -3,7 +3,6 @@
 #include "CoreMinimal.h"
 #include "UObject/WeakObjectPtr.h"
 
-class UButton;
 class UImage;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -42,7 +41,6 @@ struct FTldmGlassPiece
 	ETldmGlassKind Kind = ETldmGlassKind::Control;
 	FLinearColor Tint = FLinearColor(0.f, 0.f, 0.f, 0.f);  // alpha is the strength
 	FLinearColor Page = FLinearColor(0.f, 0.f, 0.f, 0.f);  // alpha 1: glass on a plain page of this colour
-	TWeakObjectPtr<UButton> Button;                         // lifts and glows while this button is held
 	FTldmGlassSpring Glow;
 	FVector2D Touch = FVector2D::ZeroVector;
 
@@ -118,4 +116,10 @@ namespace TldmGlass
 	int32& TestMode();
 	/** How a bar leans toward the finger: longer along the pull, thinner across it, as a drop would. */
 	void Lean(const FVector2D& Local, const FVector2D& Size, FVector2D& OutScale, FVector2D& OutOffset);
+	/**
+	 * How a held button gives way: it lifts (a large card sinks a little instead), and a pull stretches it like a
+	 * drop, longer along the pull and thinner across it, while its far side stays behind. Pull runs from the point
+	 * where the finger went down.
+	 */
+	void Stretch(const FVector2D& Pull, const FVector2D& Size, FVector2D& OutScale, FVector2D& OutOffset);
 }

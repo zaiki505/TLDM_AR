@@ -10,6 +10,7 @@ class UStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class APlayerController;
+class UAudioComponent;
 
 /**
  * One interactive vehicle placed in AR (or shown in the preview turntable).
@@ -145,7 +146,8 @@ private:
 	UMaterialInstanceDynamic* GetColorMaterial(const FLinearColor& Color);
 	/** Default colour, or the skin's primary / secondary colour when a skin sets one. */
 	FLinearColor Skinned(const FLinearColor& Default, bool bPrimary) const;
-	void ApplySkinToCustomMesh(UStaticMeshComponent* Body);
+	/** Paints every part of a Blender model with the current skin. */
+	void ApplySkinToCustomMesh(const TArray<UStaticMeshComponent*>& Meshes);
 	void StopPartAnimation();
 	void TickPartAnimation(float DeltaSeconds);
 	UStaticMeshComponent* AddMarkerPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
@@ -168,12 +170,19 @@ private:
 	void TickMovement(float DeltaSeconds);
 	void TickPlaneMovement(float DeltaSeconds);
 	void TickHotspots(float DeltaSeconds);
+	/** Engine loop: pitch and volume follow the rotor, the throttle and the speed. Silent when Sound is off. */
+	void TickEngineSound(float DeltaSeconds);
 
 	// Fixed hierarchy
 	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<USceneComponent> AnchorRoot;
 	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<USceneComponent> ModelPivot;
 	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<USceneComponent> SimRoot;
 	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<UStaticMeshComponent> BaseDisc;
+
+	/** Engine loop for this kind of vehicle. Null in the exhibit page preview, or when the sound file is missing. */
+	UPROPERTY() TObjectPtr<UAudioComponent> EngineAudio;
+	float EngineVolume = 0.f;
+	float EngineEffort = 0.f;   // 0 idle .. 1 full power, smoothed
 
 	// Moving sub-parts (may be null depending on model kind)
 	UPROPERTY() TObjectPtr<USceneComponent> RotorPivot;

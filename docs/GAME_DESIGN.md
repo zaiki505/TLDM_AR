@@ -87,12 +87,13 @@ Any step can also use `holdSeconds`. Tune `timeLimit` after testing with visitor
 Skins are listed once in `Exhibits.json` under `skins` and offered on every exhibit. Each exhibit unlocks them with its own points. The first one should need 0 points.
 
 ```json
-{ "id": "gold", "name": "Gold", "points": 1200, "primary": "#C9A24A", "secondary": "#2A2A2A",
-  "materials": { "westland-wasp": "/Game/Models/MI_Wasp_Gold.MI_Wasp_Gold" } }
+{ "id": "gold", "name": "Gold", "points": 1200, "primary": "#C9A24A", "secondary": "#2A2A2A", "metallic": 0.6,
+  "materials": {} }
 ```
 
-- Placeholder models: `primary` recolours the hull or body, `secondary` the superstructure, stores or cheatline.
-- Blender models: if `materials` has an entry for the exhibit id, that material replaces every slot on the mesh. Otherwise any material with a vector parameter named `SkinColor` is tinted with `primary`. Materials without that parameter keep their look.
+- `primary` recolours the hull or body, `secondary` the superstructure, torpedo or cheatline. Markings, glass, tyres and engines keep their own colours.
+- `camouflage` (0 to 1) mixes both colours in a camouflage pattern. `metallic` (0 to 1) makes the paint look like metal.
+- `materials` can name a different material for one exhibit id. It then replaces the vehicle's own material for that skin.
 - Visitors choose a skin on the exhibit page, which also previews it on the turntable, or tap the Skin button in AR to switch to the next unlocked skin on the placed model.
 
 ## Saved progress

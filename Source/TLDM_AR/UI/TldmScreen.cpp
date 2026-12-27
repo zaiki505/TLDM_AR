@@ -82,7 +82,9 @@ namespace
 	/** The page underneath moves a little the other way, which reads as depth (parallax). */
 	constexpr float UnderParallax = 0.28f;
 
-	constexpr float PressScale = 0.92f;
+	constexpr float ElasticStiffness = 420.f;
+	constexpr float ElasticDamping = 16.f;    // about 0.4 of critical: two or three visible swings
+	constexpr float ElasticMinHold = 0.09f;   // seconds, so that a quick tap still shows
 	constexpr float SegmentedHeight = 80.f;
 	constexpr float ScrollEdgeHeight = 72.f;
 
@@ -241,6 +243,7 @@ void UTldmScreen::ApplyTransition(float Alpha)
 void UTldmScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	TickElastic(InDeltaTime);
 	TickSprings(InDeltaTime);
 	TickSegmented(InDeltaTime); // before the glass, which sends the lens to the material
 	TickGlass(InDeltaTime);
@@ -366,14 +369,6 @@ void UTldmScreen::TickSprings(float DeltaTime)
 		{
 			continue;
 		}
-		// A press spring must never stay squashed if the button lost its press without a release event.
-		if (const UButton* Button = Cast<UButton>(Widget))
-		{
-			if (State.ScaleTarget.X < 1.f && Button->GetVisibility() != ESlateVisibility::HitTestInvisible && !Button->IsPressed())
-			{
-				State.ScaleTarget = FVector2D(1.f, 1.f);
-			}
-		}
 		for (int32 i = 0; i < Steps; ++i)
 		{
 			State.ScaleVelocity += ((State.ScaleTarget - State.Scale) * State.Stiffness - State.ScaleVelocity * State.Damping) * Dt;
@@ -399,27 +394,113 @@ void UTldmScreen::TickSprings(float DeltaTime)
 	}
 }
 
-UButton* UTldmScreen::Springy(UButton* Button)
+void UTldmScreen::ReleaseElastic(UWidget* Visual, const FVector2D& Size)
 {
-	if (!Button)
+	if (!Visual)
 	{
-		return Button;
+		return;
 	}
-	TWeakObjectPtr<UButton> Weak(Button);
-	UTldmClickProxy* Proxy = NewObject<UTldmClickProxy>(this);
-	Proxy->OnPress = [this, Weak]()
+	SetSpringTarget(Visual, FVector2D(1.f, 1.f));
+	// The sides swing against each other by about this many units, whatever the size of the button.
+	constexpr float Swing = 5.f;
+	const float Speed = FMath::Sqrt(ElasticStiffness);
+	KickSpring(Visual, FVector2D(-FMath::Min(Swing / FMath::Max(Size.X, 1.0), 0.05), FMath::Min(Swing / FMath::Max(Size.Y, 1.0), 0.05)) * Speed);
+	if (FTldmGlassPiece* Glass = FindGlass(Visual))
 	{
-		SetSpringTarget(Weak.Get(), FVector2D(PressScale, PressScale));
-	};
-	Proxy->OnRelease = [this, Weak]()
+		Glass->Glow.Target = 0.f;
+	}
+}
+
+void UTldmScreen::TickElastic(float DeltaTime)
+{
+	Elastics.RemoveAll([](const FTldmElastic& Entry) { return !Entry.Button.IsValid() || !Entry.Visual.IsValid(); });
+	for (FTldmElastic& Entry : Elastics)
 	{
-		SetSpringTarget(Weak.Get(), FVector2D(1.f, 1.f));
-		KickSpring(Weak.Get(), FVector2D(0.9f, 0.9f));
-	};
-	Proxies.Add(Proxy);
-	Button->OnPressed.AddDynamic(Proxy, &UTldmClickProxy::HandlePress);
-	Button->OnReleased.AddDynamic(Proxy, &UTldmClickProxy::HandleRelease);
-	return Button;
+		if (!Entry.bHeld)
+		{
+			continue;
+		}
+		UWidget* Visual = Entry.Visual.Get();
+		UButton* Button = Entry.Button.Get();
+		const FGeometry& Geometry = Visual->GetCachedGeometry();
+		const FVector2D Size(Geometry.GetLocalSize());
+		const FTldmSpringState& Spring = FindOrAddSpring(Visual);
+		const FVector2D Scale = Spring.Scale;
+		const FVector2D Offset = Spring.Offset;
+		// The button's own stretch must not move the point that causes it, so everything is measured on the button at rest.
+		auto AtRest = [&](const FVector2D& Screen)
+		{
+			return (FVector2D(Geometry.AbsoluteToLocal(Screen)) - Size * 0.5) * Scale + Offset + Size * 0.5;
+		};
+		const FVector2D Place = FVector2D(Geometry.LocalToAbsolute(Size * 0.5))
+			/ FMath::Max(static_cast<double>(Geometry.GetAccumulatedLayoutTransform().GetScale()), 0.01) - Offset;
+
+		// ---- Where is the finger? ----
+		const FSlateApplication& Slate = FSlateApplication::Get();
+		const TSharedPtr<const FSlateUser> User = Slate.GetCursorUser();
+		bool bDown = false;
+		FVector2D At = FVector2D::ZeroVector;
+		if (User.IsValid() && !(Entry.bTracking && Entry.Finger == INDEX_NONE))
+		{
+			for (int32 Finger = 0; Finger < 10 && !bDown; ++Finger)
+			{
+				const FVector2D Screen(User->GetPointerPosition(Finger));
+				if (Screen.IsZero() || (Entry.bTracking && Finger != Entry.Finger)) // zero: this finger is not down
+				{
+					continue;
+				}
+				At = AtRest(Screen);
+				const float Slack = 28.f; // for thumbs
+				if (Entry.bTracking || (At.X > -Slack && At.Y > -Slack && At.X < Size.X + Slack && At.Y < Size.Y + Slack))
+				{
+					bDown = true;
+					Entry.Finger = Finger;
+				}
+			}
+		}
+		if (!bDown && Entry.Finger == INDEX_NONE && Slate.GetPressedMouseButtons().Contains(EKeys::LeftMouseButton))
+		{
+			bDown = true;
+			At = AtRest(FVector2D(Slate.GetCursorPos()));
+		}
+		if (bDown && !Entry.bTracking)
+		{
+			Entry.bTracking = true;
+			Entry.Press = At;
+			Entry.Place = Place;
+		}
+
+		Entry.Held += DeltaTime;
+		// When the button moves on the screen, the page is scrolling or leaving, and the finger is no longer about it.
+		const bool bMoved = Entry.bTracking && FVector2D::Distance(Place, Entry.Place) > 8.0;
+		if (bMoved || (!bDown && Entry.Held >= ElasticMinHold))
+		{
+			// A quick flick leaves the button before it hears of the move, and then it goes on calling itself pressed.
+			if (Button->IsPressed())
+			{
+				if (const TSharedPtr<SWidget> SlateButton = Button->GetCachedWidget())
+				{
+					SlateButton->OnMouseCaptureLost(FCaptureLostEvent(0, 0)); // makes it let go, so the next press counts as new
+				}
+			}
+			Entry.bHeld = false;
+			ReleaseElastic(Visual, Size);
+			continue;
+		}
+
+		FVector2D TargetScale, TargetOffset;
+		TldmGlass::Stretch(bDown ? At - Entry.Press : FVector2D::ZeroVector, Size, TargetScale, TargetOffset);
+		SetSpringTarget(Visual, TargetScale, TargetOffset);
+		FTldmGlassPiece* Glass = FindGlass(Visual);
+		if (Glass)
+		{
+			Glass->Glow.Target = 1.f;
+			if (bDown)
+			{
+				Glass->Touch = At - Size * 0.5;
+			}
+		}
+	}
 }
 
 UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget)
@@ -429,6 +510,7 @@ UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget)
 	if (ClickTarget)
 	{
 		ClickTarget->SetVisibility(ESlateVisibility::HitTestInvisible); // The pad takes the input instead.
+		Elastics.RemoveAll([ClickTarget](const FTldmElastic& Entry) { return Entry.Button.Get() == ClickTarget; });
 	}
 
 	TWeakObjectPtr<UWidget> WeakVisual(Visual);
@@ -439,9 +521,7 @@ UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget)
 	Pad->OnPad = [this, WeakVisual, WeakButton, PressPoint](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
 	{
 		UWidget* Target = WeakVisual.Get();
-		// Lifts by the same few units whatever its size, so a small button grows more in proportion.
-		const float Longer = FMath::Max(static_cast<float>(Size.GetMax()), 1.f);
-		const float Lift = 1.f + FMath::Clamp(12.f / Longer, 0.03f, 0.13f);
+		FVector2D Scale, Offset;
 		FTldmGlassPiece* Glass = FindGlass(Target);
 		if (Glass)
 		{
@@ -451,28 +531,20 @@ UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget)
 		{
 		case ETldmPadEvent::Pressed:
 			*PressPoint = Local;
-			SetSpringTarget(Target, FVector2D(Lift, Lift));
+			SetSpringFeel(Target, ElasticStiffness, ElasticDamping);
+			TldmGlass::Stretch(FVector2D::ZeroVector, Size, Scale, Offset);
+			SetSpringTarget(Target, Scale, Offset);
 			if (Glass) { Glass->Glow.Target = 1.f; }
 			break;
 
 		case ETldmPadEvent::Moved:
-		{
-			// Stretch along the drag, thin out across it, and lean toward the finger, like a drop of liquid.
-			const FVector2D Drag = Local - *PressPoint;
-			const float Length = static_cast<float>(Drag.Size());
-			const FVector2D Dir = Length > 1.f ? Drag / Length : FVector2D::ZeroVector;
-			const float Stretch = FMath::Clamp(Length / 160.f, 0.f, 1.f) * 0.16f;
-			const float AX = static_cast<float>(FMath::Abs(Dir.X));
-			const float AY = static_cast<float>(FMath::Abs(Dir.Y));
-			const FVector2D Scale(Lift + Stretch * AX - Stretch * 0.5f * AY, Lift + Stretch * AY - Stretch * 0.5f * AX);
-			SetSpringTarget(Target, Scale, Dir * FMath::Min(Length * 0.22f, 24.f));
+			TldmGlass::Stretch(Local - *PressPoint, Size, Scale, Offset);
+			SetSpringTarget(Target, Scale, Offset);
 			break;
-		}
 
 		case ETldmPadEvent::Released:
 		{
-			SetSpringTarget(Target, FVector2D(1.f, 1.f));
-			if (Glass) { Glass->Glow.Target = 0.f; }
+			ReleaseElastic(Target, Size);
 			// Counts as a tap if the finger lifts over the button, with some slack for thumbs.
 			const float Slack = 28.f;
 			const bool bInside = Local.X > -Slack && Local.Y > -Slack && Local.X < Size.X + Slack && Local.Y < Size.Y + Slack;
@@ -597,39 +669,13 @@ UWidget* UTldmScreen::MakePageGlass(UWidget* Content, float Radius, const FLinea
 UWidget* UTldmScreen::MakeGlassButton(UButton* Button, float Radius, const FLinearColor& Page, const FLinearColor& Tint)
 {
 	UWidget* Root = MakePageGlass(Button, Radius, Page, Tint);
-	SetSpringFeel(Root, 480.f, 22.f);
-	if (FTldmGlassPiece* Glass = FindGlass(Root))
+	for (FTldmElastic& Entry : Elastics)
 	{
-		Glass->Button = Button;
+		if (Entry.Button.Get() == Button)
+		{
+			Entry.Visual = Root; // the glass moves, and the button inside it moves along
+		}
 	}
-	TWeakObjectPtr<UWidget> Weak(Root);
-	UTldmClickProxy* Proxy = NewObject<UTldmClickProxy>(this);
-	Proxy->OnPress = [this, Weak]()
-	{
-		UWidget* Target = Weak.Get();
-		if (!Target)
-		{
-			return;
-		}
-		const float Longer = FMath::Max(static_cast<float>(Target->GetCachedGeometry().GetLocalSize().GetMax()), 1.f);
-		const float Lift = 1.f + FMath::Clamp(12.f / Longer, 0.02f, 0.13f);
-		SetSpringTarget(Target, FVector2D(Lift, Lift));
-		if (FTldmGlassPiece* Glass = FindGlass(Target))
-		{
-			Glass->Glow.Target = 1.f;
-		}
-	};
-	Proxy->OnRelease = [this, Weak]()
-	{
-		SetSpringTarget(Weak.Get(), FVector2D(1.f, 1.f));
-		if (FTldmGlassPiece* Glass = FindGlass(Weak.Get()))
-		{
-			Glass->Glow.Target = 0.f;
-		}
-	};
-	Proxies.Add(Proxy);
-	Button->OnPressed.AddDynamic(Proxy, &UTldmClickProxy::HandlePress);
-	Button->OnReleased.AddDynamic(Proxy, &UTldmClickProxy::HandleRelease);
 	return Root;
 }
 
@@ -666,48 +712,11 @@ void UTldmScreen::ShowPanel(UWidget* Panel, bool bShow, ESlateVisibility ShownAs
 	}
 }
 
-bool UTldmScreen::IsHeldOver(const UWidget* Widget) const
-{
-	const FSlateApplication& Slate = FSlateApplication::Get();
-	bool bAnyFinger = false;
-	const TSharedPtr<const FSlateUser> User = Slate.GetCursorUser();
-	const FGeometry& Geometry = Widget->GetCachedGeometry();
-	const FVector2D Size(Geometry.GetLocalSize());
-	for (int32 Finger = 0; User.IsValid() && Finger < 10; ++Finger)
-	{
-		const FVector2D Screen(User->GetPointerPosition(Finger));
-		if (!Screen.IsZero()) // zero: this finger is not down
-		{
-			bAnyFinger = true;
-			const FVector2D At(Geometry.AbsoluteToLocal(Screen));
-			const float Slack = 28.f; // for thumbs
-			if (At.X > -Slack && At.Y > -Slack && At.X < Size.X + Slack && At.Y < Size.Y + Slack)
-			{
-				return true;
-			}
-		}
-	}
-	// No finger at all: a mouse on the PC, which sends the button every move.
-	return !bAnyFinger && Slate.GetPressedMouseButtons().Contains(EKeys::LeftMouseButton);
-}
-
 void UTldmScreen::TickGlass(float DeltaTime)
 {
 	GlassPieces.RemoveAll([](const FTldmGlassPiece& Piece) { return !Piece.Root.IsValid() || !Piece.Image.IsValid(); });
 	for (FTldmGlassPiece& Piece : GlassPieces)
 	{
-		// Never stay lifted if the button lost its press without a release event. A quick flick leaves the button
-		// before it hears of the move, and then it goes on calling itself pressed.
-		UButton* Button = Piece.Button.Get();
-		if (Button && Piece.Glow.Target > 0.f && (!Button->IsPressed() || !IsHeldOver(Piece.Root.Get())))
-		{
-			if (const TSharedPtr<SWidget> Slate = Button->GetCachedWidget())
-			{
-				Slate->OnMouseCaptureLost(FCaptureLostEvent(0, 0)); // makes it let go, so the next press counts as new
-			}
-			Piece.Glow.Target = 0.f;
-			SetSpringTarget(Piece.Root.Get(), FVector2D(1.f, 1.f));
-		}
 		Piece.Glow.Step(Piece.Glow.Target > 0.f ? 0.1f : 0.5f, 1.f, DeltaTime);
 		Piece.PushToMaterial();
 	}
@@ -843,6 +852,24 @@ UButton* UTldmScreen::MakeButton(UWidget* Content, const FLinearColor& Backgroun
 	Proxy->OnClick = MoveTemp(OnClick);
 	Proxies.Add(Proxy);
 	Button->OnClicked.AddDynamic(Proxy, &UTldmClickProxy::HandleClick);
+
+	FTldmElastic& Elastic = Elastics.AddDefaulted_GetRef();
+	Elastic.Button = Button;
+	Elastic.Visual = Button;
+	TWeakObjectPtr<UButton> Weak(Button);
+	Proxy->OnPress = [this, Weak]()
+	{
+		FTldmElastic* Entry = Elastics.FindByPredicate([&Weak](const FTldmElastic& Other) { return Other.Button == Weak; });
+		if (Entry && !Entry->bHeld)
+		{
+			Entry->bHeld = true;
+			Entry->bTracking = false;
+			Entry->Finger = INDEX_NONE;
+			Entry->Held = 0.f;
+			SetSpringFeel(Entry->Visual.Get(), ElasticStiffness, ElasticDamping);
+		}
+	};
+	Button->OnPressed.AddDynamic(Proxy, &UTldmClickProxy::HandlePress);
 	return Button;
 }
 
@@ -1275,6 +1302,127 @@ UWidget* UTldmScreen::MakeSegmented(const TArray<FString>& Icons, const TArray<F
 	AddToOverlay(Stack, Glass, HAlign_Fill, VAlign_Fill);
 	AddToOverlay(Stack, Pad, HAlign_Fill, VAlign_Fill);
 	return MakeSizeBox(Stack, 0.f, SegmentedHeight);
+}
+
+UWidget* UTldmScreen::MakeSlider(const FString& Title, const FString& Body, float Value, const FLinearColor& Page,
+	TFunction<void(float, bool)> OnChange)
+{
+	constexpr float ThumbSize = 48.f;
+	constexpr float TrackHeight = 14.f;
+	constexpr float TouchHeight = 84.f;
+
+	UTextBlock* Percent = MakeText(FString(), 21, TldmColors::BrassDark(), true, false, ETextJustify::Right);
+	UHorizontalBox* Head = MakeHBox();
+	AddH(Head, MakeText(Title, 21, TldmColors::Heading(), true, false), FMargin(0.f), true);
+	AddH(Head, Percent);
+
+	// The brass part and the rest share the width left over by the thumb, so no size has to be measured.
+	UWidget* Thumb = MakePageGlass(MakeSpacer(1.f, 1.f), 999.f, Page, BrassGlass());
+	UHorizontalBox* Row = MakeHBox();
+	UHorizontalBoxSlot* Before = AddH(Row, MakeSizeBox(MakeBox(TldmColors::Brass(), TrackHeight * 0.5f, FMargin(0.f)), 0.f, TrackHeight), FMargin(0.f), true);
+	AddH(Row, MakeSizeBox(Thumb, ThumbSize, ThumbSize));
+	UHorizontalBoxSlot* After = AddH(Row, MakeSpacer(0.f, 1.f), FMargin(0.f), true);
+
+	struct FSlide
+	{
+		TWeakObjectPtr<UScrollBox> Scroll;
+		FVector2D Press = FVector2D::ZeroVector;
+		float StartOffset = 0.f;
+		bool bDragging = false;
+		bool bScrolling = false;
+	};
+	TSharedRef<FSlide> Slide = MakeShared<FSlide>();
+	TWeakObjectPtr<UTextBlock> WeakPercent(Percent);
+	TWeakObjectPtr<UHorizontalBoxSlot> WeakBefore(Before);
+	TWeakObjectPtr<UHorizontalBoxSlot> WeakAfter(After);
+	TWeakObjectPtr<UWidget> WeakThumb(Thumb);
+	auto Show = [WeakPercent, WeakBefore, WeakAfter](float NewValue)
+	{
+		FSlateChildSize Size(ESlateSizeRule::Fill);
+		if (WeakBefore.IsValid()) { Size.Value = NewValue; WeakBefore->SetSize(Size); }
+		if (WeakAfter.IsValid()) { Size.Value = 1.f - NewValue; WeakAfter->SetSize(Size); }
+		if (WeakPercent.IsValid()) { WeakPercent->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(NewValue * 100.f)))); }
+	};
+	Show(FMath::Clamp(Value, 0.f, 1.f));
+
+	UTldmTouchPad* Pad = MakeTouchPad();
+	TWeakObjectPtr<UTldmTouchPad> WeakPad(Pad);
+	Pad->OnPad = [this, Slide, Show, WeakPad, WeakThumb, OnChange = MoveTemp(OnChange)](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
+	{
+		UTldmTouchPad* Touched = WeakPad.Get();
+		if (!Touched)
+		{
+			return;
+		}
+		// Measured on the screen, because the slider itself moves along when the page scrolls.
+		const FGeometry& Geometry = Touched->GetCachedGeometry();
+		const FVector2D Screen = FVector2D(Geometry.LocalToAbsolute(Local))
+			/ FMath::Max(static_cast<float>(Geometry.GetAccumulatedLayoutTransform().GetScale()), 0.01f);
+		const FVector2D Travel = Screen - Slide->Press;
+		// Whole percents, so the number shown is the number saved.
+		const float Raw = static_cast<float>((Local.X - ThumbSize * 0.5f) / FMath::Max(Size.X - ThumbSize, 1.0));
+		const float NewValue = FMath::RoundToFloat(FMath::Clamp(Raw, 0.f, 1.f) * 100.f) / 100.f;
+
+		switch (Event)
+		{
+		case ETldmPadEvent::Pressed:
+			Slide->Press = Screen;
+			Slide->bDragging = false;
+			Slide->bScrolling = false;
+			for (UPanelWidget* Parent = Touched->GetParent(); Parent && !Slide->Scroll.IsValid(); Parent = Parent->GetParent())
+			{
+				Slide->Scroll = Cast<UScrollBox>(Parent);
+			}
+			Slide->StartOffset = Slide->Scroll.IsValid() ? Slide->Scroll->GetScrollOffset() : 0.f;
+			if (WeakThumb.IsValid()) { SetSpringTarget(WeakThumb.Get(), FVector2D(1.18f, 1.18f)); }
+			break;
+
+		case ETldmPadEvent::Moved:
+			if (!Slide->bDragging && !Slide->bScrolling)
+			{
+				// The first clear direction decides: sideways moves the slider, up or down scrolls the page.
+				if (FMath::Abs(Travel.X) > 10.f && FMath::Abs(Travel.X) >= FMath::Abs(Travel.Y))
+				{
+					Slide->bDragging = true;
+				}
+				else if (FMath::Abs(Travel.Y) > 14.f)
+				{
+					Slide->bScrolling = true;
+					if (WeakThumb.IsValid()) { SetSpringTarget(WeakThumb.Get(), FVector2D(1.f, 1.f)); }
+				}
+			}
+			if (Slide->bDragging)
+			{
+				Show(NewValue);
+				if (OnChange) { OnChange(NewValue, false); }
+			}
+			else if (UScrollBox* Scroll = Slide->bScrolling ? Slide->Scroll.Get() : nullptr)
+			{
+				Scroll->SetScrollOffset(FMath::Clamp(Slide->StartOffset - static_cast<float>(Travel.Y), 0.f, FMath::Max(Scroll->GetScrollOffsetOfEnd(), 0.f)));
+			}
+			break;
+
+		case ETldmPadEvent::Released:
+			if (WeakThumb.IsValid()) { SetSpringTarget(WeakThumb.Get(), FVector2D(1.f, 1.f)); }
+			if (!Slide->bScrolling)
+			{
+				Show(NewValue);
+				if (OnChange) { OnChange(NewValue, true); }
+			}
+			break;
+		}
+	};
+
+	UOverlay* Stack = MakeOverlay();
+	AddToOverlay(Stack, MakeSizeBox(MakeBox(TldmColors::Line(), TrackHeight * 0.5f, FMargin(0.f)), 0.f, TrackHeight), HAlign_Fill, VAlign_Center);
+	AddToOverlay(Stack, Row, HAlign_Fill, VAlign_Center);
+	AddToOverlay(Stack, Pad, HAlign_Fill, VAlign_Fill);
+
+	UVerticalBox* Box = MakeVBox();
+	AddV(Box, Head);
+	AddV(Box, MakeText(Body, 19, TldmColors::Muted()), FMargin(0.f, 2.f, 0.f, 0.f));
+	AddV(Box, MakeSizeBox(Stack, 0.f, TouchHeight));
+	return Box;
 }
 
 void UTldmScreen::TickSegmented(float DeltaTime)
