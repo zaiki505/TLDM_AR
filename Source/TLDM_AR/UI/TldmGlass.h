@@ -106,7 +106,10 @@ namespace TldmGlass
 	/** Room around a piece of glass for its shadow and for a lifted lens. */
 	constexpr float Margin = 60.f;
 
-	UMaterialInterface* LoadMaterial();
+	/** A material from Content/UI/Materials. */
+	UMaterialInterface* LoadMaterial(const TCHAR* Name = TEXT("M_TldmGlass"));
+	/** The materials mix colours in display (sRGB) values, as the captured picture does. */
+	FLinearColor ToDisplay(const FLinearColor& Color);
 	/** True when this device and project can bend the picture behind a widget. */
 	bool CanBend();
 	/** CanBend, and the test aid is not showing the frosted look. */

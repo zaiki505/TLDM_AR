@@ -27,21 +27,21 @@ namespace
 		return FLinearColor(static_cast<float>(V.X), static_cast<float>(V.Y), static_cast<float>(V.Z), static_cast<float>(V.W));
 	}
 
-	/** The material mixes colours in display (sRGB) values, as the captured picture does. */
-	FLinearColor ToDisplay(const FLinearColor& Color)
-	{
-		const FColor Encoded = Color.ToFColorSRGB();
-		return FLinearColor(Encoded.R / 255.f, Encoded.G / 255.f, Encoded.B / 255.f, Color.A);
-	}
 }
 
 // ---------------------------------------------------------------------------
 // Support
 // ---------------------------------------------------------------------------
 
-UMaterialInterface* TldmGlass::LoadMaterial()
+UMaterialInterface* TldmGlass::LoadMaterial(const TCHAR* Name)
 {
-	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Materials/M_TldmGlass.M_TldmGlass"));
+	return LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/UI/Materials/%s.%s"), Name, Name));
+}
+
+FLinearColor TldmGlass::ToDisplay(const FLinearColor& Color)
+{
+	const FColor Encoded = Color.ToFColorSRGB();
+	return FLinearColor(Encoded.R / 255.f, Encoded.G / 255.f, Encoded.B / 255.f, Color.A);
 }
 
 bool TldmGlass::CanBend()
@@ -121,12 +121,12 @@ void FTldmGlassPiece::PushToMaterial()
 	Glass->SetVectorParameterValue(TEXT("Quad"), FLinearColor(Quad.X, Quad.Y, Geometry.GetAccumulatedLayoutTransform().GetScale(), Theme));
 	Glass->SetVectorParameterValue(TEXT("Shape"), ToParam(Body));
 	Glass->SetVectorParameterValue(TEXT("Look"), FLinearColor(Corner, TldmGlass::UnitsPerPoint, Kind == ETldmGlassKind::Panel ? 1.f : 0.f, LensRest));
-	Glass->SetVectorParameterValue(TEXT("Tint"), ToDisplay(Tint));
+	Glass->SetVectorParameterValue(TEXT("Tint"), TldmGlass::ToDisplay(Tint));
 	Glass->SetVectorParameterValue(TEXT("Lens"), ToParam(Lens));
-	Glass->SetVectorParameterValue(TEXT("LensTint"), ToDisplay(LensTint));
+	Glass->SetVectorParameterValue(TEXT("LensTint"), TldmGlass::ToDisplay(LensTint));
 	Glass->SetVectorParameterValue(TEXT("State"), FLinearColor(FMath::Clamp(LensLift, 0.f, 1.f), FMath::Max(Glow.Value, 0.f), Touch.X, Touch.Y));
 	Glass->SetVectorParameterValue(TEXT("Drop"), ToParam(Drop));
-	Glass->SetVectorParameterValue(TEXT("Flat"), ToDisplay(Page));
+	Glass->SetVectorParameterValue(TEXT("Flat"), TldmGlass::ToDisplay(Page));
 }
 
 // ---------------------------------------------------------------------------
