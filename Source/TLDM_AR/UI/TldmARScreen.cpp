@@ -54,8 +54,6 @@ namespace
 		return TEXT("interact");
 	}
 
-	// Brass marks the main action and the selected level only. Both are tinted glass.
-	FLinearColor BrassGlass() { return TldmColors::Brass().CopyWithNewOpacity(0.85f); }
 	FLinearColor CyanGlass() { return TldmColors::Cyan().CopyWithNewOpacity(0.85f); }
 	FLinearColor NoTint() { return FLinearColor(0.f, 0.f, 0.f, 0.f); }
 
@@ -555,7 +553,6 @@ void UTldmARScreen::TickCard(float DeltaTime)
 	}
 	CardAge += DeltaTime;
 	const FVector2D Pin = FindCardPin();
-	const float PageAlpha = FMath::Clamp((CardAge - 0.10f) / 0.18f, 0.f, 1.f);
 	FVector4 Drop(0.0, 0.0, 0.0, 0.0);
 
 	if (bCardOpen)
@@ -573,10 +570,13 @@ void UTldmARScreen::TickCard(float DeltaTime)
 			CardHalfY.Target = static_cast<float>(Size.Y * 0.5);
 		}
 		// A second drop stays near the pin, trails after the card and is taken in.
-		const float Left = FMath::Clamp(1.f - CardAge / 0.40f, 0.f, 1.f);
+		const float Left = FMath::Clamp(1.f - CardAge / 0.24f, 0.f, 1.f);
 		const FVector2D Trail = FMath::Lerp(Pin, FVector2D(CardX.Value, CardY.Value), 0.25 * (1.0 - Left));
 		Drop = FVector4(Trail.X, Trail.Y, CardSeed * 1.2 * Left, 120.0 * Left);
-		InfoCard->SetRenderOpacity(FMath::Max(InfoCard->GetRenderOpacity(), PageAlpha));
+		// The words appear only once the glass is almost as large as they are, so none show outside it.
+		const float Filled = FMath::Min(CardHalfX.Value / FMath::Max(CardHalfX.Target, 1.f), CardHalfY.Value / FMath::Max(CardHalfY.Target, 1.f));
+		const float WordAlpha = CardAge > 0.10f ? FMath::Clamp((Filled - 0.90f) / 0.10f, 0.f, 1.f) : 0.f;
+		InfoCard->SetRenderOpacity(FMath::Max(InfoCard->GetRenderOpacity(), WordAlpha));
 	}
 	else
 	{

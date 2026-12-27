@@ -55,6 +55,22 @@ struct FTldmGlassBlur
 	float LastApplied = -1.f;
 };
 
+/** A segmented control: one bar of glass, and a lens that carries the choice (see UTldmScreen::MakeSegmented). */
+struct FTldmSegmented
+{
+	TWeakObjectPtr<UWidget> Glass;
+	FTldmGlassLens Lens;
+	int32 Selected = 0;
+	TFunction<void(int32)> OnSelect;
+	bool bPending = false;       // chosen, but the lens is still on its way
+	float Waited = 0.f;
+	// A finger that moves up or down scrolls the page instead.
+	TWeakObjectPtr<UScrollBox> Scroll;
+	bool bScrolling = false;
+	float PressY = 0.f;
+	float StartOffset = 0.f;
+};
+
 /**
  * UMG buttons only accept UFUNCTION delegates, which cannot capture data.
  * This proxy turns a C++ lambda into a UFUNCTION target, so one card button
@@ -165,6 +181,15 @@ protected:
 	 */
 	UWidget* MakeLiquidGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone,
 		const FLinearColor& Tint = FLinearColor(0.f, 0.f, 0.f, 0.f));
+	/** Liquid glass for a plain page or card of the colour Page. Needs no capture, so it is cheap in long pages. */
+	UWidget* MakePageGlass(UWidget* Content, float Radius, const FLinearColor& Page, const FLinearColor& Tint = FLinearColor(0.f, 0.f, 0.f, 0.f));
+	/**
+	 * Puts a button with a clear background on page glass that lifts and glows while it is held. The button
+	 * takes the input itself, so a drag that starts on it still scrolls the page.
+	 */
+	UWidget* MakeGlassButton(UButton* Button, float Radius, const FLinearColor& Page, const FLinearColor& Tint = FLinearColor(0.f, 0.f, 0.f, 0.f));
+	/** Brass glass, for the main action of a page and the selected option. */
+	static FLinearColor BrassGlass();
 	/** Copies everything drawn on this page so far, for the glass that comes after it. Fills the canvas. */
 	UTldmBackdropCapture* AddBackdropCapture(UCanvasPanel* Root);
 	/** The glass made for this widget, or null (also null in the frosted fallback). Do not keep the pointer. */
@@ -201,10 +226,11 @@ protected:
 	/** Small brass overline above a bold title. Optional action link on the right. */
 	UWidget* MakeSectionHeader(const FString& Overline, const FString& Title, const FString& ActionLabel = FString(), TFunction<void()> OnAction = nullptr);
 	/**
-	 * Segmented control: equal-width options inside one outlined bar, hairline dividers between them,
-	 * the selected option filled. Icons are optional (pass an empty string).
+	 * Segmented control: equal-width options in one bar of glass. The brass pill lifts into a lens under the finger,
+	 * can be dragged, and OnSelect is called once, when it has arrived at the new option. Page is the colour behind it.
 	 */
-	UWidget* MakeSegmented(const TArray<FString>& Icons, const TArray<FString>& Labels, int32 Selected, TFunction<void(int32)> OnSelect);
+	UWidget* MakeSegmented(const TArray<FString>& Icons, const TArray<FString>& Labels, int32 Selected, const FLinearColor& Page,
+		TFunction<void(int32)> OnSelect);
 	/** Icon badge + title + body, used for tips and how-to rows. */
 	UWidget* MakeInfoRow(const FString& Icon, const FString& Title, const FString& Body);
 
@@ -218,6 +244,8 @@ private:
 	FTldmSpringState& FindOrAddSpring(UWidget* Widget);
 	void TickSprings(float DeltaTime);
 	void TickGlass(float DeltaTime);
+	void TickSegmented(float DeltaTime);
+	UWidget* BuildGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone, const FLinearColor& Tint);
 	void ApplyTransition(float Alpha);
 	float GetPageWidth() const;
 
@@ -228,6 +256,7 @@ private:
 	 */
 	TArray<FTldmGlassBlur> GlassBlurs;
 	TArray<FTldmGlassPiece> GlassPieces;
+	TArray<TSharedPtr<FTldmSegmented>> SegmentedControls;
 	UPROPERTY() TObjectPtr<UWidget> EdgeShadow;
 
 	ETldmTransition ActiveTransition = ETldmTransition::None;

@@ -13,6 +13,8 @@
 //   LensTint  colour of the selected pill, alpha is the strength
 //   State     lens lift 0..1, touch glow 0..1, touch x, touch y
 //   Drop      second blob that flows into the glass: centre x, y, radius (0 means none), how softly it joins
+//   Flat      colour of the page behind the glass; alpha 1 uses it instead of the captured picture.
+//             For glass on a plain page: blurring and bending one colour gives that colour back.
 // Output: linear colour, alpha.
 
 struct FGlass
@@ -132,7 +134,7 @@ float3 Page = 0.0;
 float Weight = 0.0;
 // The pattern turns from pixel to pixel. A fixed one prints ghost copies of the text behind the bar.
 float Turn = frac(52.9829189 * frac(dot(floor(Here), float2(0.06711056, 0.00583715)))) * 6.2831853;
-const int Taps = 32;
+const int Taps = Flat.a > 0.5 ? 0 : 32;
 for (int i = 0; i < Taps; ++i)
 {
 	float R = sqrt((i + 0.5) / Taps);
@@ -142,7 +144,7 @@ for (int i = 0; i < Taps; ++i)
 	Page += Texture2DSampleLevel(Tex, TexSampler, At, 0).rgb * W;
 	Weight += W;
 }
-Page /= Weight;
+Page = Flat.a > 0.5 ? Flat.rgb : Page / max(Weight, 1e-4);
 
 // 2. Face. Light glass lifts dark pages and dark glass holds bright pages down, so words stay readable.
 //    Text panels go further in the same direction.
@@ -155,6 +157,9 @@ Face = G.Colour(Face, Tint.rgb, Tint.a);
 // 3. Touch light and rim.
 Face += Glow * lerp(0.10, 0.14, Dark);
 Face += G.Rim(N, Deep, Point) * lerp(0.8, 0.45, Dark);
+
+// A white rim is lost on a pale page, so the edge gets a thin shade there.
+Face -= step(0.5, Flat.a) * (1.0 - Dark) * 0.09 * (1.0 - smoothstep(0.5 * Point, 1.5 * Point, Deep));
 
 // 4. Selected pill at rest: a quiet tint, or the brand colour. It fades as the lens lifts.
 float3 PillInk = lerp(float3(0.063, 0.129, 0.239), 1.0, Dark);
@@ -170,10 +175,13 @@ if (Lift > 0.001 && Lens.z > 0.5)
 	float Inside = max(-LD, 0.0);
 	float LensBend = G.Bend(Inside, 0.22 * M, 0.30 * M) * Lift;
 	float Split = LensBend * 0.10 * LN.x * LN.x;   // round ends only: on the flat edges it shows as coloured dashes
-	float3 Clear;
-	Clear.r = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend - Split) * PxPerUnit) * InvTex, 0).r;
-	Clear.g = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * LensBend * PxPerUnit) * InvTex, 0).g;
-	Clear.b = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend + Split) * PxPerUnit) * InvTex, 0).b;
+	float3 Clear = Flat.rgb;
+	if (Flat.a <= 0.5)
+	{
+		Clear.r = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend - Split) * PxPerUnit) * InvTex, 0).r;
+		Clear.g = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * LensBend * PxPerUnit) * InvTex, 0).g;
+		Clear.b = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend + Split) * PxPerUnit) * InvTex, 0).b;
+	}
 	// Clear and bent near the rim, calmer in the middle, so page text does not run into the words on top.
 	Clear = lerp(Clear, Face, lerp(0.30, 0.78, smoothstep(0.04 * M, 0.30 * M, Inside)));
 	Clear = G.Colour(Clear, LensTint.rgb, LensTint.a * 0.45);
