@@ -157,7 +157,7 @@ def build_instance(vehicle, master):
 def import_meshes(vehicle, instance):
     with open(os.path.join(SOURCE, vehicle + ".json"), encoding="utf-8") as f:
         parts = json.load(f)
-    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    editor = must(unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem), "no static mesh editor")
     for part, info in parts.items():
         ui = unreal.FbxImportUI()
         for key, value in (("import_mesh", True), ("import_as_skeletal", False), ("import_materials", False), ("import_textures", False),
@@ -195,7 +195,8 @@ def import_meshes(vehicle, instance):
         unreal.log("TLDM vehicles: {} ok, {} triangles, {} detail levels".format(name, mesh.get_num_triangles(0), editor.get_lod_count(mesh)))
 
 
-# A command-line run has not scanned the content folders yet.
+# A command-line run has not loaded the module that makes the detail levels, or scanned the content folders.
+unreal.load_module("StaticMeshEditor")
 unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(["/Game"], True)
 for v in VEHICLES:
     import_textures(v)
