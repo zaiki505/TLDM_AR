@@ -1,6 +1,10 @@
-# Adding the team's sound files
+# Sounds
 
-Version 1.3.0 plays short audio cues and ambient music. The code is ready. It only needs the team's sound files, imported with the names below. Until a file is added, the app stays silent for that cue and keeps working.
+The app plays four short cues and one ambient music track. If a sound is missing, the app stays silent for that cue and keeps working.
+
+The five sounds were made for this app by the script `Tools/Audio/make_sounds.py`. Nothing in them is recorded, sampled or downloaded, so there is no outside licence or credit to record.
+
+To replace one with a team recording, save it over the file of the same name in `Tools/Audio/wav/`, then run `Tools/Audio/import_sounds.py` (the command is at the top of the script). The manual steps in section 2 also work.
 
 ## 1. Names the app looks for
 
@@ -9,9 +13,9 @@ Import every file into `Content/Audio/` and give the asset exactly this name:
 | Asset name | When it plays | Suggested length |
 |---|---|---|
 | `SFX_Success` | Correct answer, mission checkpoint reached, mission complete | 0.5 to 1 s |
-| `SFX_Failure` | Wrong answer, mission time is up | 0.5 to 1 s |
-| `SFX_Unlock` | Level 2 unlocked, new skin unlocked | 1 to 2 s |
-| `SFX_Reveal` | A hidden hotspot is found in Discover | under 1 s |
+| `SFX_Failure` | Wrong part tapped, wrong answer, mission time is up | 0.5 to 1 s |
+| `SFX_Unlock` | Level 1 complete, Discover round finished, new skin unlocked | 1 to 2 s |
+| `SFX_Reveal` | A pin is read for the first time in Explore, or a hidden part is found in Discover | under 1 s |
 | `MUS_Ambient` | Ambient music, from the Home page onwards, on a loop | 1 to 3 min |
 
 The app loads `/Game/Audio/<Name>.<Name>`, so the folder and the name must match exactly, including capital letters.
