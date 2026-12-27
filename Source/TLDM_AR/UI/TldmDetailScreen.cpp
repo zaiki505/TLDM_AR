@@ -83,7 +83,7 @@ UWidget* UTldmDetailScreen::MakeTurntable()
 
 	if (Studio && Studio->GetRenderTarget())
 	{
-		UImage* Preview = MakeCardPicture(Studio->GetRenderTarget(), 560.f, 600.f * ATldmPreviewStudio::ViewMargin, 280.f, 32.f);
+		UImage* Preview = MakeCardPicture(Studio->GetRenderTarget(), 560.f, 600.f * ATldmPreviewStudio::ViewMargin, 244.f, 32.f);
 		AddToOverlay(Stage, Preview, HAlign_Fill, VAlign_Fill);
 	}
 

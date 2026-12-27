@@ -84,6 +84,25 @@ def build(name, source, params, picture=None):
     unreal.log("TLDM UI material saved: " + path)
 
 
+def build_backdrop(name):
+    """Unlit colour for the wall behind the preview model. Lights would shade it."""
+    path = FOLDER + "/" + name
+    material = assets.load_asset(path) if assets.does_asset_exist(path) else None
+    if material:
+        lib.delete_all_material_expressions(material)
+    else:
+        material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    must(material, "could not create " + path)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    color = lib.create_material_expression(material, unreal.MaterialExpressionVectorParameter, -400, 0)
+    color.set_editor_property("parameter_name", "Color")
+    must(lib.connect_material_property(color, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR), "backdrop colour")
+    lib.recompile_material(material)
+    must(assets.save_asset(path, only_if_is_dirty=False), "could not save " + path)
+    unreal.log("TLDM UI material saved: " + path)
+
+
 # A command-line run has not scanned the content folders yet.
 unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([FOLDER], True)
 
@@ -101,3 +120,4 @@ build("M_TldmGlass", "TldmGlass.hlsl", {
 })
 build("M_TldmEdge", "TldmEdge.hlsl", {"Edge": (1, 64, 1, 1), "Flat": (0.95, 0.93, 0.89, 1)})
 build("M_TldmCardPicture", "TldmCardPicture.hlsl", {"Place": (1.1, 0.5, 0.055, 0)}, picture="Picture")
+build_backdrop("M_TldmBackdrop")

@@ -13,6 +13,8 @@ namespace
 {
 	constexpr int32 RenderSize = 640;
 	constexpr float AutoRotateSpeed = 14.f; // deg/s
+	/** Unlit, so one even colour. The camera brightens it to about (83, 114, 154) on screen. */
+	const FLinearColor BackdropColor(0.0134f, 0.0248f, 0.0564f);
 }
 
 ATldmPreviewStudio::ATldmPreviewStudio()
@@ -51,10 +53,10 @@ void ATldmPreviewStudio::PostInitializeComponents()
 	RenderTarget->UpdateResourceImmediate(true);
 	Capture->TextureTarget = RenderTarget;
 
-	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Materials/M_TldmBackdrop.M_TldmBackdrop")))
 	{
 		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
-		M->SetVectorParameterValue(TEXT("Color"), TldmColors::NavySoft());
+		M->SetVectorParameterValue(TEXT("Color"), BackdropColor);
 		Backdrop->SetMaterial(0, M);
 	}
 	Capture->ShowOnlyComponents.Add(Backdrop.Get());
