@@ -53,6 +53,9 @@ def import_textures(vehicle):
         texture.set_editor_property("compression_settings", compression)
         texture.set_editor_property("srgb", srgb)
         texture.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP if key == "N" else unreal.TextureGroup.TEXTUREGROUP_WORLD)
+        # The turntable on the exhibit page is a scene capture, which does not ask for sharper textures. Streamed ones
+        # stay at 64 pixels there, and the red of the hull bleeds over the deck and windows.
+        texture.set_editor_property("never_stream", True)
         if key == "N":
             texture.set_editor_property("flip_green_channel", False)  # already baked the DirectX way
         save(name)
