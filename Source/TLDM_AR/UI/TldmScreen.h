@@ -244,6 +244,8 @@ private:
 	FTldmSpringState& FindOrAddSpring(UWidget* Widget);
 	void TickSprings(float DeltaTime);
 	void TickGlass(float DeltaTime);
+	/** True while a finger (or the mouse button) is down on this widget. */
+	bool IsHeldOver(const UWidget* Widget) const;
 	void TickSegmented(float DeltaTime);
 	UWidget* BuildGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone, const FLinearColor& Tint);
 	void ApplyTransition(float Alpha);
