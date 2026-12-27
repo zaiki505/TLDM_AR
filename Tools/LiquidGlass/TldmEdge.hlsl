@@ -5,7 +5,7 @@
 //   UV     0..1 over the strip
 //   Tex    Slate post buffer 0: the page as drawn so far, in display (sRGB) values
 //   Edge   side of the cut (-1 top, +1 bottom), strip height, screen pixels per layout unit, blur on 0/1
-//   Flat   page colour
+//   Flat   page colour; alpha is the share of the strip in use, so the blur can start as a thin band at the cut
 // Output: linear colour, alpha.
 
 struct FEdge
@@ -18,7 +18,12 @@ struct FEdge
 };
 FEdge E;
 
-float T = Edge.x > 0.0 ? UV.y : 1.0 - UV.y;   // 0 where the strip begins, 1 at the cut
+float Away = Edge.x > 0.0 ? 1.0 - UV.y : UV.y;   // distance to the cut, as a share of the strip
+float T = 1.0 - Away / max(Flat.a, 0.01);        // 0 where the band begins, 1 at the cut
+if (T <= 0.0)
+{
+	return float4(0.0, 0.0, 0.0, 0.0);
+}
 if (Edge.w < 0.5)
 {
 	return float4(E.ToLinear(Flat.rgb), smoothstep(0.0, 1.0, T));
@@ -28,8 +33,8 @@ float TexW, TexH;
 Tex.GetDimensions(TexW, TexH);
 float2 InvTex = 1.0 / max(float2(TexW, TexH), 1.0);
 float2 Here = Parameters.SvPosition.xy;
-float Room = max((1.0 - T) * Edge.y * Edge.z - 1.0, 0.0);   // pixels left before the cut
-float Radius = 30.0 * Edge.z * T * sqrt(T);
+float Room = max(Away * Edge.y * Edge.z - 1.0, 0.0);   // pixels left before the cut
+float Radius = 30.0 * Flat.a * Edge.z * T * sqrt(T);
 float Turn = frac(52.9829189 * frac(dot(floor(Here), float2(0.06711056, 0.00583715)))) * 6.2831853;
 
 float3 Page = 0.0;
