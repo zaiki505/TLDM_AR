@@ -26,7 +26,7 @@ namespace
 	constexpr float ReturnMinSeconds = 0.4f;
 	constexpr float ReturnCmPerSecond = 150.f; // model-space cm; long trips are capped by ReturnMaxSeconds
 	constexpr float HoverAltitude = 28.f;
-	constexpr float PinBaseScale = 0.035f;    // 3.5 cm sphere
+	constexpr float PinBaseScale = 0.024f;    // 2.4 cm sphere
 	constexpr float PinPulseRange = 120.f;    // camera distance that makes pins pulse
 	constexpr float SonarDuration = 1.8f;
 	constexpr float PartAnimSeconds = 4.f;    // how long a Discover part animation runs
@@ -79,7 +79,7 @@ ATldmExhibitActor::ATldmExhibitActor()
 	BaseDisc->SetStaticMesh(CylinderMesh);
 	BaseDisc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	BaseDisc->SetCastShadow(false);
-	BaseDisc->SetRelativeLocation(FVector(0.f, 0.f, 0.3f));
+	BaseDisc->SetRelativeLocation(FVector(0.f, 0.f, -0.1f)); // top at z = 0.1, so wheels stand on it
 }
 
 // ---------------------------------------------------------------------------
@@ -113,13 +113,13 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 
 	if (Data.IsShip())
 	{
-		// Sonar ring is shared by placeholder and custom ships. Flat disc that expands from the bow.
-		SonarRing = AddPart(SimRoot, CylinderMesh, FVector(30.f, 0.f, 1.f), FVector(0.1f, 0.1f, 0.004f), FRotator::ZeroRotator, TldmColors::Cyan());
+		// Sonar ring is shared by placeholder and custom ships. Flat disc that expands from the bow, just above the waterline.
+		SonarRing = AddPart(SimRoot, CylinderMesh, FVector(25.f, 0.f, 4.8f), FVector(0.1f, 0.1f, 0.004f), FRotator::ZeroRotator, TldmColors::Cyan());
 		SonarRing->SetVisibility(false);
 	}
 
 	const float BaseSize = Data.IsShip() ? 0.85f : (Data.IsPlane() ? 0.95f : 0.62f);
-	BaseDisc->SetRelativeScale3D(FVector(BaseSize, BaseSize, 0.006f));
+	BaseDisc->SetRelativeScale3D(FVector(BaseSize, BaseSize, 0.004f));
 	if (UMaterialInstanceDynamic* M = GetColorMaterial(C(24, 29, 38)))
 	{
 		BaseDisc->SetMaterial(0, M);
@@ -181,37 +181,44 @@ FLinearColor ATldmExhibitActor::Skinned(const FLinearColor& Default, bool bPrima
 	return Default;
 }
 
-void ATldmExhibitActor::ApplySkinToCustomMesh(UStaticMeshComponent* Body)
+void ATldmExhibitActor::ApplySkinToCustomMesh(const TArray<UStaticMeshComponent*>& Meshes)
 {
-	if (!Body)
-	{
-		return;
-	}
-	// 1. A material made for this skin and exhibit in Unreal (best result for Blender models).
+	// 1. A material made for this skin and exhibit in Unreal.
+	UMaterialInterface* Override = nullptr;
 	if (const FString* Path = Skin.Materials.Find(Data.Id))
 	{
-		if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, **Path))
+		Override = LoadObject<UMaterialInterface>(nullptr, **Path);
+		if (!Override)
 		{
-			for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
-			{
-				Body->SetMaterial(i, Material);
-			}
-			return;
+			UE_LOG(LogTemp, Warning, TEXT("TLDM: could not load skin material %s"), **Path);
 		}
-		UE_LOG(LogTemp, Warning, TEXT("TLDM: could not load skin material %s"), **Path);
 	}
-	// 2. Otherwise tint any material that exposes a "SkinColor" vector parameter. Others are left as they are.
-	if (!bSkinPrimary)
+	// 2. Otherwise the skin parameters of M_TldmVehicle. Materials without them keep their own look.
+	TMap<UMaterialInterface*, UMaterialInstanceDynamic*> Painted; // one instance, shared by the body and its moving parts
+	for (UStaticMeshComponent* Mesh : Meshes)
 	{
-		return;
-	}
-	for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
-	{
-		if (UMaterialInterface* Material = Body->GetMaterial(i))
+		for (int32 i = 0; i < Mesh->GetNumMaterials(); ++i)
 		{
-			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Material, this);
-			M->SetVectorParameterValue(TEXT("SkinColor"), SkinPrimary);
-			Body->SetMaterial(i, M);
+			if (Override)
+			{
+				Mesh->SetMaterial(i, Override);
+				continue;
+			}
+			UMaterialInterface* Material = Mesh->GetMaterial(i);
+			if (!Material)
+			{
+				continue;
+			}
+			UMaterialInstanceDynamic*& M = Painted.FindOrAdd(Material);
+			if (!M)
+			{
+				M = UMaterialInstanceDynamic::Create(Material, this);
+				if (bSkinPrimary) { M->SetVectorParameterValue(TEXT("SkinPrimary"), SkinPrimary); }
+				if (bSkinSecondary) { M->SetVectorParameterValue(TEXT("SkinSecondary"), SkinSecondary); }
+				M->SetScalarParameterValue(TEXT("SkinCamouflage"), FMath::Clamp(Skin.Camouflage, 0.f, 1.f));
+				M->SetScalarParameterValue(TEXT("SkinMetallic"), FMath::Clamp(Skin.Metallic, 0.f, 1.f));
+			}
+			Mesh->SetMaterial(i, M);
 		}
 	}
 }
@@ -309,17 +316,31 @@ bool ATldmExhibitActor::BuildCustomMesh()
 		return false;
 	}
 
-	// Custom meshes keep their own materials from Blender, unless the skin supplies or tints one.
-	ApplySkinToCustomMesh(AddPart(SimRoot, Body, Data.MeshOffset, FVector(Data.MeshScale), Data.MeshRotation, FLinearColor::White, false));
+	TArray<UStaticMeshComponent*> Meshes;
+	Meshes.Add(AddPart(SimRoot, Body, Data.MeshOffset, FVector(Data.MeshScale), Data.MeshRotation, FLinearColor::White, false));
 
-	if (!Data.RotorMeshPath.IsEmpty())
+	// Parts that move turn around their own pivot, which sits where the part is mounted on the body.
+	for (const FTldmModelPart& Part : Data.MovingParts)
 	{
-		if (UStaticMesh* Rotor = LoadObject<UStaticMesh>(nullptr, *Data.RotorMeshPath))
+		UStaticMesh* PartMesh = LoadObject<UStaticMesh>(nullptr, *Part.MeshPath);
+		if (!PartMesh)
 		{
-			RotorPivot = AddPivot(SimRoot, Data.RotorOffset);
-			AddPart(RotorPivot, Rotor, FVector::ZeroVector, FVector(Data.MeshScale), FRotator::ZeroRotator, FLinearColor::White, false);
+			UE_LOG(LogTemp, Warning, TEXT("TLDM: could not load moving part %s"), *Part.MeshPath);
+			continue;
 		}
+		const FVector Mount = Data.MeshOffset + Data.MeshRotation.RotateVector(Part.Pivot * Data.MeshScale);
+		USceneComponent* Pivot = AddPivot(SimRoot, Mount);
+		Meshes.Add(AddPart(Pivot, PartMesh, FVector::ZeroVector, FVector(Data.MeshScale), Data.MeshRotation, FLinearColor::White, false));
+
+		if (Part.Role.Equals(TEXT("Rotor"), ESearchCase::IgnoreCase)) { RotorPivot = Pivot; }
+		else if (Part.Role.Equals(TEXT("TailRotor"), ESearchCase::IgnoreCase)) { TailRotorPivot = Pivot; }
+		else if (Part.Role.Equals(TEXT("Propeller"), ESearchCase::IgnoreCase)) { PropPivots.Add(Pivot); }
+		else if (Part.Role.Equals(TEXT("Flaps"), ESearchCase::IgnoreCase)) { FlapPivot = Pivot; }
+		else if (Part.Role.Equals(TEXT("Radar"), ESearchCase::IgnoreCase)) { RadarPivot = Pivot; }
+		else if (Part.Role.Equals(TEXT("Gun"), ESearchCase::IgnoreCase)) { GunPivot = Pivot; }
+		else { UE_LOG(LogTemp, Warning, TEXT("TLDM: unknown moving part role %s"), *Part.Role); }
 	}
+	ApplySkinToCustomMesh(Meshes);
 	return true;
 }
 
@@ -585,7 +606,7 @@ void ATldmExhibitActor::LevelUserRotation()
 
 int32 ATldmExhibitActor::FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx, bool bIncludeHidden) const
 {
-	// Screen-space distance instead of a physics ray: a 3.5 cm sphere is too small to hit
+	// Screen-space distance instead of a physics ray: a 2.4 cm sphere is too small to hit
 	// reliably with a fingertip, but "nearest pin within a thumb's width" always feels right.
 	if (!PC || !bHotspotsVisible)
 	{

@@ -146,7 +146,8 @@ private:
 	UMaterialInstanceDynamic* GetColorMaterial(const FLinearColor& Color);
 	/** Default colour, or the skin's primary / secondary colour when a skin sets one. */
 	FLinearColor Skinned(const FLinearColor& Default, bool bPrimary) const;
-	void ApplySkinToCustomMesh(UStaticMeshComponent* Body);
+	/** Paints every part of a Blender model with the current skin. */
+	void ApplySkinToCustomMesh(const TArray<UStaticMeshComponent*>& Meshes);
 	void StopPartAnimation();
 	void TickPartAnimation(float DeltaSeconds);
 	UStaticMeshComponent* AddMarkerPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,

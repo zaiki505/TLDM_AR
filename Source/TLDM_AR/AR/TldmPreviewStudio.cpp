@@ -96,8 +96,8 @@ void ATldmPreviewStudio::FrameCamera(ETldmModelKind Kind)
 	// Three-quarter view from slightly above. Longer or wider models need the camera further back.
 	const bool bShip = Kind == ETldmModelKind::Ship;
 	const bool bPlane = Kind == ETldmModelKind::Plane;
-	const FVector Target(0.f, 0.f, bShip ? 12.f : (bPlane ? 17.f : 16.f));
-	const float Distance = bShip ? 135.f : (bPlane ? 150.f : 105.f);
+	const FVector Target(0.f, 0.f, bShip ? 12.f : (bPlane ? 9.f : 10.f));
+	const float Distance = bShip ? 130.f : (bPlane ? 160.f : 120.f);
 	const FVector ViewDir = FVector(-1.f, 0.f, 0.42f).GetSafeNormal();
 	const FVector CameraLocation = Target + ViewDir * Distance;
 	const FRotator LookAt = (Target - CameraLocation).Rotation();

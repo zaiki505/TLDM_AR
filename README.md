@@ -46,7 +46,7 @@ All screens and the level setup are code and text. Binary Unreal assets cannot b
 3. Open `TLDM_AR.uproject` and let Unreal build the module.
 4. Press **Play** to test on PC. The camera is simulated with a grey floor.
 
-The full guide, including the Android build and how to swap in your own Blender models, is in [docs/SETUP.md](docs/SETUP.md).
+The full guide, including the Android build and how to change the vehicle models, is in [docs/SETUP.md](docs/SETUP.md).
 
 ## Controls
 

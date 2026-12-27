@@ -10,32 +10,46 @@
 			"summary": "Patrol vessels are the everyday workhorses of the Royal Malaysian Navy. They guard the Straits of Malacca, one of the busiest shipping lanes in the world, and respond to piracy, smuggling and search and rescue calls.",
 			"modelKind": "Ship",
 			"variant": "Patrol",
-			"meshPath": "",
-			"meshScale": 1.0,
+			"meshPath": "/Game/Models/SM_PatrolVessel.SM_PatrolVessel",
+			"meshScale": 0.0222,
 			"meshOffset": {
 				"x": 0,
 				"y": 0,
-				"z": 0
+				"z": 4.4
 			},
 			"meshRotation": {
 				"pitch": 0,
 				"yaw": 0,
 				"roll": 0
 			},
-			"rotorMeshPath": "",
-			"rotorOffset": {
-				"x": 0,
-				"y": 0,
-				"z": 0
-			},
+			"movingParts": [
+				{
+					"role": "Radar",
+					"meshPath": "/Game/Models/SM_PatrolVessel_Radar.SM_PatrolVessel_Radar",
+					"pivot": {
+						"x": -135.0,
+						"y": 0,
+						"z": 675.0
+					}
+				},
+				{
+					"role": "Gun",
+					"meshPath": "/Game/Models/SM_PatrolVessel_Gun.SM_PatrolVessel_Gun",
+					"pivot": {
+						"x": 860.0,
+						"y": 0,
+						"z": 262.0
+					}
+				}
+			],
 			"hotspots": [
 				{
 					"title": "Bridge",
 					"body": "The command centre of the ship. The captain and the officer of the watch steer, navigate and coordinate the crew from here, with a clear view over the bow.",
 					"offset": {
-						"x": 5,
+						"x": 12,
 						"y": 0,
-						"z": 28
+						"z": 15.5
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -53,9 +67,9 @@
 					"title": "Radar Mast",
 					"body": "The rotating radar on the mast scans the horizon for ships, aircraft and coastline. Use the Radar control to see it sweep.",
 					"offset": {
-						"x": -2,
+						"x": -1.5,
 						"y": 0,
-						"z": 39
+						"z": 23
 					},
 					"animation": "Radar",
 					"quiz": {
@@ -73,9 +87,9 @@
 					"title": "Main Gun",
 					"body": "The forward deck gun is the main weapon of the vessel. It is used for warning shots, defence against small fast boats and naval gunfire support.",
 					"offset": {
-						"x": 21,
+						"x": 19,
 						"y": 0,
-						"z": 20
+						"z": 16.5
 					},
 					"animation": "Gun",
 					"quiz": {
@@ -94,8 +108,8 @@
 					"body": "A steel hull shaped for speed and stability in coastal waters. The red band below the waterline is anti-fouling paint that stops marine growth.",
 					"offset": {
 						"x": -8,
-						"y": 9,
-						"z": 9
+						"y": 8.2,
+						"z": 6.8
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -113,9 +127,9 @@
 					"title": "Sonar",
 					"body": "Sonar sends sound pulses through the water and listens for echoes to detect underwater objects. Use the Sonar control to trigger a pulse. Shown here as a simulation.",
 					"offset": {
-						"x": 28,
-						"y": 9,
-						"z": 3
+						"x": 25,
+						"y": 5.5,
+						"z": 4.8
 					},
 					"animation": "Sonar",
 					"quiz": {
@@ -200,10 +214,10 @@
 			"summary": "The Westland Wasp is a small British helicopter designed to fly from the decks of frigates. The Royal Malaysian Navy used the Wasp for its early shipborne aviation, and an example is displayed inside the museum.",
 			"modelKind": "Helicopter",
 			"variant": "Wasp",
-			"meshPath": "",
-			"meshScale": 1.0,
+			"meshPath": "/Game/Models/SM_Wasp.SM_Wasp",
+			"meshScale": 0.07,
 			"meshOffset": {
-				"x": 0,
+				"x": 4,
 				"y": 0,
 				"z": 0
 			},
@@ -212,20 +226,34 @@
 				"yaw": 0,
 				"roll": 0
 			},
-			"rotorMeshPath": "",
-			"rotorOffset": {
-				"x": 2,
-				"y": 0,
-				"z": 32
-			},
+			"movingParts": [
+				{
+					"role": "Rotor",
+					"meshPath": "/Game/Models/SM_Wasp_Rotor.SM_Wasp_Rotor",
+					"pivot": {
+						"x": 0,
+						"y": 0,
+						"z": 270.0
+					}
+				},
+				{
+					"role": "TailRotor",
+					"meshPath": "/Game/Models/SM_Wasp_TailRotor.SM_Wasp_TailRotor",
+					"pivot": {
+						"x": -605.0,
+						"y": -33.0,
+						"z": 242.0
+					}
+				}
+			],
 			"hotspots": [
 				{
 					"title": "Main Rotor",
 					"body": "Four rotor blades provide lift. The blades fold back so the helicopter fits inside the small hangar of a frigate. Use Start rotor to spin them up.",
 					"offset": {
-						"x": 2,
+						"x": 4,
 						"y": 0,
-						"z": 37
+						"z": 23
 					},
 					"animation": "Rotor",
 					"quiz": {
@@ -243,9 +271,9 @@
 					"title": "Cockpit",
 					"body": "A compact cockpit for the pilot and an observer, with large windows for spotting surface contacts at sea.",
 					"offset": {
-						"x": 14,
+						"x": 17.5,
 						"y": 0,
-						"z": 26
+						"z": 15.5
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -263,9 +291,9 @@
 					"title": "Tail Rotor",
 					"body": "The tail rotor stops the body from spinning against the main rotor and lets the pilot turn left and right.",
 					"offset": {
-						"x": -33,
-						"y": 5,
-						"z": 29
+						"x": -38,
+						"y": -5.5,
+						"z": 17
 					},
 					"animation": "Rotor",
 					"quiz": {
@@ -283,9 +311,9 @@
 					"title": "Undercarriage",
 					"body": "Four castoring wheels make it easier to move the helicopter around a pitching deck and to land safely in rough seas.",
 					"offset": {
-						"x": 10,
-						"y": 11,
-						"z": 5
+						"x": 12.3,
+						"y": 12,
+						"z": 3.2
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -303,9 +331,9 @@
 					"title": "Weapon Station",
 					"body": "Hardpoints on the fuselage allowed the Wasp to carry a lightweight torpedo against submarines.",
 					"offset": {
-						"x": 2,
-						"y": -13,
-						"z": 11
+						"x": 3.5,
+						"y": -7.5,
+						"z": 3.2
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -367,32 +395,55 @@
 			"summary": "The Twin Pioneer is a British STOL transport built by Scottish Aviation at Prestwick. A large high-lift wing with leading-edge slats and Fowler flaps let it operate from short, rough jungle airstrips. FM1064, named Lang Rajawali, was delivered to the Royal Malaysian Air Force on 18 January 1962 and was one of the air force's earliest aircraft. It is preserved on display in Melaka.",
 			"modelKind": "Plane",
 			"variant": "TwinPioneer",
-			"meshPath": "",
-			"meshScale": 1.0,
+			"meshPath": "/Game/Models/SM_TwinPioneer.SM_TwinPioneer",
+			"meshScale": 0.039,
 			"meshOffset": {
-				"x": 0,
+				"x": 2,
 				"y": 0,
-				"z": 0
+				"z": 0.3
 			},
 			"meshRotation": {
 				"pitch": 0,
 				"yaw": 0,
 				"roll": 0
 			},
-			"rotorMeshPath": "",
-			"rotorOffset": {
-				"x": 0,
-				"y": 0,
-				"z": 0
-			},
+			"movingParts": [
+				{
+					"role": "Propeller",
+					"meshPath": "/Game/Models/SM_TwinPioneer_PropL.SM_TwinPioneer_PropL",
+					"pivot": {
+						"x": 362.0,
+						"y": -272.0,
+						"z": 242.0
+					}
+				},
+				{
+					"role": "Propeller",
+					"meshPath": "/Game/Models/SM_TwinPioneer_PropR.SM_TwinPioneer_PropR",
+					"pivot": {
+						"x": 362.0,
+						"y": 272.0,
+						"z": 242.0
+					}
+				},
+				{
+					"role": "Flaps",
+					"meshPath": "/Game/Models/SM_TwinPioneer_Flaps.SM_TwinPioneer_Flaps",
+					"pivot": {
+						"x": -31.0,
+						"y": 0,
+						"z": 269.0
+					}
+				}
+			],
 			"hotspots": [
 				{
 					"title": "Cockpit",
 					"body": "Pilot and co-pilot sit high in the nose, with large windows for judging short landings on small airstrips.",
 					"offset": {
-						"x": 19,
+						"x": 20,
 						"y": 0,
-						"z": 22
+						"z": 12.5
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -410,9 +461,9 @@
 					"title": "High-Lift Wing",
 					"body": "A 23.3 m wing with leading-edge slats and Fowler flaps creates lift at low speed, so the aircraft can take off and land in very short distances. Use the Flaps control to lower them.",
 					"offset": {
-						"x": 2,
+						"x": 5,
 						"y": 30,
-						"z": 26
+						"z": 13.6
 					},
 					"animation": "Flaps",
 					"quiz": {
@@ -430,9 +481,9 @@
 					"title": "Alvis Leonides Engines",
 					"body": "Two Alvis Leonides nine-cylinder radial piston engines drive the propellers. The Twin Pioneer was one of the last British aircraft built with radial engines. Use Start engines to spin them up.",
 					"offset": {
-						"x": 12,
-						"y": 14,
-						"z": 26
+						"x": 14,
+						"y": 10.6,
+						"z": 14.6
 					},
 					"animation": "Rotor",
 					"quiz": {
@@ -450,9 +501,9 @@
 					"title": "Triple Tail Fins",
 					"body": "Three fins and rudders give strong control at the slow speeds used for short take-offs and landings.",
 					"offset": {
-						"x": -38,
-						"y": 16,
-						"z": 30
+						"x": -22,
+						"y": 12.9,
+						"z": 16.3
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -470,9 +521,9 @@
 					"title": "Fixed Undercarriage",
 					"body": "A sturdy fixed main undercarriage and a tail wheel handle rough, unprepared strips without the weight of retracting gear.",
 					"offset": {
-						"x": 6,
-						"y": 15,
-						"z": 4
+						"x": 7.4,
+						"y": 10.2,
+						"z": 2.4
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -567,6 +618,7 @@
 			"points": 300,
 			"primary": "#4F5B3A",
 			"secondary": "#8A7F55",
+			"camouflage": 1.0,
 			"materials": {}
 		},
 		{
@@ -583,6 +635,7 @@
 			"points": 1200,
 			"primary": "#C9A24A",
 			"secondary": "#2A2A2A",
+			"metallic": 0.6,
 			"materials": {}
 		}
 	]

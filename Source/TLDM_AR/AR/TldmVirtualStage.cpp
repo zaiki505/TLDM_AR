@@ -98,7 +98,7 @@ void ATldmVirtualStage::Build(ETldmModelKind Kind, float ModelYaw)
 	else if (Kind == ETldmModelKind::Ship)
 	{
 		// The sea sits at the waterline so the red anti-fouling band is hidden, like a real hull.
-		AddBlock(PlaneMesh, FVector(0.f, 0.f, 3.5f), FVector(120.f, 120.f, 1.f), StageColor(30, 84, 122));
+		AddBlock(PlaneMesh, FVector(0.f, 0.f, 4.2f), FVector(120.f, 120.f, 1.f), StageColor(30, 84, 122));
 		Viewpoint = FTransform((FVector(0.f, 0.f, 34.f) - FVector(-195.f, -55.f, 82.f)).Rotation(), FVector(-195.f, -55.f, 82.f));
 	}
 	else
