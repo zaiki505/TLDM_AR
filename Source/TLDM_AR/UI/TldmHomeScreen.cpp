@@ -167,7 +167,7 @@ UWidget* UTldmHomeScreen::MakeFleetCard(int32 Index, const FTldmExhibit& Exhibit
 
 	UOverlay* Picture = MakeOverlay();
 	AddToOverlay(Picture, MakeBox(bShip ? TldmColors::Navy() : TldmColors::NavySoft(), 22.f, FMargin(0.f)), HAlign_Fill, VAlign_Fill);
-	if (UImage* Icon = MakeIcon(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("air")), 96.f, TldmColors::White(0.85f)))
+	if (UImage* Icon = MakeIcon(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("helicopter")), 96.f, TldmColors::White(0.85f)))
 	{
 		AddToOverlay(Picture, Icon, HAlign_Center, VAlign_Center);
 	}

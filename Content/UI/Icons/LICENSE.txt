@@ -1,2 +1,3 @@
 Icons from Google Material Icons (https://github.com/google/material-design-icons),
 licensed under the Apache License 2.0. Recoloured to white so the app can tint them.
+helicopter.png is from Google Material Symbols, under the same licence.

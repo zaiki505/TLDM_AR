@@ -128,13 +128,13 @@ UWidget* UTldmCollectionScreen::MakeCard(int32 Index, const FTldmExhibit& Exhibi
 	// ---- Picture: category mark until the team adds photos ------------------------
 	UOverlay* Picture = MakeOverlay();
 	AddToOverlay(Picture, MakeBox(bShip ? TldmColors::Navy() : TldmColors::NavySoft(), 24.f, FMargin(0.f)), HAlign_Fill, VAlign_Fill);
-	if (UImage* CategoryIcon = MakeIcon(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("air")), 150.f, TldmColors::White(0.85f)))
+	if (UImage* CategoryIcon = MakeIcon(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("helicopter")), 150.f, TldmColors::White(0.85f)))
 	{
 		AddToOverlay(Picture, CategoryIcon, HAlign_Center, VAlign_Center);
 	}
 	AddToOverlay(Picture, MakeIconChip(TEXT("check"), TEXT("AR READY"), TldmColors::Cyan(), TldmColors::OnAccent(), 17),
 		HAlign_Left, VAlign_Top, FMargin(20.f));
-	AddToOverlay(Picture, MakeIconChip(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("air")), Exhibit.Category, TldmColors::White(0.16f), TldmColors::White(), 17),
+	AddToOverlay(Picture, MakeIconChip(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("helicopter")), Exhibit.Category, TldmColors::White(0.16f), TldmColors::White(), 17),
 		HAlign_Right, VAlign_Top, FMargin(20.f));
 
 	// ---- Text ------------------------------------------------------------------------
