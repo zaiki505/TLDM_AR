@@ -421,10 +421,11 @@ void UTldmARScreen::BuildModeSwitch(UCanvasPanel* Canvas)
 		UTextBlock* Label = MakeText(Item.Label, 23, TldmColors::White(), true, false);
 		if (Icon) { AddH(Content, Icon, FMargin(0.f, 0.f, 12.f, 0.f)); }
 		AddH(Content, Label);
-		UBorder* Fill = MakeBox(FLinearColor::White, 999.f, FMargin(0.f), Content);
+		UBorder* Fill = MakeBox(FLinearColor::White, 999.f, FMargin(0.f));
 		Fill->SetBrushColor(TldmColors::Clear());
-		Fill->SetHorizontalAlignment(HAlign_Center);
+		Fill->SetHorizontalAlignment(HAlign_Center); // before the content: a border hands these to its slot when it is filled
 		Fill->SetVerticalAlignment(VAlign_Center);
+		Fill->SetContent(Content);
 		AddH(Row, Fill, FMargin(ModeInsetX, ModeInsetY), true, VAlign_Fill);
 		ModeFills.Add(Fill);
 		ModeIcons.Add(Icon);
@@ -554,7 +555,6 @@ void UTldmARScreen::TickCard(float DeltaTime)
 	}
 	CardAge += DeltaTime;
 	const FVector2D Pin = FindCardPin();
-	const float PageAlpha = FMath::Clamp((CardAge - 0.10f) / 0.18f, 0.f, 1.f);
 	FVector4 Drop(0.0, 0.0, 0.0, 0.0);
 
 	if (bCardOpen)
@@ -572,10 +572,13 @@ void UTldmARScreen::TickCard(float DeltaTime)
 			CardHalfY.Target = static_cast<float>(Size.Y * 0.5);
 		}
 		// A second drop stays near the pin, trails after the card and is taken in.
-		const float Left = FMath::Clamp(1.f - CardAge / 0.40f, 0.f, 1.f);
+		const float Left = FMath::Clamp(1.f - CardAge / 0.24f, 0.f, 1.f);
 		const FVector2D Trail = FMath::Lerp(Pin, FVector2D(CardX.Value, CardY.Value), 0.25 * (1.0 - Left));
 		Drop = FVector4(Trail.X, Trail.Y, CardSeed * 1.2 * Left, 120.0 * Left);
-		InfoCard->SetRenderOpacity(FMath::Max(InfoCard->GetRenderOpacity(), PageAlpha));
+		// The words appear only once the glass is almost as large as they are, so none show outside it.
+		const float Filled = FMath::Min(CardHalfX.Value / FMath::Max(CardHalfX.Target, 1.f), CardHalfY.Value / FMath::Max(CardHalfY.Target, 1.f));
+		const float WordAlpha = CardAge > 0.10f ? FMath::Clamp((Filled - 0.90f) / 0.10f, 0.f, 1.f) : 0.f;
+		InfoCard->SetRenderOpacity(FMath::Max(InfoCard->GetRenderOpacity(), WordAlpha));
 	}
 	else
 	{
