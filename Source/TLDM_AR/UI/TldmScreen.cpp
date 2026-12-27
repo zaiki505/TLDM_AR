@@ -28,6 +28,8 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "Styling/SlateTypes.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 
@@ -583,15 +585,45 @@ void UTldmScreen::ShowPanel(UWidget* Panel, bool bShow, ESlateVisibility ShownAs
 	}
 }
 
+bool UTldmScreen::IsHeldOver(const UWidget* Widget) const
+{
+	const FSlateApplication& Slate = FSlateApplication::Get();
+	bool bAnyFinger = false;
+	const TSharedPtr<const FSlateUser> User = Slate.GetCursorUser();
+	const FGeometry& Geometry = Widget->GetCachedGeometry();
+	const FVector2D Size(Geometry.GetLocalSize());
+	for (int32 Finger = 0; User.IsValid() && Finger < 10; ++Finger)
+	{
+		const FVector2D Screen(User->GetPointerPosition(Finger));
+		if (!Screen.IsZero()) // zero: this finger is not down
+		{
+			bAnyFinger = true;
+			const FVector2D At(Geometry.AbsoluteToLocal(Screen));
+			const float Slack = 28.f; // for thumbs
+			if (At.X > -Slack && At.Y > -Slack && At.X < Size.X + Slack && At.Y < Size.Y + Slack)
+			{
+				return true;
+			}
+		}
+	}
+	// No finger at all: a mouse on the PC, which sends the button every move.
+	return !bAnyFinger && Slate.GetPressedMouseButtons().Contains(EKeys::LeftMouseButton);
+}
+
 void UTldmScreen::TickGlass(float DeltaTime)
 {
 	GlassPieces.RemoveAll([](const FTldmGlassPiece& Piece) { return !Piece.Root.IsValid() || !Piece.Image.IsValid(); });
 	for (FTldmGlassPiece& Piece : GlassPieces)
 	{
-		// Never stay lifted if the button lost its press without a release event.
-		const UButton* Button = Piece.Button.Get();
-		if (Button && Piece.Glow.Target > 0.f && !Button->IsPressed())
+		// Never stay lifted if the button lost its press without a release event. A quick flick leaves the button
+		// before it hears of the move, and then it goes on calling itself pressed.
+		UButton* Button = Piece.Button.Get();
+		if (Button && Piece.Glow.Target > 0.f && (!Button->IsPressed() || !IsHeldOver(Piece.Root.Get())))
 		{
+			if (const TSharedPtr<SWidget> Slate = Button->GetCachedWidget())
+			{
+				Slate->OnMouseCaptureLost(FCaptureLostEvent(0, 0)); // makes it let go, so the next press counts as new
+			}
 			Piece.Glow.Target = 0.f;
 			SetSpringTarget(Piece.Root.Get(), FVector2D(1.f, 1.f));
 		}
@@ -921,13 +953,11 @@ UWidget* UTldmScreen::MakeIconChip(const FString& Icon, const FString& Label, co
 
 UWidget* UTldmScreen::MakeIconBadge(const FString& Icon, float IconSize, float BoxSize, float Radius, const FLinearColor& Background, const FLinearColor& Foreground)
 {
-	UBorder* Box = MakeBox(Background, Radius, FMargin(0.f));
-	Box->SetHorizontalAlignment(HAlign_Center); // before the content: a border hands these to its slot when it is filled
+	// The icon fills its box: the alignment is set after the content, which is too late for the border's slot.
+	// The whole app is drawn around these larger icons, so leave the order as it is.
+	UBorder* Box = MakeBox(Background, Radius, FMargin(0.f), MakeIcon(Icon, IconSize, Foreground));
+	Box->SetHorizontalAlignment(HAlign_Center);
 	Box->SetVerticalAlignment(VAlign_Center);
-	if (UImage* Image = MakeIcon(Icon, IconSize, Foreground))
-	{
-		Box->SetContent(Image);
-	}
 	return MakeSizeBox(Box, BoxSize, BoxSize);
 }
 
