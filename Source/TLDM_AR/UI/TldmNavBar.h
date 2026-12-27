@@ -10,19 +10,7 @@ class UCanvasPanel;
 class UCanvasPanelSlot;
 class UImage;
 class UTextBlock;
-class UMaterialInstanceDynamic;
 class UTldmBackdropCapture;
-
-/** One value on a spring, described the way designers do: response in seconds and damping ratio. */
-struct FTldmGlassSpring
-{
-	float Value = 0.f;
-	float Velocity = 0.f;
-	float Target = 0.f;
-
-	void Snap(float To) { Value = Target = To; Velocity = 0.f; }
-	void Step(float Response, float DampingRatio, float DeltaTime);
-};
 
 /**
  * Floating glass tab bar: Home, Collection, About.
@@ -61,16 +49,10 @@ protected:
 
 private:
 	void HandlePad(ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size);
-	void SelectTab(int32 Index);
 	void RefreshTabColors();
-	void LeanToward(const FVector2D& Local, const FVector2D& Size);
 	void SettleBody();
 	void ApplyMode();
 	void StepTestMode();
-	void TickLens(float DeltaTime);
-	void PushToMaterial();
-	/** Centre of a tab, measured from the middle of the bar. */
-	float TabCentre(int32 Index) const;
 
 	UPROPERTY() TObjectPtr<UWidget> Bar;            // slides in and out
 	UPROPERTY() TObjectPtr<UWidget> Body;           // lifts and leans under the finger
@@ -79,27 +61,12 @@ private:
 	UPROPERTY() TObjectPtr<UCanvasPanelSlot> FrostedPillSlot;
 	UPROPERTY() TObjectPtr<UImage> GlassImage;      // bent glass look
 	UPROPERTY() TObjectPtr<UTldmBackdropCapture> Capture;
-	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GlassMaterial;
 	UPROPERTY() TArray<TObjectPtr<UImage>> TabIcons;
 	UPROPERTY() TArray<TObjectPtr<UTextBlock>> TabLabels;
 
-	int32 ActiveIndex = 0;
+	FTldmGlassPiece Glass;
+	FTldmGlassLens Lens;
 	bool bShown = false;
-	bool bPlaced = false;
-	float BarWidth = 0.f;
-
-	// Lens
-	FTldmGlassSpring LensX;
-	FTldmGlassSpring LensLift;
-	FTldmGlassSpring LensSquash;
-	FTldmGlassSpring Glow;
-	FVector2D Touch = FVector2D::ZeroVector;
-	float SinceLift = 0.f;
-
-	// Touch
-	bool bPressed = false;
-	bool bDragging = false;
 	bool bTestStepped = false;
-	float PressX = 0.f;
 	float HeldStill = 0.f;
 };

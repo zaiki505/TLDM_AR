@@ -685,6 +685,16 @@ void ATldmExhibitActor::TickPartAnimation(float DeltaSeconds)
 	}
 }
 
+bool ATldmExhibitActor::GetHotspotWorldLocation(int32 Index, FVector& OutLocation) const
+{
+	if (!HotspotPins.IsValidIndex(Index) || !HotspotPins[Index])
+	{
+		return false;
+	}
+	OutLocation = HotspotPins[Index]->GetComponentLocation();
+	return true;
+}
+
 void ATldmExhibitActor::SetSelectedHotspot(int32 Index)
 {
 	SelectedHotspot = Index;

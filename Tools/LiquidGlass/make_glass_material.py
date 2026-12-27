@@ -34,7 +34,7 @@ must(material, "could not create the asset")
 material.set_editor_property("material_domain", unreal.MaterialDomain.MD_UI)
 material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
 
-names = ["UV", "Tex", "Quad", "Bar", "Lens", "State"]
+names = ["UV", "Tex", "Quad", "Shape", "Look", "Tint", "Lens", "LensTint", "State", "Drop"]
 custom = lib.create_material_expression(material, unreal.MaterialExpressionCustom, -400, 0)
 inputs = []
 for n in names:
@@ -58,9 +58,13 @@ must(lib.connect_material_expressions(tex, "", custom, "Tex"), "Tex")
 
 defaults = {
     "Quad": unreal.LinearColor(1000, 252, 1, 0),
-    "Bar": unreal.LinearColor(440, 66, 2.13, 0.12),
-    "Lens": unreal.LinearColor(0, 0, 138, 56),
+    "Shape": unreal.LinearColor(0, 0, 440, 66),
+    "Look": unreal.LinearColor(66, 2.13, 0, 0),
+    "Tint": unreal.LinearColor(0, 0, 0, 0),
+    "Lens": unreal.LinearColor(0, 0, 0, 0),
+    "LensTint": unreal.LinearColor(0, 0, 0, 0),
     "State": unreal.LinearColor(0, 0, 0, 0),
+    "Drop": unreal.LinearColor(0, 0, 0, 0),
 }
 for row, (n, value) in enumerate(defaults.items()):
     param = lib.create_material_expression(material, unreal.MaterialExpressionVectorParameter, -1100, 150 + row * 220)

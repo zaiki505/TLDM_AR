@@ -1,34 +1,49 @@
-// Liquid glass for the bottom navigation bar. One pass draws the shadow, the bar and the lens.
+// Liquid glass for the whole app. One pass draws the shadow, the glass and, on tab bars, the lens.
 // make_glass_material.py puts this text into a Custom node of /Game/UI/Materials/M_TldmGlass.
 // Edit here, then run the script again. Sizes and strengths follow UiUi (MIT, github.com/ktiays/UiUi).
 //
-// Inputs
-//   UV      0..1 over the widget
-//   Tex     Slate post buffer 0: the finished picture behind the bar, in display (sRGB) values
-//   Quad    widget width, widget height, screen pixels per layout unit, dark theme (0 or 1)
-//   Bar     half width, half height, layout units per design point, selected pill strength at rest
-//   Lens    centre x, centre y, half width, half height (from the bar centre)
-//   State   lens lift 0..1, touch glow 0..1, touch x, touch y
+// Inputs (sizes in layout units, positions from the middle of the image; filled by FTldmGlassPiece)
+//   UV        0..1 over the image
+//   Tex       Slate post buffer 0: the finished picture behind the glass, in display (sRGB) values
+//   Quad      image width, image height, screen pixels per layout unit, theme (0 light, 1 dark, +2 inset)
+//   Shape     glass centre x, y, half width, half height
+//   Look      corner radius, layout units per design point, extra tint for text panels 0..1, selected pill strength
+//   Tint      colour of the glass, alpha is the strength
+//   Lens      centre x, centre y, half width, half height (half width 0 means no lens)
+//   LensTint  colour of the selected pill, alpha is the strength
+//   State     lens lift 0..1, touch glow 0..1, touch x, touch y
+//   Drop      second blob that flows into the glass: centre x, y, radius (0 means none), how softly it joins
 // Output: linear colour, alpha.
 
 struct FGlass
 {
-	// Distance to a pill, negative inside. Normal points outward.
-	float Pill(float2 P, float2 Half, out float2 N)
+	// Distance to a rounded box, negative inside. Normal points outward.
+	float Box(float2 P, float2 Half, float R, out float2 N)
 	{
-		float2 Q = float2(sign(P.x) * max(abs(P.x) - max(Half.x - Half.y, 0.0), 0.0), P.y);
-		float L = max(length(Q), 1e-4);
-		N = Q / L;
-		return L - Half.y;
+		float2 Side = float2(P.x < 0.0 ? -1.0 : 1.0, P.y < 0.0 ? -1.0 : 1.0);
+		float2 Q = abs(P) - (Half - R);
+		float2 Out = max(Q, 0.0);
+		float L = length(Out);
+		N = Side * (L > 1e-4 ? Out / max(L, 1e-4) : (Q.x > Q.y ? float2(1.0, 0.0) : float2(0.0, 1.0)));
+		return L + min(max(Q.x, Q.y), 0.0) - R;
+	}
+	float Luma(float3 C)
+	{
+		return dot(C, float3(0.2126, 0.7152, 0.0722));
 	}
 	float3 Saturate(float3 C, float S)
 	{
-		return lerp(dot(C, float3(0.2126, 0.7152, 0.0722)).xxx, C, S);
+		return lerp(Luma(C).xxx, C, S);
+	}
+	// A colour that keeps the light and dark of what is under it, so it reads as tinted glass and not as paint.
+	float3 Colour(float3 Under, float3 C, float Amount)
+	{
+		return lerp(Under, C * (0.62 + 0.75 * Luma(Under)), Amount);
 	}
 	// How far the rim bends the page: nothing at Depth inside, Distance at the edge.
 	float Bend(float Inside, float Depth, float Distance)
 	{
-		float X = saturate(1.0 - Inside / Depth);
+		float X = saturate(1.0 - Inside / max(Depth, 0.01));
 		return Distance * (1.0 - sqrt(saturate(1.0 - X * X)));
 	}
 	// Two highlights facing each other, so the rim is not an even white border.
@@ -47,28 +62,65 @@ struct FGlass
 };
 FGlass G;
 
-float TexW, TexH;
-Tex.GetDimensions(TexW, TexH);
-float2 InvTex = 1.0 / max(float2(TexW, TexH), 1.0);
-
 float2 P = (UV - 0.5) * Quad.xy;
 float PxPerUnit = Quad.z;
-float Dark = Quad.w;
-float Point = Bar.z;
+float Inset = step(1.5, Quad.w);
+float Dark = Quad.w - 2.0 * Inset;
+float Point = Look.y;
+float Dense = Look.z;
 float Edge = 0.75 / max(PxPerUnit, 0.01);   // anti-aliasing width in layout units
 float2 Here = Parameters.SvPosition.xy;
 
 float2 N;
-float D = G.Pill(P, Bar.xy, N);
-float Cover = 1.0 - smoothstep(-Edge, Edge, D);
+float D = G.Box(P - Shape.xy, Shape.zw, Look.x, N);
+if (Drop.z > 0.5)
+{
+	// Two blobs in one outline, joined by a smooth neck.
+	float2 ToDrop = P - Drop.xy;
+	float DropD = length(ToDrop) - Drop.z;
+	float K = max(Drop.w, 0.01);
+	float H = max(K - abs(D - DropD), 0.0) / K;
+	float Share = saturate(0.5 + 0.5 * (D - DropD) / K);
+	N = normalize(lerp(N, ToDrop / max(length(ToDrop), 1e-4), Share) + 1e-5);
+	D = min(D, DropD) - H * H * K * 0.25;
+}
 
-float2 LN;
-float LD = G.Pill(P - Lens.xy, Lens.zw, LN);
+float2 LN = float2(0.0, 1.0);
+float LD = 1e4;
+if (Lens.z > 0.5)
+{
+	LD = G.Box(P - Lens.xy, Lens.zw, min(Lens.z, Lens.w), LN);
+}
+
+// Far outside: nothing to draw. This keeps the large image of the hotspot card cheap.
+if (min(D, LD) > 30.0 * Point)
+{
+	return float4(0.0, 0.0, 0.0, 0.0);
+}
+
+float Cover = 1.0 - smoothstep(-Edge, Edge, D);
 float LensCover = 1.0 - smoothstep(-Edge, Edge, LD);
 float Lift = saturate(State.x);
+float Deep = max(-D, 0.0);
+float Short = min(Shape.z, Shape.w);
+float Glow = State.y * exp(-dot(P - State.zw, P - State.zw) / max(min(Short * Short, 6000.0) * 1.4, 1.0));
 
-// 1. Page behind the bar: blurred and bent at the rim.
-float Offset = G.Bend(max(-D, 0.0), min(Bar.y * 0.5, 20.0 * Point), min(Bar.y, 60.0 * Point));
+// Buttons on a panel: no picture behind them, only tint, rim and touch light.
+if (Inset > 0.5)
+{
+	float3 Base = Tint.a > 0.0 ? Tint.rgb : lerp(float3(0.063, 0.129, 0.239), 1.0, Dark);
+	float A = Tint.a > 0.0 ? Tint.a : 0.14;
+	float Light = G.Rim(N, Deep, Point) * 0.55 + Glow * 0.22;
+	float Sum = saturate(A + Light);
+	return float4(G.ToLinear(lerp(Base, 1.0, saturate(Light / max(Sum, 1e-3)))), Sum * Cover);
+}
+
+float TexW, TexH;
+Tex.GetDimensions(TexW, TexH);
+float2 InvTex = 1.0 / max(float2(TexW, TexH), 1.0);
+
+// 1. Page behind the glass: blurred and bent at the rim.
+float Offset = G.Bend(Deep, min(min(Short * 0.5, 20.0 * Point), Look.x), min(min(Short, 60.0 * Point), Look.x * 2.0));
 float2 Centre = Here - N * Offset * PxPerUnit;
 float Radius = 5.0 * Point * PxPerUnit;
 float3 Page = 0.0;
@@ -88,43 +140,50 @@ for (int i = 0; i < Taps; ++i)
 Page /= Weight;
 
 // 2. Face. Light glass lifts dark pages and dark glass holds bright pages down, so words stay readable.
-float3 LightFace = lerp(lerp(0.5, 1.03, G.Saturate(Page, 1.2)), 1.0, 0.25);
+//    Text panels go further in the same direction.
+float3 LightFace = lerp(lerp(0.5, 1.03, G.Saturate(Page, 1.2)), 1.0, lerp(0.25, 0.6, Dense));
 float3 DarkFace = min(lerp(0.09, 0.85, G.Saturate(Page, 1.3)), 0.36);
+DarkFace = min(lerp(DarkFace, float3(0.047, 0.071, 0.110), 0.45 * Dense), lerp(0.36, 0.27, Dense));
 float3 Face = lerp(min(LightFace, 0.96), DarkFace, Dark);
+Face = G.Colour(Face, Tint.rgb, Tint.a);
 
-// 3. Touch light.
-float Glow = State.y * exp(-dot(P - State.zw, P - State.zw) / (Bar.y * Bar.y * 1.4));
+// 3. Touch light and rim.
 Face += Glow * lerp(0.10, 0.14, Dark);
-Face += G.Rim(N, max(-D, 0.0), Point) * lerp(0.8, 0.45, Dark);
+Face += G.Rim(N, Deep, Point) * lerp(0.8, 0.45, Dark);
 
-// 4. Selected pill at rest: a quiet tint. It fades as the lens lifts.
+// 4. Selected pill at rest: a quiet tint, or the brand colour. It fades as the lens lifts.
 float3 PillInk = lerp(float3(0.063, 0.129, 0.239), 1.0, Dark);
-Face = lerp(Face, PillInk, LensCover * Bar.w * (1.0 - Lift));
+Face = lerp(Face, PillInk, LensCover * Look.w * (1.0 - Lift));
+Face = G.Colour(Face, LensTint.rgb, LensCover * LensTint.a * (1.0 - Lift));
 
 // 5. Lens while touched: the page again, sharp, bent at the lens rim, colours slightly split there.
-float M = 2.0 * Lens.w;
-float Inside = max(-LD, 0.0);
-float LensBend = G.Bend(Inside, 0.22 * M, 0.30 * M) * Lift;
-float Split = LensBend * 0.10 * LN.x * LN.x;   // round ends only: on the flat edges it shows as coloured dashes
-float3 Clear;
-Clear.r = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend - Split) * PxPerUnit) * InvTex, 0).r;
-Clear.g = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * LensBend * PxPerUnit) * InvTex, 0).g;
-Clear.b = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend + Split) * PxPerUnit) * InvTex, 0).b;
-// Clear and bent near the rim, calmer in the middle, so page text does not run into the words on top.
-Clear = lerp(Clear, Face, lerp(0.30, 0.78, smoothstep(0.04 * M, 0.30 * M, Inside)));
-Clear += G.Rim(LN, Inside, Point) * 0.9;
-float LensShadow = exp(-max(LD, 0.0) / (4.0 * Point)) * 0.10 * Lift * (1.0 - LensCover);
-Face *= 1.0 - LensShadow;
+float3 Colour = Face;
+float LensAlpha = LensCover * Lift;
+if (Lift > 0.001 && Lens.z > 0.5)
+{
+	float M = 2.0 * Lens.w;
+	float Inside = max(-LD, 0.0);
+	float LensBend = G.Bend(Inside, 0.22 * M, 0.30 * M) * Lift;
+	float Split = LensBend * 0.10 * LN.x * LN.x;   // round ends only: on the flat edges it shows as coloured dashes
+	float3 Clear;
+	Clear.r = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend - Split) * PxPerUnit) * InvTex, 0).r;
+	Clear.g = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * LensBend * PxPerUnit) * InvTex, 0).g;
+	Clear.b = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend + Split) * PxPerUnit) * InvTex, 0).b;
+	// Clear and bent near the rim, calmer in the middle, so page text does not run into the words on top.
+	Clear = lerp(Clear, Face, lerp(0.30, 0.78, smoothstep(0.04 * M, 0.30 * M, Inside)));
+	Clear = G.Colour(Clear, LensTint.rgb, LensTint.a * 0.45);
+	Clear += G.Rim(LN, Inside, Point) * 0.9;
+	Face *= 1.0 - exp(-max(LD, 0.0) / (4.0 * Point)) * 0.10 * Lift * (1.0 - LensCover);
+	Colour = lerp(Face, Clear, LensAlpha);
+}
 
 // 6. Put together. Shadow only outside, because it would look like dirt through the glass.
-float LensAlpha = LensCover * Lift;
 float2 SN;
-float SD = G.Pill(P - float2(0.0, 4.0 * Point), Bar.xy, SN);
+float SD = G.Box(P - Shape.xy - float2(0.0, 4.0 * Point), Shape.zw, Look.x, SN);
 float Shadow = exp(-max(SD, 0.0) / (5.0 * Point)) * lerp(0.10, 0.30, Dark);
 Shadow *= saturate((min(Quad.x * 0.5 - abs(P.x), Quad.y * 0.5 - abs(P.y))) / (6.0 * Point));
 
 float Solid = max(Cover, LensAlpha);
-float3 Colour = lerp(Face, Clear, LensAlpha);
 float Alpha = Solid + (1.0 - Solid) * Shadow;
 float3 Straight = G.ToLinear(Colour) * Solid / max(Alpha, 1e-4);
 return float4(Straight, Alpha);

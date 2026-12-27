@@ -16,8 +16,6 @@
 #include "Components/OverlaySlot.h"
 #include "Components/VerticalBox.h"
 #include "Engine/Engine.h"
-#include "HAL/IConsoleManager.h"
-#include "HAL/PlatformMisc.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
@@ -29,7 +27,6 @@ namespace
 	constexpr float PillInsetX = 8.f;
 	constexpr float PillInsetY = 10.f;
 	constexpr float HideDistance = 280.f;     // far enough to clear the gesture bar
-	constexpr float DragThreshold = 14.f;     // finger travel before a press becomes a drag
 
 	// The bar slides in and out without a rebound.
 	constexpr float BarStiffness = 300.f;
@@ -37,28 +34,7 @@ namespace
 	// The body lifts and leans with one small bounce: response 0.36 s, damping ratio 0.6.
 	constexpr float BodyStiffness = 305.f;
 	constexpr float BodyDamping = 21.f;
-	constexpr float BodyLift = 1.025f;
-	constexpr float MaxLeanX = 10.f;
-	constexpr float MaxLeanY = 14.f;
-
-	constexpr float UnitsPerPoint = UTldmNavBar::BarHeight / 62.f; // the design guide's bar is 62 points high
-	constexpr float GlassMargin = 60.f;       // room around the bar for the shadow and the lifted lens
-	constexpr float LensGrowX = 22.f;         // the lens outgrows the pill by this much on each side
-	constexpr float LensGrowY = 18.f;
-	constexpr float LensMinSeconds = 0.22f;   // a quick tap still shows the lens
-	constexpr float LensArrived = 8.f;        // the lens lowers only once it is this near its tab
 	constexpr float TestHoldSeconds = 3.f;
-
-	const TCHAR* const GlassMaterialPath = TEXT("/Game/UI/Materials/M_TldmGlass.M_TldmGlass");
-
-	/** Test aid: 0 bent glass, 1 bent glass with timings, 2 frosted with timings. Survives a theme change. */
-	int32 TestMode = 0;
-
-	/** Soft limit: follows the finger at first, then resists and never passes Limit. */
-	float RubberBand(float Pull, float Limit)
-	{
-		return Limit * Pull / (FMath::Abs(Pull) + Limit);
-	}
 
 	struct FTabInfo { const TCHAR* Icon; const TCHAR* Label; ETldmScreen Screen; };
 	const FTabInfo Tabs[TabCount] = {
@@ -95,15 +71,20 @@ void UTldmNavBar::BuildUI(UCanvasPanel* Root)
 
 	// Copies the page behind the bar, before the bar itself is drawn.
 	Capture = WidgetTree->ConstructWidget<UTldmBackdropCapture>(UTldmBackdropCapture::StaticClass());
-	AddToOverlay(Area, MakeSizeBox(Capture, 0.f, BarHeight + BottomMargin + GlassMargin), HAlign_Fill, VAlign_Bottom);
+	AddToOverlay(Area, MakeSizeBox(Capture, 0.f, BarHeight + BottomMargin + TldmGlass::Margin), HAlign_Fill, VAlign_Bottom);
 
 	// Look A: bent glass. One image draws the shadow, the bar and the lens.
-	if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, GlassMaterialPath))
+	Lens.Count = TabCount;
+	if (UMaterialInterface* Material = TldmGlass::LoadMaterial())
 	{
-		GlassMaterial = UMaterialInstanceDynamic::Create(Material, this);
+		UMaterialInstanceDynamic* GlassMaterial = UMaterialInstanceDynamic::Create(Material, this);
 		GlassImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
 		GlassImage->SetBrushFromMaterial(GlassMaterial);
 		GlassImage->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Glass.Image = GlassImage;
+		Glass.Material = GlassMaterial;
+		Glass.bDark = TldmColors::IsDark();
+		Glass.LensRest = TldmColors::IsDark() ? 0.16f : 0.12f;
 	}
 
 	// Look B: the frosted panel with a plain pill.
@@ -140,7 +121,7 @@ void UTldmNavBar::BuildUI(UCanvasPanel* Root)
 	AddToOverlay(BodyLayers, Frosted, HAlign_Fill, VAlign_Fill);
 	if (GlassImage)
 	{
-		AddToOverlay(BodyLayers, GlassImage, HAlign_Fill, VAlign_Fill, FMargin(-GlassMargin));
+		AddToOverlay(BodyLayers, GlassImage, HAlign_Fill, VAlign_Fill, FMargin(-TldmGlass::Margin));
 	}
 	AddToOverlay(BodyLayers, Row, HAlign_Fill, VAlign_Fill);
 	Body = BodyLayers;
@@ -169,11 +150,8 @@ void UTldmNavBar::BuildUI(UCanvasPanel* Root)
 
 void UTldmNavBar::ApplyMode()
 {
-	static const IConsoleVariable* CopyVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.CopyBackbufferToSlatePostRenderTargets"));
-	const bool bCanBend = GlassImage && CopyVar && CopyVar->GetInt() > 0 && FPlatformMisc::SupportsBackbufferSampling();
-	const bool bBend = bCanBend && TestMode != 2;
-	UE_LOG(LogTemp, Display, TEXT("TLDM glass bar: %s (material %d, copy %d, sampling %d)"), bBend ? TEXT("bent") : TEXT("frosted"),
-		GlassImage ? 1 : 0, CopyVar ? CopyVar->GetInt() : -1, FPlatformMisc::SupportsBackbufferSampling() ? 1 : 0);
+	const bool bBend = GlassImage && TldmGlass::ShouldBend();
+	UE_LOG(LogTemp, Display, TEXT("TLDM glass bar: %s"), bBend ? TEXT("bent") : TEXT("frosted"));
 
 	if (GlassImage)
 	{
@@ -187,6 +165,7 @@ void UTldmNavBar::ApplyMode()
 void UTldmNavBar::StepTestMode()
 {
 #if !UE_BUILD_SHIPPING
+	int32& TestMode = TldmGlass::TestMode();
 	const bool bHadStats = TestMode != 0;
 	TestMode = (TestMode + 1) % 3;
 	const bool bWantsStats = TestMode != 0;
@@ -206,65 +185,15 @@ void UTldmNavBar::RefreshTabColors()
 	// Glass sits over anything, so unselected tabs use the body text colour, not the pale secondary one.
 	for (int32 i = 0; i < TabCount; ++i)
 	{
-		const FLinearColor Color = (i == ActiveIndex) ? TldmColors::Heading() : TldmColors::Ink();
+		const FLinearColor Color = (i == Lens.Index) ? TldmColors::Heading() : TldmColors::Ink();
 		if (TabIcons.IsValidIndex(i) && TabIcons[i]) { TabIcons[i]->SetColorAndOpacity(Color); }
 		if (TabLabels.IsValidIndex(i) && TabLabels[i]) { TabLabels[i]->SetColorAndOpacity(FSlateColor(Color)); }
 	}
 }
 
-void UTldmNavBar::PushToMaterial()
-{
-	if (!GlassMaterial || !GlassImage || !GlassImage->IsVisible())
-	{
-		return;
-	}
-	const FGeometry& Geometry = GlassImage->GetCachedGeometry();
-	const FVector2D Quad(Geometry.GetLocalSize());
-	if (Quad.X <= 0.f)
-	{
-		return;
-	}
-	const float Lift = FMath::Clamp(LensLift.Value, 0.f, 1.f);
-	const float Squash = LensSquash.Value;
-	const float HalfX = (BarWidth / TabCount * 0.5f - PillInsetX + LensGrowX * Lift) * (1.f + Squash);
-	const float HalfY = (BarHeight * 0.5f - PillInsetY + LensGrowY * Lift) * (1.f - Squash * 0.7f);
-	const bool bDark = TldmColors::IsDark();
-
-	GlassMaterial->SetVectorParameterValue(TEXT("Quad"), FLinearColor(Quad.X, Quad.Y,
-		Geometry.GetAccumulatedLayoutTransform().GetScale(), bDark ? 1.f : 0.f));
-	GlassMaterial->SetVectorParameterValue(TEXT("Bar"), FLinearColor(BarWidth * 0.5f, BarHeight * 0.5f, UnitsPerPoint, bDark ? 0.16f : 0.12f));
-	GlassMaterial->SetVectorParameterValue(TEXT("Lens"), FLinearColor(LensX.Value, 0.f, HalfX, HalfY));
-	GlassMaterial->SetVectorParameterValue(TEXT("State"), FLinearColor(Lift, Glow.Value, Touch.X, Touch.Y));
-}
-
 // ---------------------------------------------------------------------------
 // Movement
 // ---------------------------------------------------------------------------
-
-void FTldmGlassSpring::Step(float Response, float DampingRatio, float DeltaTime)
-{
-	const float Omega = 2.f * PI / Response;
-	const float MaxStep = 1.f / 120.f;
-	const int32 Steps = FMath::Clamp(FMath::CeilToInt(DeltaTime / MaxStep), 1, 12);
-	const float Dt = FMath::Min(DeltaTime, MaxStep * 12.f) / Steps;
-	for (int32 i = 0; i < Steps; ++i)
-	{
-		Velocity += (Omega * Omega * (Target - Value) - 2.f * DampingRatio * Omega * Velocity) * Dt;
-		Value += Velocity * Dt;
-	}
-}
-
-float UTldmNavBar::TabCentre(int32 Index) const
-{
-	return BarWidth * ((Index + 0.5f) / TabCount - 0.5f);
-}
-
-void UTldmNavBar::SelectTab(int32 Index)
-{
-	ActiveIndex = FMath::Clamp(Index, 0, TabCount - 1);
-	LensX.Target = TabCentre(ActiveIndex);
-	RefreshTabColors();
-}
 
 void UTldmNavBar::SetActiveScreen(ETldmScreen Screen)
 {
@@ -286,27 +215,11 @@ void UTldmNavBar::SetActiveScreen(ETldmScreen Screen)
 		Bar->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		ApplyMode();
 	}
-	if (Index != ActiveIndex)
+	if (Index != Lens.Index)
 	{
-		SelectTab(Index);
+		Lens.Select(Index);
+		RefreshTabColors();
 	}
-}
-
-void UTldmNavBar::LeanToward(const FVector2D& Local, const FVector2D& Size)
-{
-	// The bar follows the finger a little inside its edges and further outside them, and gets longer
-	// along the pull and thinner across it, as a drop would.
-	auto Pull = [](float At, float Length)
-	{
-		const float FromMiddle = At - Length * 0.5f;
-		const float Outside = FMath::Max(FMath::Abs(FromMiddle) - Length * 0.5f, 0.f);
-		return FMath::Sign(FromMiddle) * (Outside * 0.25f + (FMath::Abs(FromMiddle) - Outside) * 0.012f);
-	};
-	const float LeanX = RubberBand(Pull(Local.X, Size.X), MaxLeanX);
-	const float LeanY = RubberBand(Pull(Local.Y, Size.Y), MaxLeanY);
-	const float StretchY = FMath::Abs(LeanY) / MaxLeanY * 0.05f;
-	const float StretchX = FMath::Abs(LeanX) / MaxLeanX * 0.012f;
-	SetSpringTarget(Body, FVector2D(BodyLift + StretchX - StretchY * 0.3f, BodyLift + StretchY - StretchX), FVector2D(LeanX, LeanY));
 }
 
 void UTldmNavBar::SettleBody()
@@ -316,88 +229,41 @@ void UTldmNavBar::SettleBody()
 
 void UTldmNavBar::HandlePad(ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
 {
-	const float X = static_cast<float>(Local.X);
-	const int32 Under = FMath::Clamp(FMath::FloorToInt(X / FMath::Max(static_cast<float>(Size.X), 1.f) * TabCount), 0, TabCount - 1);
-	Touch = Local - Size * 0.5f;
+	FVector2D Scale, Offset;
+	TldmGlass::Lean(Local, Size, Scale, Offset);
 	switch (Event)
 	{
 	case ETldmPadEvent::Pressed:
-		bPressed = true;
-		bDragging = false;
 		bTestStepped = false;
 		HeldStill = 0.f;
-		PressX = X;
-		SinceLift = 0.f;
-		LensLift.Target = 1.f;
-		Glow.Target = 1.f;
-		SelectTab(Under); // the lens sets off at once; the page changes when the finger lifts
-		LeanToward(Local, Size);
+		Lens.Press(Local, Size);
+		SetSpringTarget(Body, Scale, Offset);
 		break;
 
 	case ETldmPadEvent::Moved:
-		if (!bDragging && FMath::Abs(X - PressX) > DragThreshold)
-		{
-			bDragging = true;
-		}
-		LeanToward(Local, Size);
-		if (bDragging)
-		{
-			LensX.Target = FMath::Clamp(static_cast<float>(Touch.X), TabCentre(0), TabCentre(TabCount - 1));
-			if (Under != ActiveIndex)
-			{
-				ActiveIndex = Under;
-				RefreshTabColors();
-			}
-		}
+		Lens.Move(Local, Size);
+		SetSpringTarget(Body, Scale, Offset);
 		break;
 
 	case ETldmPadEvent::Released:
 	{
-		bPressed = false;
-		bDragging = false;
-		Glow.Target = 0.f;
+		const int32 Under = Lens.Release(Local, Size);
 		SettleBody();
 		ATldmPlayerController* PC = GetAppController();
 		if (bTestStepped)
 		{
 			// A long hold only switched the test look, so stay on the current page.
 			const int32 Current = PC ? TabIndexOf(PC->GetCurrentScreen()) : INDEX_NONE;
-			SelectTab(Current == INDEX_NONE ? Under : Current);
-			break;
+			Lens.Select(Current == INDEX_NONE ? Under : Current);
 		}
-		SelectTab(Under);
-		if (PC && PC->GetCurrentScreen() != Tabs[Under].Screen)
+		else if (PC && PC->GetCurrentScreen() != Tabs[Under].Screen)
 		{
 			PC->ShowScreen(Tabs[Under].Screen);
 		}
 		break;
 	}
 	}
-}
-
-void UTldmNavBar::TickLens(float DeltaTime)
-{
-	SinceLift += DeltaTime;
-	LensX.Step(bDragging ? 0.2f : 0.4f, 0.85f, DeltaTime);
-	// Lower only on arrival. Lowering on the way looks like two animations.
-	if (!bPressed && LensLift.Target > 0.f && SinceLift >= LensMinSeconds && FMath::Abs(LensX.Target - LensX.Value) < LensArrived)
-	{
-		LensLift.Target = 0.f;
-	}
-	LensLift.Step(0.25f, 1.f, DeltaTime);
-	// Longer while it travels fast.
-	LensSquash.Target = FMath::Min(FMath::Abs(LensX.Velocity) / FMath::Max(BarWidth * 6.f, 1.f), 1.f) * 0.15f;
-	LensSquash.Step(0.2f, 0.7f, DeltaTime);
-	Glow.Step(Glow.Target > 0.f ? 0.1f : 0.5f, 1.f, DeltaTime);
-
-	if (FrostedPill && Frosted->IsVisible())
-	{
-		const float Grow = 1.f + 0.04f * LensLift.Value;
-		FWidgetTransform Transform;
-		Transform.Translation = FVector2D(LensX.Value, 0.f);
-		Transform.Scale = FVector2D(Grow * (1.f + LensSquash.Value), Grow * (1.f - LensSquash.Value * 0.5f));
-		FrostedPill->SetRenderTransform(Transform);
-	}
+	RefreshTabColors();
 }
 
 void UTldmNavBar::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -406,16 +272,10 @@ void UTldmNavBar::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 
 	// Tab positions follow the bar width, which is only known after layout.
 	const float Width = Body ? static_cast<float>(Body->GetCachedGeometry().GetLocalSize().X) : 0.f;
-	if (Width > 0.f && !FMath::IsNearlyEqual(Width, BarWidth))
+	if (Width > 0.f && !FMath::IsNearlyEqual(Width, Lens.Width))
 	{
-		BarWidth = Width;
-		FrostedPillSlot->SetSize(FVector2D(BarWidth / TabCount - 2.f * PillInsetX, BarHeight - 2.f * PillInsetY));
-		LensX.Target = TabCentre(ActiveIndex);
-		if (!bPlaced)
-		{
-			bPlaced = true;
-			LensX.Snap(LensX.Target);
-		}
+		Lens.SetWidth(Width);
+		FrostedPillSlot->SetSize(FVector2D(Width / TabCount - 2.f * PillInsetX, BarHeight - 2.f * PillInsetY));
 	}
 
 	// The bar has slid away: stop copying the screen.
@@ -424,7 +284,7 @@ void UTldmNavBar::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		Capture->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
-	if (bPressed && !bDragging && !bTestStepped)
+	if (Lens.bPressed && !Lens.bDragging && !bTestStepped)
 	{
 		HeldStill += InDeltaTime;
 		if (HeldStill >= TestHoldSeconds)
@@ -434,6 +294,18 @@ void UTldmNavBar::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		}
 	}
 
-	TickLens(InDeltaTime);
-	PushToMaterial();
+	Lens.Tick(InDeltaTime);
+	if (FrostedPill && Frosted->IsVisible())
+	{
+		const float Grow = 1.f + 0.04f * Lens.Lift.Value;
+		FWidgetTransform Transform;
+		Transform.Translation = FVector2D(Lens.X.Value, 0.f);
+		Transform.Scale = FVector2D(Grow * (1.f + Lens.Squash.Value), Grow * (1.f - Lens.Squash.Value * 0.5f));
+		FrostedPill->SetRenderTransform(Transform);
+	}
+	Glass.Lens = Lens.GetRect(BarHeight, PillInsetX, PillInsetY);
+	Glass.LensLift = Lens.Lift.Value;
+	Glass.Glow.Value = Lens.Glow.Value;
+	Glass.Touch = Lens.Touch;
+	Glass.PushToMaterial();
 }
