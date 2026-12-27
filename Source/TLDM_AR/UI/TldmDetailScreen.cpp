@@ -214,7 +214,7 @@ UWidget* UTldmDetailScreen::MakeSkinsCard(const FTldmExhibit& Exhibit)
 		if (bUnlocked && !bChosen)
 		{
 			const FString SkinId = Skin.Id;
-			Item = Springy(MakeButton(Item, TldmColors::Clear(), 18.f, FMargin(0.f),
+			Item = MakeButton(Item, TldmColors::Clear(), 18.f, FMargin(0.f),
 				[PC, SkinId]()
 				{
 					if (PC)
@@ -222,7 +222,7 @@ UWidget* UTldmDetailScreen::MakeSkinsCard(const FTldmExhibit& Exhibit)
 						PC->SelectSkin(SkinId);
 						PC->ShowScreen(ETldmScreen::Detail, ETldmTransition::None); // redraw the selection
 					}
-				}));
+				});
 		}
 		AddV(Box, Item, FMargin(0.f, 0.f, 0.f, 12.f));
 	}

@@ -49,6 +49,19 @@ struct FTldmSpringState
 	bool bSettled = true;
 };
 
+/** A button that gives way under the finger and wobbles back (see UTldmScreen::TickElastic). */
+struct FTldmElastic
+{
+	TWeakObjectPtr<UButton> Button;
+	TWeakObjectPtr<UWidget> Visual;      // what moves: the button itself or the glass around it
+	bool bHeld = false;
+	bool bTracking = false;              // the finger has been found
+	int32 Finger = INDEX_NONE;           // INDEX_NONE: the mouse
+	float Held = 0.f;                    // seconds
+	FVector2D Press = FVector2D::ZeroVector;   // where the finger went down, on the button at rest
+	FVector2D Place = FVector2D::ZeroVector;   // where the button was on the screen at that moment
+};
+
 /** A glass blur and the corner radius it should have. Radius < 0 means pill (half its height). */
 struct FTldmGlassBlur
 {
@@ -97,11 +110,9 @@ public:
 	TFunction<void()> OnClick;
 	TFunction<void(const FText&)> OnText;
 	TFunction<void()> OnPress;
-	TFunction<void()> OnRelease;
 
 	UFUNCTION() void HandleClick() { if (OnClick) { OnClick(); } }
 	UFUNCTION() void HandlePress() { if (OnPress) { OnPress(); } }
-	UFUNCTION() void HandleRelease() { if (OnRelease) { OnRelease(); } }
 	UFUNCTION() void HandleTextChanged(const FText& Text) { if (OnText) { OnText(Text); } }
 };
 
@@ -150,6 +161,7 @@ protected:
 		ETextJustify::Type Justify = ETextJustify::Left);
 	UBorder* MakeBox(const FLinearColor& Background, float Radius, const FMargin& InPadding, UWidget* Content = nullptr);
 	UBorder* MakeOutlineBox(const FLinearColor& Background, const FLinearColor& Outline, float Radius, const FMargin& InPadding, UWidget* Content = nullptr);
+	/** Every button is elastic: it stretches with the finger and wobbles back, and a drag on it still scrolls the page. */
 	UButton* MakeButton(UWidget* Content, const FLinearColor& Background, float Radius, const FMargin& InPadding, TFunction<void()> OnClick);
 	UButton* MakeTextButton(const FString& Label, int32 Size, const FLinearColor& Background, const FLinearColor& Foreground,
 		const FMargin& InPadding, float Radius, TFunction<void()> OnClick);
@@ -222,14 +234,8 @@ protected:
 	void ShowPanel(UWidget* Panel, bool bShow, ESlateVisibility ShownAs);
 
 	/**
-	 * Squash on press, springy overshoot on release. Keeps the normal button, so a drag that starts on it
-	 * still scrolls the page. Use for buttons inside scroll areas. Returns the same button.
-	 */
-	UButton* Springy(UButton* Button);
-
-	/**
 	 * Liquid press-and-drag: lift and glow on press, stretch and lean toward the finger while dragging,
-	 * bounce back on release. A touch pad on top takes the input and fires the button's click
+	 * wobble back on release. A touch pad on top takes the input and fires the button's click
 	 * when the finger lifts over it. Only for screens without scrolling (the AR page).
 	 * Visual is what moves; it is usually the button itself or a glass panel holding it.
 	 */
@@ -273,8 +279,10 @@ private:
 	FTldmSpringState& FindOrAddSpring(UWidget* Widget);
 	void TickSprings(float DeltaTime);
 	void TickGlass(float DeltaTime);
-	/** True while a finger (or the mouse button) is down on this widget. */
-	bool IsHeldOver(const UWidget* Widget) const;
+	/** Follows the finger on held buttons. Runs before the springs, which move the buttons. */
+	void TickElastic(float DeltaTime);
+	/** Lets go of an elastic widget: back to rest with a small wobble, as jelly would. */
+	void ReleaseElastic(UWidget* Visual, const FVector2D& Size);
 	void TickSegmented(float DeltaTime);
 	void TickScrollEdges();
 	UWidget* BuildGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone, const FLinearColor& Tint);
@@ -284,6 +292,7 @@ private:
 	float GetPageWidth() const;
 
 	TArray<FTldmSpringState> Springs;
+	TArray<FTldmElastic> Elastics;
 	/**
 	 * Every glass blur. The blur's corner radius is applied in screen pixels, not layout units, so it is
 	 * scaled by the widget's DPI scale each frame; pills also follow their real height.

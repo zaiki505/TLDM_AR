@@ -99,8 +99,8 @@ UWidget* UTldmAboutScreen::MakeCategoryRow(const FString& Icon, const FString& T
 	{
 		AddH(Row, Arrow);
 	}
-	return Springy(MakeButton(Row, TldmColors::Paper(), 28.f, FMargin(24.f, 22.f),
-		[PC, Page]() { if (PC) { PC->OpenAboutPage(Page); } }));
+	return MakeButton(Row, TldmColors::Paper(), 28.f, FMargin(24.f, 22.f),
+		[PC, Page]() { if (PC) { PC->OpenAboutPage(Page); } });
 }
 
 void UTldmAboutScreen::BuildProfile(UVerticalBox* Content)

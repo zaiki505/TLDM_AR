@@ -77,6 +77,22 @@ void TldmGlass::Lean(const FVector2D& Local, const FVector2D& Size, FVector2D& O
 	OutOffset = FVector2D(LeanX, LeanY);
 }
 
+void TldmGlass::Stretch(const FVector2D& Pull, const FVector2D& Size, FVector2D& OutScale, FVector2D& OutOffset)
+{
+	constexpr float CardSize = 160.f;  // larger both ways than this is a card
+	constexpr float MaxPull = 26.f;    // layout units
+	const FVector2D Body(FMath::Max(Size.X, 1.0), FMath::Max(Size.Y, 1.0));
+	const float Longer = static_cast<float>(Body.GetMax());
+	const float Lift = Body.GetMin() > CardSize ? -FMath::Clamp(12.f / Longer, 0.015f, 0.04f) : FMath::Clamp(12.f / Longer, 0.02f, 0.13f);
+
+	// The first units of a pull give most, and it never runs past MaxPull.
+	const float Length = static_cast<float>(Pull.Size());
+	const FVector2D Along = Length > 1.f ? Pull / Length * (MaxPull * Length / (Length + 90.f)) : FVector2D::ZeroVector;
+	const FVector2D Give(FMath::Min(FMath::Abs(Along.X) / Body.X, 0.16), FMath::Min(FMath::Abs(Along.Y) / Body.Y, 0.16));
+	OutScale = FVector2D(1.0 + Lift + Give.X - Give.Y * 0.4, 1.0 + Lift + Give.Y - Give.X * 0.4);
+	OutOffset = Along * 0.5; // half the stretch, so only the side under the pull moves out
+}
+
 // ---------------------------------------------------------------------------
 // Spring
 // ---------------------------------------------------------------------------
