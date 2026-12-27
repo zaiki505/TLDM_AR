@@ -185,8 +185,11 @@ protected:
 	UVerticalBox* MakeScrollContent(UVerticalBox* Column, const FMargin& InPadding);
 	/** Scroll box without a bar and without the engine's dark shadow lines at its ends. */
 	UScrollBox* MakeScrollBox();
-	/** The middle band of a square picture. Its edge blurs and fades into the card behind it. */
-	UImage* MakeSoftPicture(UTexture* Picture, float Width, float Height);
+	/**
+	 * A square picture that fills a whole card of this height, whatever its width. PictureSize and MiddleY (from the
+	 * top) place it on the card, and the picture's own background goes on up to the round corners.
+	 */
+	UImage* MakeCardPicture(UTexture* Picture, float CardHeight, float PictureSize, float MiddleY, float Radius);
 	// ---- Glass and motion ------------------------------------------------
 	/**
 	 * Frosted glass panel: a real background blur (UBackgroundBlur) with a translucent tint

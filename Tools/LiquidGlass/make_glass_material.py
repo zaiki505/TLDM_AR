@@ -100,4 +100,4 @@ build("M_TldmGlass", "TldmGlass.hlsl", {
     "Flat": NONE,
 })
 build("M_TldmEdge", "TldmEdge.hlsl", {"Edge": (1, 64, 1, 1), "Flat": (0.95, 0.93, 0.89, 1)})
-build("M_TldmSoftPicture", "TldmSoftPicture.hlsl", {"Soft": (0.13, 0.22, 0.04, 0), "Crop": (1, 0, 0, 0)}, picture="Picture")
+build("M_TldmCardPicture", "TldmCardPicture.hlsl", {"Place": (1.1, 0.5, 0.055, 0)}, picture="Picture")

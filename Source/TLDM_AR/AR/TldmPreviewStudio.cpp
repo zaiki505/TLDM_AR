@@ -29,6 +29,9 @@ ATldmPreviewStudio::ATldmPreviewStudio()
 	Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 	Capture->bCaptureEveryFrame = false;
 	Capture->bCaptureOnMovement = false;
+	// The engine darkens the corners by default. The backdrop must stay one even colour up to the edge of the card.
+	Capture->PostProcessSettings.bOverride_VignetteIntensity = true;
+	Capture->PostProcessSettings.VignetteIntensity = 0.f;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	Backdrop = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Backdrop"));
