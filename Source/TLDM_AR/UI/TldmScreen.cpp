@@ -118,11 +118,11 @@ void UTldmScreen::PlayExit(ETldmTransition Transition)
 {
 	// An exiting page must not take taps meant for the page that replaces it.
 	SetVisibility(ESlateVisibility::HitTestInvisible);
-	EndPush();
 	ActiveTransition = Transition;
 	bExiting = true;
 	if (Transition == ETldmTransition::None || Transition == ETldmTransition::Auto)
 	{
+		EndPush();
 		RemoveFromParent();
 		return;
 	}
@@ -135,7 +135,11 @@ void UTldmScreen::PlayPush(UTldmScreen* Leaving, bool bForward)
 	PushStart = Side;
 	if (Leaving)
 	{
-		PushStart += Leaving->PushOffset;
+		PushStart += static_cast<float>(Leaving->GetRenderTransform().Translation.X); // it may still be moving
+		if (Leaving->EdgeShadow)
+		{
+			Leaving->EdgeShadow->SetVisibility(ESlateVisibility::Collapsed);
+		}
 		PushPartner = Leaving;
 		PartnerSide = -Side;
 		Leaving->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -215,6 +219,16 @@ void UTldmScreen::ApplyTransition(float Alpha)
 		Opacity = bExiting ? 1.f - Eased : Eased;
 		break;
 	}
+	if (bExiting)
+	{
+		// A page that leaves in the middle of a push starts from where it is and keeps its neighbour.
+		Offset.X += PushOffset * (1.f - Eased);
+		if (UTldmScreen* Partner = PushPartner.Get())
+		{
+			Partner->SetRenderOpacity(Opacity);
+			Partner->ApplyPush(static_cast<float>(Offset.X) + PartnerSide);
+		}
+	}
 	SetRenderOpacity(Opacity);
 	SetRenderTranslation(Offset);
 
@@ -262,6 +276,7 @@ void UTldmScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		TransitionTime = -1.f;
 		if (bExiting)
 		{
+			EndPush();
 			RemoveFromParent();
 		}
 	}
@@ -1082,7 +1097,7 @@ void UTldmScreen::TickScrollEdges()
 	}
 }
 
-UImage* UTldmScreen::MakeCardPicture(UTexture* Picture, float CardHeight, float PictureSize, float MiddleY, float Radius)
+UImage* UTldmScreen::MakeCardPicture(UTexture* Picture, float InCardHeight, float PictureSize, float MiddleY, float Radius)
 {
 	UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
 	FSlateBrush Brush;
@@ -1092,7 +1107,7 @@ UImage* UTldmScreen::MakeCardPicture(UTexture* Picture, float CardHeight, float 
 		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
 		Instance->SetTextureParameterValue(TEXT("Picture"), Picture);
 		Instance->SetVectorParameterValue(TEXT("Place"),
-			FLinearColor(PictureSize / CardHeight, MiddleY / CardHeight, Radius / CardHeight, 0.f));
+			FLinearColor(PictureSize / InCardHeight, MiddleY / InCardHeight, Radius / InCardHeight, 0.f));
 		Brush.SetResourceObject(Instance);
 	}
 	Brush.ImageSize = FVector2D(1.f, 1.f); // the card decides the size

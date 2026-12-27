@@ -110,10 +110,12 @@ void FTldmGlassPiece::PushToMaterial()
 	const FVector2D Quad(Geometry.GetLocalSize());
 	const FVector4 Body = bFreeShape ? Shape
 		: FVector4(0.0, 0.0, Quad.X * 0.5 - TldmGlass::Margin, Quad.Y * 0.5 - TldmGlass::Margin);
-	if (Body.Z <= 0.0 || Body.W <= 0.0)
+	if (Body.Z <= 0.0 || Body.W <= 0.0 || Quad.X <= 0.0)
 	{
-		return; // not laid out yet
+		Picture->SetRenderOpacity(0.f); // not laid out yet: the material's default look must not show
+		return;
 	}
+	Picture->SetRenderOpacity(1.f);
 	const double Limit = FMath::Min(Body.Z, Body.W);
 	const double Corner = Radius < 0.f ? Limit : FMath::Min(static_cast<double>(Radius), Limit);
 	const float Theme = (bDark ? 1.f : 0.f) + (Kind == ETldmGlassKind::Inset ? 2.f : 0.f);
