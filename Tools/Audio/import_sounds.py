@@ -10,7 +10,8 @@ import unreal
 FOLDER = "/Game/Audio"
 WAVS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wav")
 # Asset name, and whether it loops.
-SOUNDS = {"SFX_Success": False, "SFX_Failure": False, "SFX_Unlock": False, "SFX_Reveal": False, "MUS_Ambient": True}
+SOUNDS = {"SFX_Success": False, "SFX_Failure": False, "SFX_Unlock": False, "SFX_Reveal": False, "SFX_Sonar": False,
+          "MUS_Ambient": True, "ENG_Ship": True, "ENG_Helicopter": True, "ENG_Plane": True}
 
 for name, loops in SOUNDS.items():
     source = os.path.join(WAVS, name + ".wav")

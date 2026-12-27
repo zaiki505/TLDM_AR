@@ -41,6 +41,8 @@ public:
 	/** Starts the looping ambient music (/Game/Audio/MUS_Ambient) if sound is on. */
 	void StartMusic();
 	void StopMusic();
+	/** A sound from /Game/Audio by asset name, cached. Null if the file is missing. */
+	USoundBase* LoadSound(const TCHAR* AssetName);
 	bool IsSoundEnabled() const { return bSoundEnabled; }
 	void SetSoundEnabled(bool bEnable);
 
@@ -72,7 +74,6 @@ private:
 	bool ParseJson(const FString& Json);
 	void LoadSettings();
 	void SaveSettings() const;
-	USoundBase* LoadSound(const TCHAR* AssetName);
 	void HandleReleaseResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnectedSuccessfully);
 	/** Fallback when the API refuses (rate limit): read the tag from the public release page instead. */
 	void CheckViaReleasePage();

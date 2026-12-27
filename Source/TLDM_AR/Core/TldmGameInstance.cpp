@@ -166,6 +166,7 @@ void UTldmGameInstance::PlaySound(ETldmSound Sound)
 	case ETldmSound::Failure: Name = TEXT("SFX_Failure"); break;
 	case ETldmSound::Unlock:  Name = TEXT("SFX_Unlock"); break;
 	case ETldmSound::Reveal:  Name = TEXT("SFX_Reveal"); break;
+	case ETldmSound::Sonar:   Name = TEXT("SFX_Sonar"); break;
 	}
 	if (USoundBase* Asset = Name ? LoadSound(Name) : nullptr)
 	{

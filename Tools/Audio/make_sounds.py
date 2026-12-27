@@ -1,13 +1,15 @@
-"""Makes the app's five sounds as WAV files in the wav folder beside this script.
+"""Makes the app's sounds as WAV files in the wav folder beside this script.
 Every sound is computed here, so nothing is sampled or downloaded and no licence applies.
 
-python make_sounds.py        (needs numpy)
+python make_sounds.py                       all sounds (needs numpy)
+python make_sounds.py ENG_Ship SFX_Sonar    only these
 Then run import_sounds.py to bring the files into the Unreal project.
 
-All sounds share the key of D major, because the app can play a cue over the music
+The cues and the music share the key of D major, because the app can play a cue over the music
 and can play Success and Unlock together.
 """
 import os
+import sys
 import wave
 
 import numpy as np
@@ -156,10 +158,100 @@ def ambient():
     save("MUS_Ambient", np.stack([left, right], axis=1), 0.55)
 
 
+def sonar():
+    """The patrol vessel's sonar: a longer, lower ping than SFX_Reveal, with echoes that sink away."""
+    b = np.zeros(int(2.2 * RATE))
+    t = np.arange(int(1.1 * RATE)) / RATE
+    sweep = np.sin(2 * np.pi * (620 * t - 18 * t ** 2)) * np.minimum(t / 0.01, 1) * np.exp(-t / 0.28)
+    sweep[-2000:] *= np.linspace(1, 0, 2000)
+    for k, start in enumerate((0.0, 0.55, 1.05)):
+        place(b, sweep, start, 0.30 ** k)
+    save("SFX_Sonar", fade_end(room(b, 1.0, 0.35), 0.3), 0.6)
+
+
+# ---- Engines ----------------------------------------------------------------
+# Each engine is a loop recorded "at cruise". The app raises and lowers its pitch and volume with the throttle.
+# Everything is built on a circular buffer, so the end always runs into the start.
+LOOP = 8 * RATE
+
+
+def shaped(x, curve):
+    """Filters a circular buffer. curve takes frequencies in Hz and returns levels."""
+    return np.fft.irfft(np.fft.rfft(x) * curve(np.fft.rfftfreq(len(x), 1 / RATE)), len(x))
+
+
+def bumps(*peaks):
+    """A curve made of (centre Hz, width in octaves, level) bumps."""
+    def curve(f):
+        octave = np.log2(np.maximum(f, 1.0))
+        return sum(level * np.exp(-((octave - np.log2(c)) / w) ** 2) for c, w, level in peaks)
+    return curve
+
+
+def firing(r, per_second, pattern, jitter):
+    """Engine strokes. pattern holds the strength of each cylinder, so the engine has its own rhythm."""
+    x = np.zeros(LOOP)
+    count = int(round(per_second * LOOP / RATE / len(pattern))) * len(pattern)
+    at = (np.arange(count) + r.normal(0, jitter, count)) * LOOP / count
+    np.add.at(x, np.round(at).astype(int) % LOOP, np.tile(pattern, count // len(pattern)) * r.uniform(0.85, 1.15, count))
+    return x
+
+
+def unit(x):
+    return x / np.sqrt(np.mean(x ** 2))
+
+
+def engine_ship():
+    """Marine diesels under the deck, with water along the hull."""
+    r = np.random.default_rng(101)
+    a = firing(r, 44, [1.0, 0.7, 0.9, 0.75, 1.05, 0.65], 0.03)
+    b = firing(r, 45.5, [0.9, 0.8, 1.0, 0.7, 0.85, 0.75], 0.03)
+    diesel = unit(shaped(a + 0.8 * b, bumps((95, 0.7, 1.0), (260, 0.6, 0.7), (620, 0.5, 0.30), (1500, 0.6, 0.08))))
+    clock = np.arange(LOOP) / LOOP
+    wash = unit(shaped(r.standard_normal(LOOP), bumps((700, 1.3, 1.0), (2400, 0.8, 0.35))))
+    wash *= 0.75 + 0.18 * np.sin(2 * np.pi * 3 * clock) + 0.07 * np.sin(2 * np.pi * 7 * clock + 2)
+    save("ENG_Ship", np.tanh(0.75 * diesel) + 0.22 * wash, 0.7)
+
+
+def engine_helicopter():
+    """Rotor blades beating the air, a turbine whine and a thin tail rotor buzz."""
+    r = np.random.default_rng(102)
+    t = np.arange(LOOP) / RATE
+    beat = 18.0  # blade passes per second, a whole number of times per loop
+    phase = (t * beat) % 1.0
+    chop = np.exp(-((phase - 0.35) / 0.13) ** 2)
+    blade = np.tile([1.0, 0.86, 0.95, 0.82], int(beat * 8 / 4))[(t * beat).astype(int) % int(beat * 8)]
+    air = unit(shaped(r.standard_normal(LOOP), bumps((330, 0.9, 1.0), (900, 0.8, 0.45), (120, 0.6, 0.8))))
+    thump = unit(shaped(chop * blade - np.mean(chop * blade), bumps((70, 1.0, 1.0), (180, 0.7, 0.6))))
+    wobble = 0.002 * np.sin(2 * np.pi * 0.5 * t)
+    whine = sum(l * np.sin(2 * np.pi * f * t + f * wobble) for f, l in ((1180, 1.0), (1186, 0.5), (2360, 0.30), (3125, 0.18)))
+    tail = sum(np.sin(2 * np.pi * 96 * k * t) / k for k in range(1, 9))
+    hiss = unit(shaped(r.standard_normal(LOOP), bumps((3200, 0.8, 1.0))))
+    x = air * (0.18 + 1.25 * chop * blade) + 0.8 * thump + 0.085 * whine + 0.12 * tail + 0.05 * hiss
+    save("ENG_Helicopter", np.tanh(0.8 * x), 0.7)
+
+
+def engine_plane():
+    """Two nine-cylinder radial engines, slightly out of step, which gives the slow throb of a twin."""
+    r = np.random.default_rng(103)
+    cylinders_a = [1.0, 0.78, 0.92, 0.85, 1.05, 0.74, 0.96, 0.88, 0.80]
+    cylinders_b = [0.90, 1.02, 0.76, 0.94, 0.82, 1.0, 0.86, 0.72, 0.98]
+    body = bumps((150, 0.6, 1.0), (320, 0.6, 0.75), (700, 0.6, 0.38), (1600, 0.7, 0.12))
+    a = unit(shaped(firing(r, 144, cylinders_a, 0.05), body))
+    b = unit(shaped(firing(r, 145.125, cylinders_b, 0.05), body))
+    t = np.arange(LOOP) / RATE
+    props = sum(np.sin(2 * np.pi * f * k * t) / k ** 1.2 for f in (48.0, 48.375) for k in range(1, 8))
+    air = unit(shaped(r.standard_normal(LOOP), bumps((900, 1.2, 1.0))))
+    save("ENG_Plane", np.tanh(0.7 * (0.8 * a + 0.7 * b + 0.22 * props)) + 0.10 * air, 0.7)
+
+
+SOUNDS = {
+    "SFX_Success": success, "SFX_Failure": failure, "SFX_Unlock": unlock, "SFX_Reveal": reveal,
+    "MUS_Ambient": ambient, "SFX_Sonar": sonar,
+    "ENG_Ship": engine_ship, "ENG_Helicopter": engine_helicopter, "ENG_Plane": engine_plane,
+}
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    success()
-    failure()
-    unlock()
-    reveal()
-    ambient()
+    for name in sys.argv[1:] or SOUNDS:
+        SOUNDS[name]()
