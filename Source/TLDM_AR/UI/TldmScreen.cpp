@@ -1097,7 +1097,7 @@ void UTldmScreen::TickScrollEdges()
 	}
 }
 
-UImage* UTldmScreen::MakeCardPicture(UTexture* Picture, float CardHeight, float PictureSize, float MiddleY, float Radius)
+UImage* UTldmScreen::MakeCardPicture(UTexture* Picture, float InCardHeight, float PictureSize, float MiddleY, float Radius)
 {
 	UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
 	FSlateBrush Brush;
@@ -1107,7 +1107,7 @@ UImage* UTldmScreen::MakeCardPicture(UTexture* Picture, float CardHeight, float 
 		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
 		Instance->SetTextureParameterValue(TEXT("Picture"), Picture);
 		Instance->SetVectorParameterValue(TEXT("Place"),
-			FLinearColor(PictureSize / CardHeight, MiddleY / CardHeight, Radius / CardHeight, 0.f));
+			FLinearColor(PictureSize / InCardHeight, MiddleY / InCardHeight, Radius / InCardHeight, 0.f));
 		Brush.SetResourceObject(Instance);
 	}
 	Brush.ImageSize = FVector2D(1.f, 1.f); // the card decides the size
