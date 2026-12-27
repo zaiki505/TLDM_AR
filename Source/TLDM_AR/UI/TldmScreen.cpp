@@ -999,16 +999,17 @@ void UTldmScreen::TickScrollEdges()
 			{
 				continue;
 			}
-			const float Amount = FMath::Clamp(Hidden[i] / ScrollEdgeHeight, 0.f, 1.f);
-			const bool bShow = Amount > 0.01f;
+			// The band is thin at the start of a scroll and grows with it, but it always hides the cut itself.
+			const float Share = FMath::Clamp((Hidden[i] * 1.5f + 10.f) / ScrollEdgeHeight, 0.f, 1.f);
+			const bool bShow = Hidden[i] > 0.5f;
 			bAny |= bShow;
 			Strip->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 			if (bShow)
 			{
-				Strip->SetRenderOpacity(Amount);
+				Strip->SetRenderOpacity(FMath::Clamp(Hidden[i] / 8.f, 0.f, 1.f));
 				const float Scale = Scroll->GetCachedGeometry().GetAccumulatedLayoutTransform().GetScale();
 				Material->SetVectorParameterValue(TEXT("Edge"), FLinearColor(i == 0 ? -1.f : 1.f, ScrollEdgeHeight, Scale, bBlur ? 1.f : 0.f));
-				Material->SetVectorParameterValue(TEXT("Flat"), TldmGlass::ToDisplay(Edges.Page));
+				Material->SetVectorParameterValue(TEXT("Flat"), TldmGlass::ToDisplay(Edges.Page.CopyWithNewOpacity(Share)));
 			}
 		}
 		if (UWidget* Capture = Edges.Capture.Get())
