@@ -69,6 +69,8 @@ public:
 	/** Nearest pin within MaxDistancePx of the tap. bIncludeHidden also finds pins not revealed yet (Discover). */
 	int32 FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx, bool bIncludeHidden = false) const;
 	void SetSelectedHotspot(int32 Index);
+	/** World position of a pin. False if there is no such pin. */
+	bool GetHotspotWorldLocation(int32 Index, FVector& OutLocation) const;
 	void SetHotspotsVisible(bool bVisible) { bHotspotsVisible = bVisible; }
 	int32 GetHotspotCount() const { return Data.Hotspots.Num(); }
 	/** Discover (Level 2): pins stay hidden until revealed by a tap on that part. */

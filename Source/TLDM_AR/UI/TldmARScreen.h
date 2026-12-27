@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "UI/TldmScreen.h"
+#include "UI/TldmTouchPad.h"
 #include "TldmARScreen.generated.h"
 
 class UBorder;
@@ -65,8 +66,8 @@ private:
 	void UpdateMissionHud();
 	/** Next or previous hotspot (Level 1). */
 	void StepHotspot(int32 Direction);
-	/** Pill button that squashes under the thumb. */
-	UWidget* MakeHudButton(const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, TFunction<void()> OnClick);
+	/** Pill button of tinted glass that lifts under the thumb. Tint alpha 0 gives a neutral one. */
+	UWidget* MakeHudButton(const FString& Label, const FLinearColor& Tint, const FLinearColor& Foreground, TFunction<void()> OnClick);
 	/** Row of the Level 1 checklist: check mark when done, empty ring when not. */
 	UWidget* MakeCheckRow(const FString& Label, bool bDone);
 	void BuildCoachAndHint(UCanvasPanel* Canvas);
@@ -77,7 +78,16 @@ private:
 	/** "Model drifted. Reset?" card, camera on only. */
 	void BuildDriftCard(UCanvasPanel* Canvas);
 
-	void RebuildModeSwitch();
+	/** Dark glass over the scene, and the round or square icon button that sits on it. */
+	UWidget* MakeInsetIcon(const FString& Icon, float IconSize, float Radius, TFunction<void()> OnClick);
+	void RefreshModeSwitch();
+	void HandleModePad(ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size);
+	void TickModeSwitch(float DeltaTime);
+	/** The hotspot card grows out of its pin like a drop, and runs back into it when it closes. */
+	void SetCardOpen(bool bOpen);
+	void TickCard(float DeltaTime);
+	/** Pin position on this page, from the middle of the screen. Keeps the last known one if the pin is gone. */
+	FVector2D FindCardPin();
 	void RebuildActions(UPanelWidget* Container, bool bVertical, bool bIncludePatrol);
 	void UpdateVisibility();
 	void UpdateStatus(float DeltaTime);
@@ -120,6 +130,12 @@ private:
 
 	// Explore
 	UPROPERTY() TObjectPtr<UWidget> InfoCard;
+	UPROPERTY() TObjectPtr<UWidget> CardGlass;           // full-screen layer that draws the card's glass; null when frosted
+	FTldmGlassSpring CardX, CardY, CardHalfX, CardHalfY;
+	FVector2D CardPin = FVector2D::ZeroVector;
+	int32 CardHotspot = INDEX_NONE;
+	float CardAge = 0.f;                                 // seconds since it started to open or close
+	bool bCardOpen = false;
 	UPROPERTY() TObjectPtr<UTextBlock> InfoTitle;
 	UPROPERTY() TObjectPtr<UTextBlock> InfoBody;
 	UPROPERTY() TObjectPtr<UTextBlock> InfoPage;
@@ -136,9 +152,14 @@ private:
 	UPROPERTY() TObjectPtr<UVerticalBox> SimTriggers;
 
 	// Mode switch
-	UPROPERTY() TObjectPtr<UHorizontalBox> ModeRow;
+	UPROPERTY() TObjectPtr<UWidget> ModeGlass;
+	UPROPERTY() TArray<TObjectPtr<UBorder>> ModeFills;   // selected fill, frosted fallback only
+	UPROPERTY() TArray<TObjectPtr<UImage>> ModeIcons;
+	UPROPERTY() TArray<TObjectPtr<UTextBlock>> ModeLabels;
+	FTldmGlassLens ModeLens;
 
 	// Live action buttons (either the Explore row or the Operate triggers)
+	UPROPERTY() TArray<TObjectPtr<UWidget>> ActionGlass;
 	UPROPERTY() TArray<TObjectPtr<UButton>> ActionButtons;
 	UPROPERTY() TArray<TObjectPtr<UTextBlock>> ActionLabels;
 	UPROPERTY() TArray<TObjectPtr<UImage>> ActionIcons;

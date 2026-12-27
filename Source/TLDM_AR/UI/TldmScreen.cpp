@@ -1,5 +1,7 @@
 #include "UI/TldmScreen.h"
 #include "UI/TldmTouchPad.h"
+#include "UI/TldmBackdropCapture.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "AR/TldmColors.h"
 #include "Core/TldmPlayerController.h"
 #include "Core/TldmGameInstance.h"
@@ -176,7 +178,7 @@ void UTldmScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	TickSprings(InDeltaTime);
-	TickGlass();
+	TickGlass(InDeltaTime);
 
 	if (TransitionTime < 0.f)
 	{
@@ -352,11 +354,20 @@ UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget)
 	Pad->OnPad = [this, WeakVisual, WeakButton, PressPoint](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
 	{
 		UWidget* Target = WeakVisual.Get();
+		// Lifts by the same few units whatever its size, so a small button grows more in proportion.
+		const float Longer = FMath::Max(static_cast<float>(Size.GetMax()), 1.f);
+		const float Lift = 1.f + FMath::Clamp(12.f / Longer, 0.03f, 0.13f);
+		FTldmGlassPiece* Glass = FindGlass(Target);
+		if (Glass)
+		{
+			Glass->Touch = Local - Size * 0.5;
+		}
 		switch (Event)
 		{
 		case ETldmPadEvent::Pressed:
 			*PressPoint = Local;
-			SetSpringTarget(Target, FVector2D(PressScale, PressScale));
+			SetSpringTarget(Target, FVector2D(Lift, Lift));
+			if (Glass) { Glass->Glow.Target = 1.f; }
 			break;
 
 		case ETldmPadEvent::Moved:
@@ -368,7 +379,7 @@ UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget)
 			const float Stretch = FMath::Clamp(Length / 160.f, 0.f, 1.f) * 0.16f;
 			const float AX = static_cast<float>(FMath::Abs(Dir.X));
 			const float AY = static_cast<float>(FMath::Abs(Dir.Y));
-			const FVector2D Scale(0.95f + Stretch * AX - Stretch * 0.5f * AY, 0.95f + Stretch * AY - Stretch * 0.5f * AX);
+			const FVector2D Scale(Lift + Stretch * AX - Stretch * 0.5f * AY, Lift + Stretch * AY - Stretch * 0.5f * AX);
 			SetSpringTarget(Target, Scale, Dir * FMath::Min(Length * 0.22f, 24.f));
 			break;
 		}
@@ -376,7 +387,7 @@ UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget)
 		case ETldmPadEvent::Released:
 		{
 			SetSpringTarget(Target, FVector2D(1.f, 1.f));
-			KickSpring(Target, FVector2D(1.2f, 1.2f));
+			if (Glass) { Glass->Glow.Target = 0.f; }
 			// Counts as a tap if the finger lifts over the button, with some slack for thumbs.
 			const float Slack = 28.f;
 			const bool bInside = Local.X > -Slack && Local.Y > -Slack && Local.X < Size.X + Slack && Local.Y < Size.Y + Slack;
@@ -438,8 +449,88 @@ UWidget* UTldmScreen::MakeGlass(UWidget* Content, float Radius, const FMargin& I
 	return Blur;
 }
 
-void UTldmScreen::TickGlass()
+UWidget* UTldmScreen::MakeLiquidGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone, const FLinearColor& Tint)
 {
+	const bool bPill = Radius >= PillRadius;
+	if (!TldmGlass::ShouldBend())
+	{
+		if (Kind == ETldmGlassKind::Inset || Tint.A > 0.f)
+		{
+			// A plain fill. The neutral one matches the round buttons the app shipped with.
+			const FLinearColor Neutral = bDarkTone ? TldmColors::White(0.14f) : TldmColors::GlassPill();
+			return MakeBox(Tint.A > 0.f ? Tint.CopyWithNewOpacity(1.f) : Neutral, Radius, InPadding, Content);
+		}
+		return MakeGlass(Content, Radius, InPadding, bDarkTone);
+	}
+
+	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(TldmGlass::LoadMaterial(), this);
+	UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+	Image->SetBrushFromMaterial(Material);
+	Image->SetVisibility(ESlateVisibility::HitTestInvisible);
+
+	// The image is larger than the glass, so there is room for the shadow. It must not add to the desired size.
+	Image->SetDesiredSizeOverride(FVector2D(1.f, 1.f));
+	UOverlay* Layers = MakeOverlay();
+	Layers->SetVisibility(ESlateVisibility::Visible); // a touch on the glass must not reach the scene below
+	AddToOverlay(Layers, Image, HAlign_Fill, VAlign_Fill, FMargin(-TldmGlass::Margin));
+	if (Content)
+	{
+		AddToOverlay(Layers, Content, HAlign_Fill, VAlign_Fill, InPadding);
+	}
+
+	FTldmGlassPiece& Piece = GlassPieces.AddDefaulted_GetRef();
+	Piece.Root = Layers;
+	Piece.Image = Image;
+	Piece.Material = Material;
+	Piece.Radius = bPill ? -1.f : Radius;
+	Piece.bDark = bDarkTone;
+	Piece.Kind = Kind;
+	Piece.Tint = Tint;
+	return Layers;
+}
+
+UTldmBackdropCapture* UTldmScreen::AddBackdropCapture(UCanvasPanel* Root)
+{
+	UTldmBackdropCapture* Capture = WidgetTree->ConstructWidget<UTldmBackdropCapture>(UTldmBackdropCapture::StaticClass());
+	Capture->SetVisibility(TldmGlass::ShouldBend() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	AddToCanvas(Root, Capture, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+	return Capture;
+}
+
+FTldmGlassPiece* UTldmScreen::FindGlass(const UWidget* Root)
+{
+	return Root ? GlassPieces.FindByPredicate([Root](const FTldmGlassPiece& Piece) { return Piece.Root.Get() == Root; }) : nullptr;
+}
+
+void UTldmScreen::ShowPanel(UWidget* Panel, bool bShow, ESlateVisibility ShownAs)
+{
+	if (!Panel)
+	{
+		return;
+	}
+	const bool bWasShown = Panel->GetVisibility() != ESlateVisibility::Collapsed;
+	if (bShow == bWasShown)
+	{
+		return;
+	}
+	Panel->SetVisibility(bShow ? ShownAs : ESlateVisibility::Collapsed);
+	if (bShow)
+	{
+		SetSpringFeel(Panel, 322.f, 27.f); // response 0.35 s, damping ratio 0.75
+		SnapSpring(Panel, FVector2D(0.9f, 0.9f), FVector2D::ZeroVector);
+		SetSpringTarget(Panel, FVector2D(1.f, 1.f));
+	}
+}
+
+void UTldmScreen::TickGlass(float DeltaTime)
+{
+	GlassPieces.RemoveAll([](const FTldmGlassPiece& Piece) { return !Piece.Root.IsValid() || !Piece.Image.IsValid(); });
+	for (FTldmGlassPiece& Piece : GlassPieces)
+	{
+		Piece.Glow.Step(Piece.Glow.Target > 0.f ? 0.1f : 0.5f, 1.f, DeltaTime);
+		Piece.PushToMaterial();
+	}
+
 	GlassBlurs.RemoveAll([](const FTldmGlassBlur& Entry) { return !Entry.Blur.IsValid(); });
 	for (FTldmGlassBlur& Entry : GlassBlurs)
 	{

@@ -8,6 +8,7 @@
 #include "Types/SlateEnums.h"
 #include "Framework/Text/TextLayout.h"
 #include "Core/TldmTypes.h"
+#include "UI/TldmGlass.h"
 #include "TldmScreen.generated.h"
 
 class ATldmPlayerController;
@@ -27,6 +28,7 @@ class UOverlay;
 class UScrollBox;
 class UImage;
 class UTldmTouchPad;
+class UTldmBackdropCapture;
 class UBackgroundBlur;
 class UOverlaySlot;
 
@@ -157,13 +159,27 @@ protected:
 	UWidget* MakeGlass(UWidget* Content, float Radius, const FMargin& InPadding, bool bDarkTone = false);
 
 	/**
+	 * Liquid glass: bends and blurs what is behind it, takes its light from it, and glows under the finger.
+	 * Needs AddBackdropCapture on the page first. Falls back to MakeGlass where bending is not possible.
+	 * Tint alpha is the strength of the colour; leave it empty for clear glass. Radius >= 999 makes a pill.
+	 */
+	UWidget* MakeLiquidGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone,
+		const FLinearColor& Tint = FLinearColor(0.f, 0.f, 0.f, 0.f));
+	/** Copies everything drawn on this page so far, for the glass that comes after it. Fills the canvas. */
+	UTldmBackdropCapture* AddBackdropCapture(UCanvasPanel* Root);
+	/** The glass made for this widget, or null (also null in the frosted fallback). Do not keep the pointer. */
+	FTldmGlassPiece* FindGlass(const UWidget* Root);
+	/** Shows a panel with a small pop, or hides it. Does nothing if it is already in that state. */
+	void ShowPanel(UWidget* Panel, bool bShow, ESlateVisibility ShownAs);
+
+	/**
 	 * Squash on press, springy overshoot on release. Keeps the normal button, so a drag that starts on it
 	 * still scrolls the page. Use for buttons inside scroll areas. Returns the same button.
 	 */
 	UButton* Springy(UButton* Button);
 
 	/**
-	 * Liquid press-and-drag: squash on press, stretch and lean toward the finger while dragging,
+	 * Liquid press-and-drag: lift and glow on press, stretch and lean toward the finger while dragging,
 	 * bounce back on release. A touch pad on top takes the input and fires the button's click
 	 * when the finger lifts over it. Only for screens without scrolling (the AR page).
 	 * Visual is what moves; it is usually the button itself or a glass panel holding it.
@@ -201,7 +217,7 @@ protected:
 private:
 	FTldmSpringState& FindOrAddSpring(UWidget* Widget);
 	void TickSprings(float DeltaTime);
-	void TickGlass();
+	void TickGlass(float DeltaTime);
 	void ApplyTransition(float Alpha);
 	float GetPageWidth() const;
 
@@ -211,6 +227,7 @@ private:
 	 * scaled by the widget's DPI scale each frame; pills also follow their real height.
 	 */
 	TArray<FTldmGlassBlur> GlassBlurs;
+	TArray<FTldmGlassPiece> GlassPieces;
 	UPROPERTY() TObjectPtr<UWidget> EdgeShadow;
 
 	ETldmTransition ActiveTransition = ETldmTransition::None;
