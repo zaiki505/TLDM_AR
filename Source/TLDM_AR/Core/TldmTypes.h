@@ -41,6 +41,15 @@ enum class ETldmSound : uint8
 	Sonar      // the patrol vessel's sonar ping
 };
 
+/** Sounds that share one volume slider in Settings. */
+enum class ETldmVolume : uint8
+{
+	Music,     // ambient music
+	Vehicles,  // engines, rotor and sonar
+	Effects,   // cues for answers, pins, missions and unlocks
+	Count
+};
+
 /** Simplified tracking state shown in the HUD badge. */
 UENUM(BlueprintType)
 enum class ETldmTracking : uint8

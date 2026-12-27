@@ -1080,7 +1080,7 @@ void ATldmExhibitActor::TickEngineSound(float DeltaSeconds)
 	if (GI && GI->IsSoundEnabled())
 	{
 		TargetVolume = Running * FMath::Lerp(EngineIdleVolume, EngineFullVolume, EngineEffort)
-			* ((bSimActive || bAutoPatrol) ? 1.f : EngineReadingShare);
+			* ((bSimActive || bAutoPatrol) ? 1.f : EngineReadingShare) * GI->GetVolumeGain(ETldmVolume::Vehicles);
 	}
 	EngineVolume = FMath::FInterpTo(EngineVolume, TargetVolume, DeltaSeconds, 4.f);
 

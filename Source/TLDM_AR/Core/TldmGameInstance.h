@@ -45,6 +45,14 @@ public:
 	USoundBase* LoadSound(const TCHAR* AssetName);
 	bool IsSoundEnabled() const { return bSoundEnabled; }
 	void SetSoundEnabled(bool bEnable);
+	/** Slider position of a volume group, 0..1. */
+	float GetVolume(ETldmVolume Group) const { return Volumes[static_cast<int32>(Group)]; }
+	/** Applies at once. Pass bSave = false while the finger is still moving, so the file is written only at the end. */
+	void SetVolume(ETldmVolume Group, float Value, bool bSave);
+	/** What the slider position means as a sound multiplier. 0 at the left end. */
+	float GetVolumeGain(ETldmVolume Group) const;
+	/** Plays a short example, so the visitor can judge a slider. The music needs none, because it is already playing. */
+	void PreviewVolume(ETldmVolume Group);
 
 	// ---- Icons ---------------------------------------------------------------
 	/** White UI icon loaded from Content/UI/Icons/<Name>.png and cached. Null if the file is missing. */
@@ -99,7 +107,13 @@ private:
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> MusicComponent;
 
+	/** The engine example played by PreviewVolume. */
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> PreviewComponent;
+
 	bool bSoundEnabled = true;
+	/** Slider positions by ETldmVolume. These defaults give the loudness the sounds were mixed for. */
+	float Volumes[static_cast<int32>(ETldmVolume::Count)] = { 0.7f, 0.7f, 0.9f };
 
 	bool bDarkMode = false;
 	bool bAutoUpdate = true;

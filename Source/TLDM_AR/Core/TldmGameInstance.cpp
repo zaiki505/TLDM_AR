@@ -98,6 +98,15 @@ UTexture2D* UTldmGameInstance::GetIcon(const FString& Name)
 // Settings
 // ---------------------------------------------------------------------------
 
+namespace
+{
+	// By ETldmVolume: names in the settings file, and the loudest each slider goes.
+	const TCHAR* const VolumeKeys[] = { TEXT("VolumeMusic"), TEXT("VolumeVehicles"), TEXT("VolumeEffects") };
+	constexpr float VolumeMax[] = { 0.7f, 2.f, 1.3f }; // the cues are recorded louder, so 1.3 is their limit before they distort
+	static_assert(UE_ARRAY_COUNT(VolumeKeys) == static_cast<int32>(ETldmVolume::Count), "One key per volume group");
+	static_assert(UE_ARRAY_COUNT(VolumeMax) == static_cast<int32>(ETldmVolume::Count), "One maximum per volume group");
+}
+
 void UTldmGameInstance::LoadSettings()
 {
 	if (GConfig)
@@ -105,6 +114,11 @@ void UTldmGameInstance::LoadSettings()
 		GConfig->GetBool(SettingsSection, TEXT("DarkMode"), bDarkMode, GGameUserSettingsIni);
 		GConfig->GetBool(SettingsSection, TEXT("AutoUpdate"), bAutoUpdate, GGameUserSettingsIni);
 		GConfig->GetBool(SettingsSection, TEXT("Sound"), bSoundEnabled, GGameUserSettingsIni);
+		for (int32 i = 0; i < static_cast<int32>(ETldmVolume::Count); ++i)
+		{
+			GConfig->GetFloat(SettingsSection, VolumeKeys[i], Volumes[i], GGameUserSettingsIni);
+			Volumes[i] = FMath::Clamp(Volumes[i], 0.f, 1.f);
+		}
 	}
 }
 
@@ -115,6 +129,10 @@ void UTldmGameInstance::SaveSettings() const
 		GConfig->SetBool(SettingsSection, TEXT("DarkMode"), bDarkMode, GGameUserSettingsIni);
 		GConfig->SetBool(SettingsSection, TEXT("AutoUpdate"), bAutoUpdate, GGameUserSettingsIni);
 		GConfig->SetBool(SettingsSection, TEXT("Sound"), bSoundEnabled, GGameUserSettingsIni);
+		for (int32 i = 0; i < static_cast<int32>(ETldmVolume::Count); ++i)
+		{
+			GConfig->SetFloat(SettingsSection, VolumeKeys[i], Volumes[i], GGameUserSettingsIni);
+		}
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 }
@@ -170,13 +188,19 @@ void UTldmGameInstance::PlaySound(ETldmSound Sound)
 	}
 	if (USoundBase* Asset = Name ? LoadSound(Name) : nullptr)
 	{
-		UGameplayStatics::PlaySound2D(this, Asset);
+		// The sonar belongs to the ship, so it follows the vehicle slider.
+		const float Gain = GetVolumeGain(Sound == ETldmSound::Sonar ? ETldmVolume::Vehicles : ETldmVolume::Effects);
+		if (Gain > 0.f)
+		{
+			UGameplayStatics::PlaySound2D(this, Asset, Gain);
+		}
 	}
 }
 
 void UTldmGameInstance::StartMusic()
 {
-	if (!bSoundEnabled || (MusicComponent && MusicComponent->IsPlaying()))
+	const float Gain = GetVolumeGain(ETldmVolume::Music);
+	if (!bSoundEnabled || Gain <= 0.f || (MusicComponent && MusicComponent->IsPlaying()))
 	{
 		return;
 	}
@@ -186,7 +210,7 @@ void UTldmGameInstance::StartMusic()
 		return;
 	}
 	// Quiet bed under the cues. Looping is set on the imported sound asset (see docs/AUDIO.md).
-	MusicComponent = UGameplayStatics::SpawnSound2D(this, Music, 0.35f, 1.f, 0.f, nullptr, true, false);
+	MusicComponent = UGameplayStatics::SpawnSound2D(this, Music, Gain, 1.f, 0.f, nullptr, true, false);
 }
 
 void UTldmGameInstance::StopMusic()
@@ -209,6 +233,70 @@ void UTldmGameInstance::SetSoundEnabled(bool bEnable)
 	else
 	{
 		StopMusic();
+		if (PreviewComponent)
+		{
+			PreviewComponent->Stop();
+			PreviewComponent = nullptr;
+		}
+	}
+}
+
+float UTldmGameInstance::GetVolumeGain(ETldmVolume Group) const
+{
+	// Squared, because loudness is heard that way: the middle of the slider then sounds like about half.
+	const float Value = GetVolume(Group);
+	return Value * Value * VolumeMax[static_cast<int32>(Group)];
+}
+
+void UTldmGameInstance::SetVolume(ETldmVolume Group, float Value, bool bSave)
+{
+	Volumes[static_cast<int32>(Group)] = FMath::Clamp(Value, 0.f, 1.f);
+	if (Group == ETldmVolume::Music)
+	{
+		const float Gain = GetVolumeGain(Group);
+		if (Gain <= 0.f)
+		{
+			StopMusic();
+		}
+		else if (MusicComponent && MusicComponent->IsPlaying())
+		{
+			MusicComponent->SetVolumeMultiplier(Gain);
+		}
+		else
+		{
+			StartMusic();
+		}
+	}
+	if (bSave)
+	{
+		SaveSettings();
+	}
+}
+
+void UTldmGameInstance::PreviewVolume(ETldmVolume Group)
+{
+	if (Group == ETldmVolume::Effects)
+	{
+		PlaySound(ETldmSound::Success);
+	}
+	else if (Group == ETldmVolume::Vehicles)
+	{
+		if (PreviewComponent)
+		{
+			PreviewComponent->Stop();
+			PreviewComponent = nullptr;
+		}
+		const float Gain = GetVolumeGain(Group);
+		USoundBase* Engine = (bSoundEnabled && Gain > 0.f) ? LoadSound(TEXT("ENG_Ship")) : nullptr;
+		if (Engine)
+		{
+			// As loud as the engine at full throttle, fading out by itself.
+			PreviewComponent = UGameplayStatics::SpawnSound2D(this, Engine, Gain * 0.45f);
+			if (PreviewComponent)
+			{
+				PreviewComponent->FadeOut(2.f, 0.f);
+			}
+		}
 	}
 }
 

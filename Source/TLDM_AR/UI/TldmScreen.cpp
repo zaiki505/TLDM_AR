@@ -1277,6 +1277,127 @@ UWidget* UTldmScreen::MakeSegmented(const TArray<FString>& Icons, const TArray<F
 	return MakeSizeBox(Stack, 0.f, SegmentedHeight);
 }
 
+UWidget* UTldmScreen::MakeSlider(const FString& Title, const FString& Body, float Value, const FLinearColor& Page,
+	TFunction<void(float, bool)> OnChange)
+{
+	constexpr float ThumbSize = 48.f;
+	constexpr float TrackHeight = 14.f;
+	constexpr float TouchHeight = 84.f;
+
+	UTextBlock* Percent = MakeText(FString(), 21, TldmColors::BrassDark(), true, false, ETextJustify::Right);
+	UHorizontalBox* Head = MakeHBox();
+	AddH(Head, MakeText(Title, 21, TldmColors::Heading(), true, false), FMargin(0.f), true);
+	AddH(Head, Percent);
+
+	// The brass part and the rest share the width left over by the thumb, so no size has to be measured.
+	UWidget* Thumb = MakePageGlass(MakeSpacer(1.f, 1.f), 999.f, Page, BrassGlass());
+	UHorizontalBox* Row = MakeHBox();
+	UHorizontalBoxSlot* Before = AddH(Row, MakeSizeBox(MakeBox(TldmColors::Brass(), TrackHeight * 0.5f, FMargin(0.f)), 0.f, TrackHeight), FMargin(0.f), true);
+	AddH(Row, MakeSizeBox(Thumb, ThumbSize, ThumbSize));
+	UHorizontalBoxSlot* After = AddH(Row, MakeSpacer(0.f, 1.f), FMargin(0.f), true);
+
+	struct FSlide
+	{
+		TWeakObjectPtr<UScrollBox> Scroll;
+		FVector2D Press = FVector2D::ZeroVector;
+		float StartOffset = 0.f;
+		bool bDragging = false;
+		bool bScrolling = false;
+	};
+	TSharedRef<FSlide> Slide = MakeShared<FSlide>();
+	TWeakObjectPtr<UTextBlock> WeakPercent(Percent);
+	TWeakObjectPtr<UHorizontalBoxSlot> WeakBefore(Before);
+	TWeakObjectPtr<UHorizontalBoxSlot> WeakAfter(After);
+	TWeakObjectPtr<UWidget> WeakThumb(Thumb);
+	auto Show = [WeakPercent, WeakBefore, WeakAfter](float NewValue)
+	{
+		FSlateChildSize Size(ESlateSizeRule::Fill);
+		if (WeakBefore.IsValid()) { Size.Value = NewValue; WeakBefore->SetSize(Size); }
+		if (WeakAfter.IsValid()) { Size.Value = 1.f - NewValue; WeakAfter->SetSize(Size); }
+		if (WeakPercent.IsValid()) { WeakPercent->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(NewValue * 100.f)))); }
+	};
+	Show(FMath::Clamp(Value, 0.f, 1.f));
+
+	UTldmTouchPad* Pad = MakeTouchPad();
+	TWeakObjectPtr<UTldmTouchPad> WeakPad(Pad);
+	Pad->OnPad = [this, Slide, Show, WeakPad, WeakThumb, OnChange = MoveTemp(OnChange)](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
+	{
+		UTldmTouchPad* Touched = WeakPad.Get();
+		if (!Touched)
+		{
+			return;
+		}
+		// Measured on the screen, because the slider itself moves along when the page scrolls.
+		const FGeometry& Geometry = Touched->GetCachedGeometry();
+		const FVector2D Screen = FVector2D(Geometry.LocalToAbsolute(Local))
+			/ FMath::Max(static_cast<float>(Geometry.GetAccumulatedLayoutTransform().GetScale()), 0.01f);
+		const FVector2D Travel = Screen - Slide->Press;
+		// Whole percents, so the number shown is the number saved.
+		const float Raw = static_cast<float>((Local.X - ThumbSize * 0.5f) / FMath::Max(Size.X - ThumbSize, 1.0));
+		const float NewValue = FMath::RoundToFloat(FMath::Clamp(Raw, 0.f, 1.f) * 100.f) / 100.f;
+
+		switch (Event)
+		{
+		case ETldmPadEvent::Pressed:
+			Slide->Press = Screen;
+			Slide->bDragging = false;
+			Slide->bScrolling = false;
+			for (UPanelWidget* Parent = Touched->GetParent(); Parent && !Slide->Scroll.IsValid(); Parent = Parent->GetParent())
+			{
+				Slide->Scroll = Cast<UScrollBox>(Parent);
+			}
+			Slide->StartOffset = Slide->Scroll.IsValid() ? Slide->Scroll->GetScrollOffset() : 0.f;
+			if (WeakThumb.IsValid()) { SetSpringTarget(WeakThumb.Get(), FVector2D(1.18f, 1.18f)); }
+			break;
+
+		case ETldmPadEvent::Moved:
+			if (!Slide->bDragging && !Slide->bScrolling)
+			{
+				// The first clear direction decides: sideways moves the slider, up or down scrolls the page.
+				if (FMath::Abs(Travel.X) > 10.f && FMath::Abs(Travel.X) >= FMath::Abs(Travel.Y))
+				{
+					Slide->bDragging = true;
+				}
+				else if (FMath::Abs(Travel.Y) > 14.f)
+				{
+					Slide->bScrolling = true;
+					if (WeakThumb.IsValid()) { SetSpringTarget(WeakThumb.Get(), FVector2D(1.f, 1.f)); }
+				}
+			}
+			if (Slide->bDragging)
+			{
+				Show(NewValue);
+				if (OnChange) { OnChange(NewValue, false); }
+			}
+			else if (UScrollBox* Scroll = Slide->bScrolling ? Slide->Scroll.Get() : nullptr)
+			{
+				Scroll->SetScrollOffset(FMath::Clamp(Slide->StartOffset - static_cast<float>(Travel.Y), 0.f, FMath::Max(Scroll->GetScrollOffsetOfEnd(), 0.f)));
+			}
+			break;
+
+		case ETldmPadEvent::Released:
+			if (WeakThumb.IsValid()) { SetSpringTarget(WeakThumb.Get(), FVector2D(1.f, 1.f)); }
+			if (!Slide->bScrolling)
+			{
+				Show(NewValue);
+				if (OnChange) { OnChange(NewValue, true); }
+			}
+			break;
+		}
+	};
+
+	UOverlay* Stack = MakeOverlay();
+	AddToOverlay(Stack, MakeSizeBox(MakeBox(TldmColors::Line(), TrackHeight * 0.5f, FMargin(0.f)), 0.f, TrackHeight), HAlign_Fill, VAlign_Center);
+	AddToOverlay(Stack, Row, HAlign_Fill, VAlign_Center);
+	AddToOverlay(Stack, Pad, HAlign_Fill, VAlign_Fill);
+
+	UVerticalBox* Box = MakeVBox();
+	AddV(Box, Head);
+	AddV(Box, MakeText(Body, 19, TldmColors::Muted()), FMargin(0.f, 2.f, 0.f, 0.f));
+	AddV(Box, MakeSizeBox(Stack, 0.f, TouchHeight));
+	return Box;
+}
+
 void UTldmScreen::TickSegmented(float DeltaTime)
 {
 	SegmentedControls.RemoveAll([](const TSharedPtr<FTldmSegmented>& Control) { return !Control->Glass.IsValid(); });

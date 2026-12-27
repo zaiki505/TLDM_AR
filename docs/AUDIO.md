@@ -49,7 +49,7 @@ The names live in `UTldmGameInstance::PlaySound` and `UTldmGameInstance::StartMu
 ## 4. Checking it works
 
 - The Output Log prints `Sound not added yet: /Game/Audio/...` once for each missing file. That line names the exact asset the app expected.
-- **About > Settings > Sound** turns all audio on or off. The choice is saved on the phone.
+- **About > Settings > Sound** turns all audio on or off, and has a volume slider each for background music, vehicle sounds (engines, rotor and sonar) and sound effects. The choices are saved on the phone. The loudest setting of each slider is `VolumeMax` in `TldmGameInstance.cpp`.
 - Keep files small. The cues, engine loops and compressed music track add only a few MB to the APK.
 
 Audio files are binary, so they go through Git LFS like the other `.uasset` files (see `.gitattributes`).

@@ -255,6 +255,11 @@ protected:
 	 */
 	UWidget* MakeSegmented(const TArray<FString>& Icons, const TArray<FString>& Labels, int32 Selected, const FLinearColor& Page,
 		TFunction<void(int32)> OnSelect);
+	/**
+	 * Slider from 0 to 1 with a title, a line of explanation and the value in percent. A tap or a sideways drag sets it;
+	 * a finger that moves up or down scrolls the page. OnChange also gets true once, when the finger lifts.
+	 */
+	UWidget* MakeSlider(const FString& Title, const FString& Body, float Value, const FLinearColor& Page, TFunction<void(float, bool)> OnChange);
 	/** Icon badge + title + body, used for tips and how-to rows. */
 	UWidget* MakeInfoRow(const FString& Icon, const FString& Title, const FString& Body);
 
