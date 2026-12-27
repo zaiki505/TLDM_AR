@@ -30,14 +30,15 @@ enum class ETldmARMode : uint8
 	Operate
 };
 
-/** Short audio cues. The team's sound files are loaded from /Game/Audio (see docs/AUDIO.md). */
+/** Short audio cues, loaded from /Game/Audio (see docs/AUDIO.md). */
 UENUM(BlueprintType)
 enum class ETldmSound : uint8
 {
 	Success,   // correct answer, checkpoint reached, mission complete
 	Failure,   // wrong answer, mission time out
 	Unlock,    // level unlocked, new skin unlocked
-	Reveal     // hidden hotspot found
+	Reveal,    // hidden hotspot found
+	Sonar      // the patrol vessel's sonar ping
 };
 
 /** Simplified tracking state shown in the HUD badge. */

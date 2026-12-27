@@ -1,11 +1,14 @@
 #include "AR/TldmExhibitActor.h"
 #include "AR/TldmColors.h"
+#include "Core/TldmGameInstance.h"
+#include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -28,6 +31,10 @@ namespace
 	constexpr float SonarDuration = 1.8f;
 	constexpr float PartAnimSeconds = 4.f;    // how long a Discover part animation runs
 	constexpr float MarkerAltitude = 32.f;    // default height of an aerial marker
+	// Engine loops are quiet enough to leave the cues and the text cards in front.
+	constexpr float EngineIdleVolume = 0.22f;
+	constexpr float EngineFullVolume = 0.45f;
+	constexpr float EngineReadingShare = 0.45f; // softer outside Command, where the visitor reads
 	const FName KeepColorTag(TEXT("TldmKeepColor"));
 
 	// Twin Pioneer (STOL). Lift-off speed as a fraction of MaxSpeed: flaps cut it sharply,
@@ -121,6 +128,20 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 	if (!bPreview)
 	{
 		BuildHotspots();
+		UTldmGameInstance* GI = GetGameInstance<UTldmGameInstance>();
+		USoundBase* EngineLoop = GI ? GI->LoadSound(IsShip() ? TEXT("ENG_Ship") : (IsPlane() ? TEXT("ENG_Plane") : TEXT("ENG_Helicopter"))) : nullptr;
+		if (EngineLoop && !EngineAudio)
+		{
+			EngineAudio = NewObject<UAudioComponent>(this);
+			EngineAudio->bAutoActivate = false;
+			EngineAudio->bAllowSpatialization = false; // same loudness wherever the phone is
+			EngineAudio->SetupAttachment(SimRoot);
+			EngineAudio->RegisterComponent();
+		}
+		if (EngineAudio && EngineAudio->Sound != EngineLoop)
+		{
+			EngineAudio->SetSound(EngineLoop);
+		}
 	}
 	RevealedHotspots.Init(false, Data.Hotspots.Num());
 	ComputePivotHeight();
@@ -757,6 +778,10 @@ void ATldmExhibitActor::TriggerAction(ETldmAction Action)
 		{
 			SonarTime = 0.f;
 			SonarRing->SetVisibility(true);
+			if (UTldmGameInstance* GI = GetGameInstance<UTldmGameInstance>())
+			{
+				GI->PlaySound(ETldmSound::Sonar);
+			}
 		}
 		break;
 	case ETldmAction::Patrol:
@@ -1015,6 +1040,57 @@ void ATldmExhibitActor::Tick(float DeltaSeconds)
 	TickPartAnimation(DeltaSeconds);
 	TickMovement(DeltaSeconds);
 	TickHotspots(DeltaSeconds);
+	TickEngineSound(DeltaSeconds);
+}
+
+void ATldmExhibitActor::TickEngineSound(float DeltaSeconds)
+{
+	if (!EngineAudio || !EngineAudio->Sound)
+	{
+		return;
+	}
+	// A ship's engines run while it is under command. Aircraft are heard whenever the rotor or propellers turn.
+	const float Running = IsShip() ? ((bSimActive || bAutoPatrol || bReturning) ? 1.f : 0.f) : RotorSpeed;
+	const float Effort = FMath::Max(bSimActive ? Throttle : 0.f, GetSpeedFraction());
+	EngineEffort = FMath::FInterpTo(EngineEffort, Effort, DeltaSeconds, 2.5f);
+
+	const UTldmGameInstance* GI = GetGameInstance<UTldmGameInstance>();
+	float TargetVolume = 0.f;
+	if (GI && GI->IsSoundEnabled())
+	{
+		TargetVolume = Running * FMath::Lerp(EngineIdleVolume, EngineFullVolume, EngineEffort)
+			* ((bSimActive || bAutoPatrol) ? 1.f : EngineReadingShare);
+	}
+	EngineVolume = FMath::FInterpTo(EngineVolume, TargetVolume, DeltaSeconds, 4.f);
+
+	if (EngineVolume < 0.005f)
+	{
+		if (EngineAudio->IsPlaying())
+		{
+			EngineAudio->Stop();
+		}
+		return;
+	}
+	// A helicopter's rotor holds a nearly steady speed in flight, so its pitch changes least.
+	float Pitch = 1.f;
+	if (IsShip())
+	{
+		Pitch = FMath::Lerp(0.75f, 1.15f, EngineEffort);
+	}
+	else if (IsPlane())
+	{
+		Pitch = FMath::Lerp(0.65f, 1.1f, EngineEffort) * FMath::Lerp(0.65f, 1.f, RotorSpeed);
+	}
+	else
+	{
+		Pitch = FMath::Lerp(0.94f, 1.06f, EngineEffort) * FMath::Lerp(0.45f, 1.f, RotorSpeed);
+	}
+	EngineAudio->SetVolumeMultiplier(EngineVolume);
+	EngineAudio->SetPitchMultiplier(Pitch);
+	if (!EngineAudio->IsPlaying())
+	{
+		EngineAudio->Play();
+	}
 }
 
 void ATldmExhibitActor::TickAnimations(float DeltaSeconds)
