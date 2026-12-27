@@ -116,8 +116,8 @@ UWidget* UTldmHomeScreen::MakeHeroCard(int32 FeaturedIndex)
 	// Live turntable render of the featured exhibit.
 	if (PC && PC->GetStudio() && PC->GetStudio()->GetRenderTarget())
 	{
-		UImage* Preview = MakeSoftPicture(PC->GetStudio()->GetRenderTarget(), 520.f * ATldmPreviewStudio::ViewMargin, 520.f);
-		AddToOverlay(Hero, Preview, HAlign_Center, VAlign_Top, FMargin(12.f, 40.f, 12.f, 0.f));
+		UImage* Preview = MakeCardPicture(PC->GetStudio()->GetRenderTarget(), 660.f, 520.f * ATldmPreviewStudio::ViewMargin, 300.f, 36.f);
+		AddToOverlay(Hero, Preview, HAlign_Fill, VAlign_Fill);
 	}
 
 	UHorizontalBox* Chips = MakeHBox();

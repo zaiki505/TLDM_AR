@@ -1082,24 +1082,20 @@ void UTldmScreen::TickScrollEdges()
 	}
 }
 
-UImage* UTldmScreen::MakeSoftPicture(UTexture* Picture, float Width, float Height)
+UImage* UTldmScreen::MakeCardPicture(UTexture* Picture, float CardHeight, float PictureSize, float MiddleY, float Radius)
 {
 	UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
 	FSlateBrush Brush;
 	Brush.SetResourceObject(Picture);
-	const float Band = FMath::Min(Height / FMath::Max(Width, 1.f), 1.f);
-	if (UMaterialInterface* Material = TldmGlass::LoadMaterial(TEXT("M_TldmSoftPicture")))
+	if (UMaterialInterface* Material = TldmGlass::LoadMaterial(TEXT("M_TldmCardPicture")))
 	{
 		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
 		Instance->SetTextureParameterValue(TEXT("Picture"), Picture);
-		Instance->SetVectorParameterValue(TEXT("Crop"), FLinearColor(Band, 0.f, 0.f, 0.f));
+		Instance->SetVectorParameterValue(TEXT("Place"),
+			FLinearColor(PictureSize / CardHeight, MiddleY / CardHeight, Radius / CardHeight, 0.f));
 		Brush.SetResourceObject(Instance);
 	}
-	else
-	{
-		Brush.SetUVRegion(FBox2D(FVector2D(0.f, 0.5f - Band * 0.5f), FVector2D(1.f, 0.5f + Band * 0.5f)));
-	}
-	Brush.ImageSize = FVector2D(Width, Height);
+	Brush.ImageSize = FVector2D(1.f, 1.f); // the card decides the size
 	Image->SetBrush(Brush);
 	return Image;
 }

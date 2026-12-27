@@ -83,8 +83,8 @@ UWidget* UTldmDetailScreen::MakeTurntable()
 
 	if (Studio && Studio->GetRenderTarget())
 	{
-		UImage* Preview = MakeSoftPicture(Studio->GetRenderTarget(), 600.f * ATldmPreviewStudio::ViewMargin, 540.f);
-		AddToOverlay(Stage, Preview, HAlign_Center, VAlign_Center, FMargin(10.f));
+		UImage* Preview = MakeCardPicture(Studio->GetRenderTarget(), 560.f, 600.f * ATldmPreviewStudio::ViewMargin, 280.f, 32.f);
+		AddToOverlay(Stage, Preview, HAlign_Fill, VAlign_Fill);
 	}
 
 	AddToOverlay(Stage, MakeText(TEXT("Drag to turn"), 20, TldmColors::White(0.8f), false, false), HAlign_Center, VAlign_Bottom, FMargin(24.f));
