@@ -50,7 +50,7 @@ namespace
 	constexpr float MaxCameraPullBack = 1200.f;     // cm behind the stage viewpoint
 	constexpr float ModelMaxLift = 60.f;            // the exhibit's own lift limit (SetUserLift), model-space cm
 	constexpr float VirtualLiftReach = 0.8f;        // full lift at normal size: the base rises most of the way to the middle
-	constexpr float MarkerAltitude = 32.f;          // default height of an aerial marker, as in the exhibit actor
+	constexpr float DefaultMarkerAltitude = 32.f;          // default height of an aerial marker, as in the exhibit actor
 	const FVector StudioLocation(0.f, 0.f, -100000.f);
 }
 
@@ -596,7 +596,7 @@ void ATldmPlayerController::FitMissionView(const FTldmMission& Mission)
 		MissionFitPoints.Add(FVector(X, Y - Pad, 0.f));
 		MissionFitPoints.Add(FVector(X, Y + Pad, 0.f));
 		const bool bAerial = Step.Type.Equals(TEXT("Reach"), ESearchCase::IgnoreCase) && Step.MinAltitude > 0.f;
-		const float MarkerZ = Step.Location.Z > 0.0 ? static_cast<float>(Step.Location.Z) : MarkerAltitude;
+		const float MarkerZ = Step.Location.Z > 0.0 ? static_cast<float>(Step.Location.Z) : DefaultMarkerAltitude;
 		const float HoopRadius = FMath::Max(6.f, Step.Radius * 0.6f);
 		const float Top = bAerial ? MarkerZ + HoopRadius : 14.f;
 		MissionFitPoints.Add(FVector(X, Y, Top));

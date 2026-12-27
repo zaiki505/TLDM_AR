@@ -22,6 +22,8 @@ def must(ok, what):
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "TldmGlass.hlsl"), encoding="utf-8") as f:
     code = f.read()
 
+# A command-line run has not scanned the content folders yet.
+unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([FOLDER], True)
 material = assets.load_asset(PATH) if assets.does_asset_exist(PATH) else None
 if material:
     lib.delete_all_material_expressions(material)
@@ -47,7 +49,7 @@ custom.set_editor_property("code", code)
 uv = lib.create_material_expression(material, unreal.MaterialExpressionTextureCoordinate, -900, -200)
 must(lib.connect_material_expressions(uv, "", custom, "UV"), "UV")
 
-texture = assets.load_asset(BUFFER)
+texture = unreal.load_object(None, BUFFER + "." + BUFFER.rsplit("/", 1)[1])
 must(texture, "missing " + BUFFER)
 tex = lib.create_material_expression(material, unreal.MaterialExpressionTextureObject, -900, -50)
 tex.set_editor_property("texture", texture)

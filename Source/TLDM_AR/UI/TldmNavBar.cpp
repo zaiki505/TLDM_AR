@@ -119,7 +119,7 @@ void UTldmNavBar::BuildUI(UCanvasPanel* Root)
 	for (const FTabInfo& Tab : Tabs)
 	{
 		UVerticalBox* Item = MakeVBox();
-		UImage* Icon = MakeIcon(Tab.Icon, 46.f, TldmColors::Muted());
+		UImage* Icon = MakeIcon(Tab.Icon, 46.f, FLinearColor::White); // RefreshTabColors multiplies its colour onto this
 		UTextBlock* Label = MakeText(Tab.Label, 21, TldmColors::Muted(), true, false, ETextJustify::Center);
 		if (Icon)
 		{

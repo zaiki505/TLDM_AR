@@ -73,10 +73,13 @@ float2 Centre = Here - N * Offset * PxPerUnit;
 float Radius = 5.0 * Point * PxPerUnit;
 float3 Page = 0.0;
 float Weight = 0.0;
-for (int i = 0; i < 20; ++i)
+// The pattern turns from pixel to pixel. A fixed one prints ghost copies of the text behind the bar.
+float Turn = frac(52.9829189 * frac(dot(floor(Here), float2(0.06711056, 0.00583715)))) * 6.2831853;
+const int Taps = 32;
+for (int i = 0; i < Taps; ++i)
 {
-	float R = sqrt((i + 0.5) / 20.0);
-	float A = i * 2.39996323;
+	float R = sqrt((i + 0.5) / Taps);
+	float A = i * 2.39996323 + Turn;
 	float W = exp(-1.5 * R * R);
 	float2 At = (Centre + float2(cos(A), sin(A)) * R * Radius * 1.6) * InvTex;
 	Page += Texture2DSampleLevel(Tex, TexSampler, At, 0).rgb * W;
@@ -102,12 +105,13 @@ Face = lerp(Face, PillInk, LensCover * Bar.w * (1.0 - Lift));
 float M = 2.0 * Lens.w;
 float Inside = max(-LD, 0.0);
 float LensBend = G.Bend(Inside, 0.22 * M, 0.30 * M) * Lift;
-float Split = LensBend * 0.10;
+float Split = LensBend * 0.10 * LN.x * LN.x;   // round ends only: on the flat edges it shows as coloured dashes
 float3 Clear;
 Clear.r = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend - Split) * PxPerUnit) * InvTex, 0).r;
 Clear.g = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * LensBend * PxPerUnit) * InvTex, 0).g;
 Clear.b = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend + Split) * PxPerUnit) * InvTex, 0).b;
-Clear = lerp(Clear, Face, 0.35);            // enough of the face for the words on top
+// Clear and bent near the rim, calmer in the middle, so page text does not run into the words on top.
+Clear = lerp(Clear, Face, lerp(0.30, 0.78, smoothstep(0.04 * M, 0.30 * M, Inside)));
 Clear += G.Rim(LN, Inside, Point) * 0.9;
 float LensShadow = exp(-max(LD, 0.0) / (4.0 * Point)) * 0.10 * Lift * (1.0 - LensCover);
 Face *= 1.0 - LensShadow;
