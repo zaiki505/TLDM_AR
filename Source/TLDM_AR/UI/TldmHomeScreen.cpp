@@ -147,6 +147,7 @@ UWidget* UTldmHomeScreen::MakeFleetStrip()
 {
 	UScrollBox* Strip = MakeScrollBox();
 	Strip->SetOrientation(Orient_Horizontal);
+	Strip->SetConsumePointerInput(false); // so that a finger moving up or down on a card scrolls the page
 
 	UHorizontalBox* Row = MakeHBox();
 	if (const UTldmGameInstance* GI = GetTldmGameInstance())
