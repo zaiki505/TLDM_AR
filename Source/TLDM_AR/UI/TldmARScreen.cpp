@@ -57,6 +57,19 @@ namespace
 	FLinearColor CyanGlass() { return TldmColors::Cyan().CopyWithNewOpacity(0.85f); }
 	FLinearColor NoTint() { return FLinearColor(0.f, 0.f, 0.f, 0.f); }
 
+	/** Brass behind white words: darker than the brass of the pages, because the scene shines through the glass here. */
+	FLinearColor BrassUnderWords() { return FLinearColor(FColor(134, 103, 58)).CopyWithNewOpacity(0.9f); }
+
+	/** Dark backing for a label that has no panel of its own. It keeps the words readable over grass, deck and paint. */
+	FLinearColor LabelBacking() { return FLinearColor(FColor(10, 20, 32)).CopyWithNewOpacity(0.68f); }
+	const FMargin LabelPadding(9.f, 3.f);
+	constexpr float LabelRadius = 12.f;
+	UWidget* LetTouchesThrough(UWidget* Widget)
+	{
+		Widget->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return Widget;
+	}
+
 	/** Text drawn straight over the camera feed needs a shadow to stay legible (XR heuristic 7). */
 	void AddShadow(UTextBlock* Text)
 	{
@@ -180,7 +193,7 @@ void UTldmARScreen::BuildDriftCard(UCanvasPanel* Canvas)
 	AddV(Body, MakeSizeBox(MakeText(TEXT("It moved away from the surface or out of view. Reset clears it so you can place it again."),
 		20, TldmColors::White(0.85f), false, true, ETextJustify::Center), 480.f, 0.f), FMargin(0.f, 10.f, 0.f, 16.f), HAlign_Center);
 	UHorizontalBox* Buttons = MakeHBox();
-	AddH(Buttons, MakeHudButton(TEXT("Reset"), BrassGlass(), TldmColors::White(), [PC]() { if (PC) { PC->AcceptDriftReset(); } }));
+	AddH(Buttons, MakeHudButton(TEXT("Reset"), BrassUnderWords(), TldmColors::White(), [PC]() { if (PC) { PC->AcceptDriftReset(); } }));
 	AddH(Buttons, MakeHudButton(TEXT("Keep"), NoTint(), TldmColors::White(), [PC]() { if (PC) { PC->DismissDriftPrompt(); } }),
 		FMargin(12.f, 0.f, 0.f, 0.f));
 	AddV(Body, Buttons, FMargin(0.f), HAlign_Center);
@@ -311,9 +324,9 @@ void UTldmARScreen::BuildOperatePanel(UCanvasPanel* Canvas)
 	UTextBlock* ThrottleLabel = MakeText(TEXT("THROTTLE"), 17, TldmColors::BrassOnGlass(), true, false, ETextJustify::Center);
 	AddShadow(ThrottleLabel);
 	UVerticalBox* ThrottleCol = MakeVBox();
-	AddV(ThrottleCol, ThrottleLabel, FMargin(0.f, 0.f, 0.f, 10.f), HAlign_Center);
+	AddV(ThrottleCol, LetTouchesThrough(MakeBox(LabelBacking(), LabelRadius, LabelPadding, ThrottleLabel)), FMargin(0.f, 0.f, 0.f, 7.f), HAlign_Center);
 	AddV(ThrottleCol, MakeSizeBox(Track, 110.f, ThrottleTrackHeight), FMargin(0.f), HAlign_Center);
-	AddV(ThrottleCol, ThrottleText, FMargin(0.f, 10.f, 0.f, 0.f), HAlign_Center);
+	AddV(ThrottleCol, LetTouchesThrough(MakeBox(LabelBacking(), LabelRadius, LabelPadding, ThrottleText)), FMargin(0.f, 7.f, 0.f, 0.f), HAlign_Center);
 	AddToCanvas(OperateLayer, ThrottleCol, FAnchors(0.f, 1.f), FMargin(28.f, AboveBar, 0.f, 0.f), FVector2D(0.f, 1.f), true);
 
 	// ---- Helm (right thumb) ------------------------------------------------------
@@ -369,9 +382,9 @@ void UTldmARScreen::BuildOperatePanel(UCanvasPanel* Canvas)
 	UTextBlock* HelmLabel = MakeText(TEXT("HELM"), 17, TldmColors::BrassOnGlass(), true, false, ETextJustify::Center);
 	AddShadow(HelmLabel);
 	UVerticalBox* HelmCol = MakeVBox();
-	AddV(HelmCol, HelmLabel, FMargin(0.f, 0.f, 0.f, 10.f), HAlign_Center);
+	AddV(HelmCol, LetTouchesThrough(MakeBox(LabelBacking(), LabelRadius, LabelPadding, HelmLabel)), FMargin(0.f, 0.f, 0.f, 7.f), HAlign_Center);
 	AddV(HelmCol, MakeSizeBox(HelmStack, HelmSize, HelmSize), FMargin(0.f), HAlign_Center);
-	AddV(HelmCol, RudderText, FMargin(0.f, 10.f, 0.f, 0.f), HAlign_Center);
+	AddV(HelmCol, LetTouchesThrough(MakeBox(LabelBacking(), LabelRadius, LabelPadding, RudderText)), FMargin(0.f, 7.f, 0.f, 0.f), HAlign_Center);
 	AddToCanvas(OperateLayer, HelmCol, FAnchors(1.f, 1.f), FMargin(-28.f, AboveBar, 0.f, 0.f), FVector2D(1.f, 1.f), true);
 
 	// ---- Mechanical triggers (centre, between the thumbs) -------------------------
@@ -484,7 +497,7 @@ void UTldmARScreen::TickModeSwitch(float DeltaTime)
 	{
 		Piece->Lens = ModeLens.GetRect(ModeBarHeight, ModeInsetX, ModeInsetY);
 		Piece->LensLift = ModeLens.Lift.Value;
-		Piece->LensTint = BrassGlass();
+		Piece->LensTint = BrassUnderWords();
 		Piece->Glow = ModeLens.Glow;
 		Piece->Touch = ModeLens.Touch;
 	}
@@ -642,6 +655,7 @@ void UTldmARScreen::RebuildFloatingButtons()
 		return;
 	}
 	FloatingColumn->ClearChildren();
+	AddV(FloatingColumn, LetTouchesThrough(MakeSpacer(126.f, 0.f))); // one width for every label, so the buttons stay put
 	ATldmPlayerController* PC = GetAppController();
 	const bool bCameraOn = PC && PC->IsCameraOn();
 
@@ -651,10 +665,12 @@ void UTldmARScreen::RebuildFloatingButtons()
 		// The round button sits on a glass disc; the whole disc lifts and stretches under the thumb.
 		UButton* Button = MakeIconButton(Icon, TEXT(""), 0, Size * 0.46f, TldmColors::Clear(), Foreground, FMargin(0.f), Size * 0.5f, MoveTemp(OnClick));
 		UWidget* Disc = MakeLiquidGlass(Button, Size * 0.5f, FMargin(0.f), ETldmGlassKind::Control, true, Tint);
-		UTextBlock* Text = MakeText(Label, 17, TldmColors::White(), true, true, ETextJustify::Center);
+		// A long skin name takes one line per word, so the backing stays as narrow as the words.
+		const FString Lines = Label.Len() > 11 ? Label.Replace(TEXT(" "), TEXT("\n")) : Label;
+		UTextBlock* Text = MakeText(Lines, 17, TldmColors::White(), true, false, ETextJustify::Center);
 		AddShadow(Text);
 		AddV(FloatingColumn, MakeSizeBox(MakeLiquid(Disc, Button), Size, Size), FMargin(0.f), HAlign_Center);
-		AddV(FloatingColumn, MakeSizeBox(Text, 116.f, 0.f), FMargin(0.f, 6.f, 0.f, 22.f), HAlign_Center);
+		AddV(FloatingColumn, LetTouchesThrough(MakeBox(LabelBacking(), LabelRadius, LabelPadding, Text)), FMargin(0.f, 5.f, 0.f, 18.f), HAlign_Center);
 	};
 
 	// Camera: cyan when live, so the state is visible at a glance.
@@ -1099,7 +1115,7 @@ void UTldmARScreen::RefreshLevelPanel()
 			// Done: a short panel, so it covers as little of the model as possible.
 			AddV(LevelBody, MakeText(FString::Printf(TEXT("Level 1 complete  \u00B7  %d / %d read"), FMath::Min(Read, Total), Total), 20, TldmColors::Cyan(), true, false),
 				FMargin(0.f, 8.f, 0.f, 10.f));
-			AddV(LevelBody, MakeHudButton(TEXT("Test yourself in Discover"), BrassGlass(), TldmColors::White(),
+			AddV(LevelBody, MakeHudButton(TEXT("Test yourself in Discover"), BrassUnderWords(), TldmColors::White(),
 				[PC]() { PC->SetMode(ETldmARMode::Discover); }), FMargin(0.f), HAlign_Left);
 			return;
 		}
@@ -1122,14 +1138,14 @@ void UTldmARScreen::RefreshLevelPanel()
 			FMargin(0.f, 4.f, 0.f, 0.f));
 		AddV(LevelBody, MakeText(FString::Printf(TEXT("New points this round  +%d"), PC->GetRoundPoints()), 20, TldmColors::White(0.85f), false, false),
 			FMargin(0.f, 4.f, 0.f, 14.f));
-		AddV(LevelBody, MakeHudButton(TEXT("Play again"), BrassGlass(), TldmColors::White(), [PC]() { PC->StartDiscoverRound(); }),
+		AddV(LevelBody, MakeHudButton(TEXT("Play again"), BrassUnderWords(), TldmColors::White(), [PC]() { PC->StartDiscoverRound(); }),
 			FMargin(0.f), HAlign_Left);
 		return;
 	}
 	const int32 Target = PC->GetDiscoverTarget();
 	if (!Exhibit->Hotspots.IsValidIndex(Target))
 	{
-		AddV(LevelBody, MakeHudButton(TEXT("Start"), BrassGlass(), TldmColors::White(), [PC]() { PC->StartDiscoverRound(); }),
+		AddV(LevelBody, MakeHudButton(TEXT("Start"), BrassUnderWords(), TldmColors::White(), [PC]() { PC->StartDiscoverRound(); }),
 			FMargin(0.f, 10.f, 0.f, 0.f), HAlign_Left);
 		return;
 	}
@@ -1208,7 +1224,7 @@ void UTldmARScreen::RebuildQuizArea()
 	const FTldmQuiz& Quiz = Exhibit->Hotspots[QuizHotspot].Quiz;
 	auto AddContinue = [this, PC]()
 	{
-		AddV(QuizArea, MakeHudButton(TEXT("Continue"), BrassGlass(), TldmColors::White(),
+		AddV(QuizArea, MakeHudButton(TEXT("Continue"), BrassUnderWords(), TldmColors::White(),
 			[PC]() { PC->NextDiscoverTarget(); }), FMargin(0.f, 14.f, 0.f, 0.f), HAlign_Left);
 	};
 
@@ -1300,7 +1316,7 @@ void UTldmARScreen::RefreshMissionPanel()
 		if (bMissionCardHidden)
 		{
 			// Free driving: a small pill brings the mission back.
-			AddV(MissionBody, MakeHudButton(FString::Printf(TEXT("Mission: %s"), *Mission.Title), BrassGlass(), TldmColors::White(),
+			AddV(MissionBody, MakeHudButton(FString::Printf(TEXT("Mission: %s"), *Mission.Title), BrassUnderWords(), TldmColors::White(),
 				[this]() { bMissionCardHidden = false; MissionPanelKey.Reset(); }), FMargin(0.f), HAlign_Left);
 			break;
 		}
@@ -1311,7 +1327,7 @@ void UTldmARScreen::RefreshMissionPanel()
 			Best > 0 ? *FString::Printf(TEXT("Best %d"), Best) : TEXT("Not completed yet"));
 		AddV(MissionBody, MakeText(Facts, 18, TldmColors::Cyan(), true), FMargin(0.f, 10.f, 0.f, 14.f));
 		UHorizontalBox* Buttons = MakeHBox();
-		AddH(Buttons, MakeHudButton(TEXT("Start mission"), BrassGlass(), TldmColors::White(), [PC]() { PC->StartMission(); }));
+		AddH(Buttons, MakeHudButton(TEXT("Start mission"), BrassUnderWords(), TldmColors::White(), [PC]() { PC->StartMission(); }));
 		AddH(Buttons, MakeHudButton(TEXT("Free drive"), NoTint(), TldmColors::White(),
 			[this]() { bMissionCardHidden = true; MissionPanelKey.Reset(); }), FMargin(12.f, 0.f, 0.f, 0.f));
 		AddV(MissionBody, Buttons, FMargin(0.f), HAlign_Left);
@@ -1324,7 +1340,7 @@ void UTldmARScreen::RefreshMissionPanel()
 		MissionTimerText = MakeText(TEXT(""), 30, TldmColors::Cyan(), true, false, ETextJustify::Right);
 		UVerticalBox* Left = MakeVBox();
 		AddV(Left, MakeText(FString::Printf(TEXT("%s  ·  STEP %d OF %d"), *Mission.Title.ToUpper(), Run.GetStepIndex() + 1, Run.GetStepCount()),
-			16, TldmColors::Brass(), true, false));
+			16, TldmColors::BrassOnGlass(), true, false));
 		AddV(Left, MissionStepText, FMargin(0.f, 4.f, 0.f, 0.f));
 		AddH(Row, Left, FMargin(0.f), true);
 		AddH(Row, MissionTimerText, FMargin(16.f, 0.f));
@@ -1350,7 +1366,7 @@ void UTldmARScreen::RefreshMissionPanel()
 		}
 		AddV(MissionBody, MakeText(Detail, 20, TldmColors::White(0.9f)), FMargin(0.f, 6.f, 0.f, 14.f));
 		UHorizontalBox* Buttons = MakeHBox();
-		AddH(Buttons, MakeHudButton(TEXT("Try again"), BrassGlass(), TldmColors::White(), [PC]() { PC->StartMission(); }));
+		AddH(Buttons, MakeHudButton(TEXT("Try again"), BrassUnderWords(), TldmColors::White(), [PC]() { PC->StartMission(); }));
 		AddH(Buttons, MakeHudButton(TEXT("Close"), NoTint(), TldmColors::White(), [PC]() { PC->StopMission(); }),
 			FMargin(12.f, 0.f, 0.f, 0.f));
 		AddV(MissionBody, Buttons, FMargin(0.f), HAlign_Left);

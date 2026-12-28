@@ -135,6 +135,80 @@ void ATldmVirtualStage::Clear()
 void ATldmVirtualStage::Build(ETldmModelKind Kind, float ModelYaw)
 {
 	Clear();
+	FVector Eye(-192.f, -54.f, 84.f); // over the flight deck
+	float AimHeight = 36.f;
+	if (Kind == ETldmModelKind::Plane)
+	{
+		Eye = FVector(-220.f, -70.f, 100.f);
+		AimHeight = 40.f;
+	}
+	else if (Kind == ETldmModelKind::Ship)
+	{
+		Eye = FVector(-195.f, -55.f, 82.f);
+		AimHeight = 34.f;
+	}
+	Viewpoint = FTransform((FVector(0.f, 0.f, AimHeight) - Eye).Rotation(), Eye);
+
+	if (!BuildModels(Kind, ModelYaw))
+	{
+		BuildShapes(Kind, ModelYaw);
+	}
+	SetTurn(0.f);
+}
+
+bool ATldmVirtualStage::BuildModels(ETldmModelKind Kind, float ModelYaw)
+{
+	const bool bDeck = Kind != ETldmModelKind::Plane && Kind != ETldmModelKind::Ship;
+	const TCHAR* Scene = bDeck ? TEXT("FlightDeck") : (Kind == ETldmModelKind::Plane ? TEXT("Airstrip") : TEXT("Harbour"));
+	TArray<FString> Names = { TEXT("SM_SceneSky") };
+	const TCHAR* DeckParts[] = { TEXT("Ground"), TEXT("Far"), TEXT("Props"), TEXT("Super"), TEXT("Sea") };
+	const TCHAR* StripParts[] = { TEXT("Ground"), TEXT("Far"), TEXT("Props"), TEXT("Trees") };
+	const TCHAR* HarbourParts[] = { TEXT("Ground"), TEXT("Far"), TEXT("Props"), TEXT("Trees"), TEXT("Sea") };
+	const TArrayView<const TCHAR* const> Parts = bDeck ? MakeArrayView(DeckParts)
+		: (Kind == ETldmModelKind::Plane ? MakeArrayView(StripParts) : MakeArrayView(HarbourParts));
+	for (const TCHAR* Part : Parts)
+	{
+		Names.Add(FString::Printf(TEXT("SM_%s_%s"), Scene, Part));
+	}
+
+	// Load everything first, so a missing part never leaves half a scene.
+	TArray<UStaticMesh*> Meshes;
+	for (const FString& Name : Names)
+	{
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Scenes/%s.%s"), *Name, *Name));
+		if (!Mesh)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("TLDM: could not load scene part %s, using basic shapes"), *Name);
+			return false;
+		}
+		Meshes.Add(Mesh);
+	}
+
+	// The harbour and the airstrip are modelled around the vehicle's nose. The deck keeps its own heading:
+	// its hangar stands straight ahead of the camera and the helicopter is parked at an angle on it.
+	const FRotator Heading(0.f, bDeck ? 0.f : ModelYaw, 0.f);
+	for (int32 i = 0; i < Meshes.Num(); ++i)
+	{
+		UStaticMeshComponent* Block = NewObject<UStaticMeshComponent>(this);
+		Block->SetMobility(EComponentMobility::Movable);
+		Block->SetStaticMesh(Meshes[i]); // the materials come with the mesh
+		Block->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Block->SetCastShadow(false);
+		Block->SetRelativeRotation(Heading);
+		Block->SetupAttachment(Turntable);
+		Block->RegisterComponent();
+		AddInstanceComponent(Block);
+		Blocks.Add(Block);
+		if (Names[i].EndsWith(TEXT("_Super")))
+		{
+			AddProp(Block, Heading.RotateVector(FVector(100.f, 0.f, 0.f))); // the hangar and bridge, forward of the deck
+		}
+	}
+	return true;
+}
+
+void ATldmVirtualStage::BuildShapes(ETldmModelKind Kind, float ModelYaw)
+{
 	if (!PlainMaterial)
 	{
 		PlainMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Materials/M_TldmBackdrop.M_TldmBackdrop"));
@@ -179,7 +253,6 @@ void ATldmVirtualStage::Build(ETldmModelKind Kind, float ModelYaw)
 		const FVector Windsock = OnRunway(10.f, -70.f, 20.f);
 		AddProp(AddPlain(CylinderMesh, Windsock, FVector(0.02f, 0.02f, 0.4f), PlainColors::Pole), Windsock);
 		AddProp(AddPlain(CubeMesh, OnRunway(14.f, -70.f, 38.f), FVector(0.1f, 0.03f, 0.03f), PlainColors::Windsock, Along), Windsock);
-		Viewpoint = FTransform((FVector(0.f, 0.f, 40.f) - FVector(-220.f, -70.f, 100.f)).Rotation(), FVector(-220.f, -70.f, 100.f));
 	}
 	else if (Kind == ETldmModelKind::Ship)
 	{
@@ -202,7 +275,6 @@ void ATldmVirtualStage::Build(ETldmModelKind Kind, float ModelYaw)
 			const float Size = 1.f + 0.25f * (i % 3);
 			AddPlain(SphereMesh, Spot, FVector(3.f, 5.5f * Size, 2.2f * Size), PlainColors::Island, FRotator(0.f, IslandYaws[i], 0.f));
 		}
-		Viewpoint = FTransform((FVector(0.f, 0.f, 34.f) - FVector(-195.f, -55.f, 82.f)).Rotation(), FVector(-195.f, -55.f, 82.f));
 	}
 	else
 	{
@@ -225,9 +297,7 @@ void ATldmVirtualStage::Build(ETldmModelKind Kind, float ModelYaw)
 		{
 			AddProp(Part, HangarFace);
 		}
-		Viewpoint = FTransform((FVector(0.f, 0.f, 36.f) - FVector(-192.f, -54.f, 84.f)).Rotation(), FVector(-192.f, -54.f, 84.f));
 	}
-	SetTurn(0.f);
 }
 
 void ATldmVirtualStage::SetTurn(float YawDegrees)

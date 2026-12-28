@@ -144,6 +144,8 @@ private:
 		const FRotator& Rotation, const FLinearColor& Color, bool bApplyColor = true);
 	USceneComponent* AddPivot(USceneComponent* Parent, const FVector& Location);
 	UMaterialInstanceDynamic* GetColorMaterial(const FLinearColor& Color);
+	/** Unlit, so a mission marker keeps its colour on the side away from the light. */
+	UMaterialInstanceDynamic* GetMarkerMaterial(const FLinearColor& Color);
 	/** Default colour, or the skin's primary / secondary colour when a skin sets one. */
 	FLinearColor Skinned(const FLinearColor& Default, bool bPrimary) const;
 	/** Paints every part of a Blender model with the current skin. */
@@ -210,6 +212,8 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
 	UPROPERTY() TMap<uint32, TObjectPtr<UMaterialInstanceDynamic>> MaterialCache;
+	UPROPERTY() TObjectPtr<UMaterialInterface> MarkerMaterial;
+	UPROPERTY() TMap<uint32, TObjectPtr<UMaterialInstanceDynamic>> MarkerMaterialCache;
 
 	FTldmExhibit Data;
 	bool bPreview = false;
