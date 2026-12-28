@@ -23,19 +23,22 @@ namespace
 	constexpr float MaxRangeCm = 300.f;       // real-world cm from the start, so it never shrinks into the distance
 	constexpr float RangeTurnShare = 0.85f;   // the turn back starts here, well before the hard range stops it
 	// Free water of the virtual harbour (Tools/Scenes/harbour.py), in model space around the start point. The quay lies
-	// along Y = -133 and two warships are moored in front of it, further out along X. The limits are for the middle of
-	// the hull, which is 36 cm from the bow. Every mission buoy lies inside them.
+	// along Y = -133. Two small boats lie at it from X = 33 to 100, and two warships further out along X. The limits are
+	// for the middle of the hull, which is 36 cm from the bow, so the ship can turn on any of them without touching.
 	constexpr float HarbourRadius = 235.f;    // the breakwater starts beyond this
-	constexpr float HarbourQuayY = -92.f;
-	constexpr float HarbourMooringY = -70.f;
-	constexpr float HarbourMooringX = 125.f;
+	constexpr float HarbourQuayY = -94.f;
+	constexpr float HarbourBoatsY = -80.f;
+	constexpr float HarbourBoatsX = 5.f;      // from here to the warship
+	constexpr float HarbourMooringY = -66.f;
+	constexpr float HarbourMooringX = 125.f;  // on both sides
 	constexpr float HarbourTurnRoom = 18.f;   // the turn back starts this far before a limit
 
-	/** True when the point is less than Room away from the edge of the free water, or past it. */
-	bool IsPastHarbour(const FVector2D& Pos, float Room)
+	/** How far the point is past the free water after that shrinks by Room on every side. Zero or less is free. */
+	float PastHarbour(const FVector2D& Pos, float Room)
 	{
-		const float QuayY = FMath::Abs(Pos.X) > HarbourMooringX - Room ? HarbourMooringY : HarbourQuayY;
-		return Pos.Y < QuayY + Room || Pos.Size() > HarbourRadius - Room;
+		const float QuayY = FMath::Abs(Pos.X) > HarbourMooringX - Room ? HarbourMooringY
+			: (Pos.X > HarbourBoatsX - Room ? HarbourBoatsY : HarbourQuayY);
+		return static_cast<float>(FMath::Max(QuayY + Room - Pos.Y, Pos.Size() - (HarbourRadius - Room)));
 	}
 
 	constexpr float ReturnMaxSeconds = 2.f;   // drive back to the start point: never longer than this
@@ -1322,12 +1325,16 @@ void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 
 	// Ships need way on to turn. Helicopters can turn on the spot.
 	const float TurnScale = bHeli ? 1.f : (0.25f + 0.75f * SpeedFactor);
-	Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
+	const bool bLeavingWater = IsInHarbour() && PastHarbour(SimPosition, HarbourTurnRoom) > 0.f;
+	if (!bLeavingWater) // the helm cannot hold the ship against the quay
+	{
+		Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
+	}
 
 	// Soft boundary keeps the vehicle in view: a little past any screen edge, it turns back
-	// towards the middle of the screen.
-	const FVector2D Home = GetViewHome();
-	if (IsPastSoftBoundary(SimPosition, LastSimZ))
+	// towards the middle of the screen. In the harbour it also turns back before the edge of the water.
+	const FVector2D Home = bLeavingWater ? FVector2D::ZeroVector : GetViewHome();
+	if (bLeavingWater || IsPastSoftBoundary(SimPosition, LastSimZ))
 	{
 		const FVector2D ToHome = Home - SimPosition;
 		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(ToHome.Y, ToHome.X)));
@@ -1543,10 +1550,6 @@ bool ATldmExhibitActor::IsPastSoftBoundary(const FVector2D& Pos, float Z) const
 	{
 		return true;
 	}
-	if (IsInHarbour() && IsPastHarbour(Pos, HarbourTurnRoom))
-	{
-		return true;
-	}
 	const float Overflow = GetViewOverflow(FVector(Pos.X, Pos.Y, Z));
 	if (Overflow < 0.f)
 	{
@@ -1558,13 +1561,18 @@ bool ATldmExhibitActor::IsPastSoftBoundary(const FVector2D& Pos, float Z) const
 void ATldmExhibitActor::ApplyHardBoundary(const FVector2D& OldPos, float Z, const FVector2D& Home)
 {
 	const float Overflow = GetViewOverflow(FVector(SimPosition.X, SimPosition.Y, Z));
-	const bool bPastHard = (IsInHarbour() && IsPastHarbour(SimPosition, 0.f)) || (Overflow < 0.f
+	const bool bPastHard = Overflow < 0.f
 		? SimPosition.Size() > BoundaryRadius * 1.25f
-		: (Overflow > ViewHardMargin || SimPosition.Size() > MaxRangeCm / FMath::Max(UserScale, 0.01f)));
+		: (Overflow > ViewHardMargin || SimPosition.Size() > MaxRangeCm / FMath::Max(UserScale, 0.01f));
 	// Moving back towards the view is always allowed, so moving the phone never traps the vehicle.
 	if (bPastHard && FVector2D::DistSquared(SimPosition, Home) > FVector2D::DistSquared(OldPos, Home))
 	{
 		SimPosition = OldPos; // holds at the edge until the soft boundary has turned it back
+	}
+	// The quay and the ships do not give way, not even on the way back to the start.
+	if (IsInHarbour() && PastHarbour(SimPosition, 0.f) > FMath::Max(0.f, PastHarbour(OldPos, 0.f)))
+	{
+		SimPosition = OldPos;
 	}
 }
 
