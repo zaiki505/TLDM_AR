@@ -214,7 +214,7 @@ void UTldmDetailScreen::RebuildSkins()
 		UVerticalBox* Words = MakeVBox();
 		AddV(Words, MakeText(Skin.Name, 15.f, TldmColors::Ink(), ETldmFont::TextBold, false));
 		AddV(Words, MakeText(bChosen ? FString(TEXT("In use")) : bUnlocked ? FString(TEXT("Tap to use"))
-			: FString::Printf(TEXT("%d points to go"), Skin.Points - Progress->GetExhibitPoints(Exhibit->Id)), 13.5f, TldmColors::Mute(), ETldmFont::Text, false));
+			: FString::Printf(TEXT("%s points to go"), *FText::AsNumber(Skin.Points - Progress->GetExhibitPoints(Exhibit->Id)).ToString()), 13.5f, TldmColors::Mute(), ETldmFont::Text, false));
 		AddToCanvas(Card, Words, FAnchors(0.f, 1.f), FMargin(Dp(12.f), Dp(-8.f), 0.f, 0.f), FVector2D(0.f, 1.f), true);
 
 		UWidget* Item = MakeSizeBox(Card, 0.f, Dp(124.f));

@@ -407,7 +407,7 @@ void UTldmARScreen::RebuildCommandActions()
 		UHorizontalBox* Row = MakeHBox();
 		for (int32 i = RowIndex * 2; i < FMath::Min(RowIndex * 2 + 2, Actions.Num()); ++i)
 		{
-			AddH(Row, MakeAction(Actions[i], FVector2D(Dp(48.f), Dp(48.f)), Dp(15.f), true), FMargin(i % 2 ? Dp(8.f) : 0.f, 0.f, 0.f, 0.f));
+			AddH(Row, MakeAction(Actions[i], FVector2D(Dp(56.f), Dp(48.f)), Dp(15.f), true), FMargin(i % 2 ? Dp(8.f) : 0.f, 0.f, 0.f, 0.f));
 		}
 		AddV(CommandActions, Row, FMargin(0.f, 0.f, 0.f, RowIndex > 0 ? Dp(8.f) : 0.f), HAlign_Center);
 	}
@@ -825,7 +825,11 @@ void UTldmARScreen::RefreshTop(ESheet Sheet)
 	else
 	{
 		UHorizontalBox* Words = MakeHBox();
-		AddH(Words, MakeText(Task, 15.f, TldmColors::White(), ETldmFont::TextBold), FMargin(0.f), true);
+		// A long part name takes two lines. They are set smaller and closer, so they fit the pill.
+		const bool bLong = bPoints && Task.Len() > 16;
+		UTextBlock* TaskText = MakeText(Task, bLong ? 13.f : 15.f, TldmColors::White(), ETldmFont::TextBold);
+		if (bLong) { TaskText->SetLineHeightPercentage(0.85f); }
+		AddH(Words, TaskText, FMargin(0.f), true);
 		if (Total > 0)
 		{
 			AddH(Words, MakeSizeBox(MakeTicks(Done, Total, TldmColors::Brass(), TldmColors::White(0.28f)), Dp(48.f), 0.f), FMargin(Dp(8.f), 0.f, 0.f, 0.f));
@@ -928,7 +932,7 @@ UWidget* UTldmARScreen::MakeSkinPicker()
 					return;
 				}
 				const int32 ToGo = Choice.Points - PC->GetProgress()->GetExhibitPoints(PC->GetSelectedExhibit()->Id);
-				PC->ShowToast(FString::Printf(TEXT("%d more points unlock %s"), ToGo, *Choice.Name));
+				PC->ShowToast(FString::Printf(TEXT("%s more points unlock %s"), *FText::AsNumber(ToGo).ToString(), *Choice.Name));
 			}), FMargin(0.f), true, VAlign_Top);
 	}
 	UVerticalBox* Body = MakeVBox();

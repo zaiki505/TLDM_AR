@@ -23,6 +23,7 @@ void FTldmMissionRun::Start(ATldmExhibitActor* InVehicle, const FTldmMission& In
 	Score = 0;
 
 	InVehicle->CenterVehicle(); // every attempt starts from the same place
+	if (InVehicle->IsRadarOn()) { InVehicle->TriggerAction(ETldmAction::Radar); } // or the radar step would be done already
 	InVehicle->ShowMissionMarkers(Mission);
 	InVehicle->SetMissionStep(0);
 }

@@ -1375,9 +1375,14 @@ UWidget* UTldmScreen::MakeSlider(const FString& Title, float Value, TFunction<vo
 
 	// The filled part and the rest share the width left over by the thumb, so no size has to be measured.
 	UWidget* Thumb = MakeOutlineBox(TldmColors::IsDark() ? TldmColors::White() : TldmColors::Plate(), TldmColors::Strong(), 999.f, FMargin(0.f), nullptr, Dp(3.f));
-	UHorizontalBox* Row = MakeHBox();
-	UHorizontalBoxSlot* Before = AddH(Row, MakeSizeBox(MakeBox(TldmColors::Strong(), TrackHeight * 0.5f, FMargin(0.f)), 0.f, TrackHeight),
+	// Fill and thumb have a row each, so the thumb is always drawn on top. Both rows split the width in the same place.
+	UHorizontalBox* FillRow = MakeHBox();
+	UHorizontalBoxSlot* FillBefore = AddH(FillRow, MakeSizeBox(MakeBox(TldmColors::Strong(), TrackHeight * 0.5f, FMargin(0.f)), 0.f, TrackHeight),
 		FMargin(0.f, 0.f, -ThumbSize * 0.5f, 0.f), true); // runs on under the thumb
+	AddH(FillRow, MakeSpacer(ThumbSize, 1.f));
+	UHorizontalBoxSlot* FillAfter = AddH(FillRow, MakeSpacer(0.f, 1.f), FMargin(0.f), true);
+	UHorizontalBox* Row = MakeHBox();
+	UHorizontalBoxSlot* Before = AddH(Row, MakeSpacer(0.f, 1.f), FMargin(0.f), true);
 	AddH(Row, MakeSizeBox(Thumb, ThumbSize, ThumbSize));
 	UHorizontalBoxSlot* After = AddH(Row, MakeSpacer(0.f, 1.f), FMargin(0.f), true);
 
@@ -1391,14 +1396,16 @@ UWidget* UTldmScreen::MakeSlider(const FString& Title, float Value, TFunction<vo
 	};
 	TSharedRef<FSlide> Slide = MakeShared<FSlide>();
 	TWeakObjectPtr<UTextBlock> WeakPercent(Percent);
-	TWeakObjectPtr<UHorizontalBoxSlot> WeakBefore(Before);
-	TWeakObjectPtr<UHorizontalBoxSlot> WeakAfter(After);
+	const TArray<TWeakObjectPtr<UHorizontalBoxSlot>> WeakBefore = { Before, FillBefore };
+	const TArray<TWeakObjectPtr<UHorizontalBoxSlot>> WeakAfter = { After, FillAfter };
 	TWeakObjectPtr<UWidget> WeakThumb(Thumb);
 	auto Show = [WeakPercent, WeakBefore, WeakAfter](float NewValue)
 	{
 		FSlateChildSize Size(ESlateSizeRule::Fill);
-		if (WeakBefore.IsValid()) { Size.Value = NewValue; WeakBefore->SetSize(Size); }
-		if (WeakAfter.IsValid()) { Size.Value = 1.f - NewValue; WeakAfter->SetSize(Size); }
+		Size.Value = NewValue;
+		for (const TWeakObjectPtr<UHorizontalBoxSlot>& Each : WeakBefore) { if (Each.IsValid()) { Each->SetSize(Size); } }
+		Size.Value = 1.f - NewValue;
+		for (const TWeakObjectPtr<UHorizontalBoxSlot>& Each : WeakAfter) { if (Each.IsValid()) { Each->SetSize(Size); } }
 		if (WeakPercent.IsValid()) { WeakPercent->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(NewValue * 100.f)))); }
 	};
 	Show(FMath::Clamp(Value, 0.f, 1.f));
@@ -1473,6 +1480,7 @@ UWidget* UTldmScreen::MakeSlider(const FString& Title, float Value, TFunction<vo
 
 	UOverlay* Stack = MakeOverlay();
 	AddToOverlay(Stack, MakeSizeBox(MakeBox(TldmColors::Line(), TrackHeight * 0.5f, FMargin(0.f)), 0.f, TrackHeight), HAlign_Fill, VAlign_Center);
+	AddToOverlay(Stack, FillRow, HAlign_Fill, VAlign_Center);
 	AddToOverlay(Stack, Row, HAlign_Fill, VAlign_Center);
 	AddToOverlay(Stack, Pad, HAlign_Fill, VAlign_Fill);
 

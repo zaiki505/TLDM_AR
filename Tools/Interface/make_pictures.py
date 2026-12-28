@@ -80,7 +80,7 @@ save(white(m.resize((96, 96), Image.LANCZOS)), "tools")
 # The turntable's backdrop: a square 372 dp wide, 6 dp of it off the screen on each side.
 H = 1024
 DP = H / 372
-NUMBERS = {"patrol-vessel": ("3143", 158), "westland-wasp": ("M499-07", 112), "twin-pioneer-fm1064": ("FM1064", 118)}
+NUMBERS = {"patrol-vessel": ("3143", 158), "westland-wasp": ("M499-07", 104), "twin-pioneer-fm1064": ("FM1064", 118)}
 THEMES = {"light": ("C3D2DD", "E6ECF0", "DDE4E9"), "dark": ("1B3354", "3C5878", "0A1424")}
 for theme, stops in THEMES.items():
     top, low, page = map(rgb, stops)
