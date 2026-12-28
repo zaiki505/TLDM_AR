@@ -709,15 +709,18 @@ void ATldmPlayerController::ApplyVirtualView()
 	}
 	const float Scale = PlacedExhibit ? PlacedExhibit->GetUserScale() : 1.f;
 	const float Lift = PlacedExhibit ? PlacedExhibit->GetUserLift() : 0.f;
+	const float Yaw = PlacedExhibit ? PlacedExhibit->GetUserYaw() : 0.f;
 	const FVector Key(Scale, Lift, CameraPullBack);
-	if (Key.Equals(LastVirtualView, 0.001f))
+	if (Key.Equals(LastVirtualView, 0.001f) && FMath::IsNearlyEqual(Yaw, LastVirtualYaw, 0.001f))
 	{
 		return;
 	}
 	LastVirtualView = Key;
+	LastVirtualYaw = Yaw;
 
-	// The stage was built around the model's base at the origin, so scaling it keeps the two in step.
+	// The stage was built around the model's base at the origin, so scaling and turning it keeps the two in step.
 	VirtualStage->SetActorScale3D(FVector(Scale));
+	VirtualStage->SetTurn(Yaw);
 	if (APawn* ViewPawn = GetPawn())
 	{
 		// Pull-back: straight back along the line of sight, so the framing only widens.
@@ -1312,6 +1315,7 @@ void ATldmPlayerController::TurnModel(float YawDegrees)
 	}
 	// Left and right only (Zaiki, 14 Dec): the model stays upright on its surface.
 	PlacedExhibit->SetUserYaw(PlacedExhibit->GetUserYaw() + YawDegrees);
+	ApplyVirtualView(); // the scene turns in the same frame, so the vehicle never slides against it
 	RotateTotal += FMath::Abs(YawDegrees);
 	bDidRotate = bDidRotate || RotateTotal >= RotateCheckDegrees;
 }
