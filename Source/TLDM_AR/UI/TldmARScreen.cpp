@@ -82,7 +82,7 @@ void UTldmARScreen::BuildUI(UCanvasPanel* Root)
 
 	// The scene is copied once, before any control is drawn, and all glass on this page reads that copy.
 	AddBackdropCapture(Root);
-	if (TldmGlass::ShouldBend())
+	if (TldmGlass::CanBend())
 	{
 		CardGlass = MakeLiquidGlass(nullptr, CardRadius, FMargin(0.f), ETldmGlassKind::Panel, true);
 		if (FTldmGlassPiece* Piece = FindGlass(CardGlass))

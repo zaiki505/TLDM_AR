@@ -34,7 +34,6 @@ namespace
 	// The body lifts and leans with one small bounce: response 0.36 s, damping ratio 0.6.
 	constexpr float BodyStiffness = 305.f;
 	constexpr float BodyDamping = 21.f;
-	constexpr float TestHoldSeconds = 3.f;
 
 	struct FTabInfo { const TCHAR* Icon; const TCHAR* Label; ETldmScreen Screen; };
 	const FTabInfo Tabs[TabCount] = {
@@ -150,7 +149,7 @@ void UTldmNavBar::BuildUI(UCanvasPanel* Root)
 
 void UTldmNavBar::ApplyMode()
 {
-	const bool bBend = GlassImage && TldmGlass::ShouldBend();
+	const bool bBend = GlassImage && TldmGlass::CanBend();
 	UE_LOG(LogTemp, Display, TEXT("TLDM glass bar: %s"), bBend ? TEXT("bent") : TEXT("frosted"));
 
 	if (GlassImage)
@@ -160,24 +159,6 @@ void UTldmNavBar::ApplyMode()
 	Frosted->SetVisibility(bBend ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	// No copy while the bar is away, so the AR page pays nothing for it.
 	Capture->SetVisibility(bBend && bShown ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-}
-
-void UTldmNavBar::StepTestMode()
-{
-#if !UE_BUILD_SHIPPING
-	int32& TestMode = TldmGlass::TestMode();
-	const bool bHadStats = TestMode != 0;
-	TestMode = (TestMode + 1) % 3;
-	const bool bWantsStats = TestMode != 0;
-	if (bHadStats != bWantsStats)
-	{
-		if (ATldmPlayerController* PC = GetAppController())
-		{
-			PC->ConsoleCommand(TEXT("stat unit"));
-		}
-	}
-	ApplyMode();
-#endif
 }
 
 void UTldmNavBar::RefreshTabColors()
@@ -234,8 +215,6 @@ void UTldmNavBar::HandlePad(ETldmPadEvent Event, const FVector2D& Local, const F
 	switch (Event)
 	{
 	case ETldmPadEvent::Pressed:
-		bTestStepped = false;
-		HeldStill = 0.f;
 		Lens.Press(Local, Size);
 		SetSpringTarget(Body, Scale, Offset);
 		break;
@@ -250,13 +229,7 @@ void UTldmNavBar::HandlePad(ETldmPadEvent Event, const FVector2D& Local, const F
 		const int32 Under = Lens.Release(Local, Size);
 		SettleBody();
 		ATldmPlayerController* PC = GetAppController();
-		if (bTestStepped)
-		{
-			// A long hold only switched the test look, so stay on the current page.
-			const int32 Current = PC ? TabIndexOf(PC->GetCurrentScreen()) : INDEX_NONE;
-			Lens.Select(Current == INDEX_NONE ? Under : Current);
-		}
-		else if (PC && PC->GetCurrentScreen() != Tabs[Under].Screen)
+		if (PC && PC->GetCurrentScreen() != Tabs[Under].Screen)
 		{
 			PC->ShowScreen(Tabs[Under].Screen);
 		}
@@ -282,16 +255,6 @@ void UTldmNavBar::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	if (!bShown && Capture && Capture->IsVisible() && Bar->GetRenderTransform().Translation.Y > HideDistance - 4.f)
 	{
 		Capture->SetVisibility(ESlateVisibility::Collapsed);
-	}
-
-	if (Lens.bPressed && !Lens.bDragging && !bTestStepped)
-	{
-		HeldStill += InDeltaTime;
-		if (HeldStill >= TestHoldSeconds)
-		{
-			bTestStepped = true;
-			StepTestMode();
-		}
 	}
 
 	Lens.Tick(InDeltaTime);

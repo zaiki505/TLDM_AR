@@ -298,6 +298,11 @@ struct FTldmExhibit
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") FVector MeshOffset = FVector::ZeroVector;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") FRotator MeshRotation = FRotator::ZeroRotator;
 
+	/** Planes only. How far the nose points up while the aircraft rests on its tail wheel, in degrees. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") float GroundPitch = 4.f;
+	/** Planes only. Where the main wheels touch the ground, in table-size centimetres in front of the middle. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") float GroundWheelX = 0.f;
+
 	/** Parts that move on their own, such as rotors, propellers, flaps, the radar and the gun. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Model") TArray<FTldmModelPart> MovingParts;
 

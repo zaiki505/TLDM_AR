@@ -43,8 +43,8 @@ namespace
 	constexpr float PlaneLiftOffFlaps = 0.40f;
 	constexpr float PlaneMinAirSpeed = 0.45f;   // below this a real aircraft would stall
 	constexpr float PlaneAltitude = 32.f;
-	constexpr float PlaneGroundPitch = 4.f;     // tailwheel aircraft sit nose-up
 	constexpr float FlapDownAngle = 35.f;
+	constexpr float PlaneAttitudeEase = 5.f;    // how quickly the nose and wings follow, higher is quicker
 
 	FLinearColor C(uint8 R, uint8 G, uint8 B) { return FLinearColor(FColor(R, G, B)); }
 }
@@ -145,6 +145,8 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 	}
 	RevealedHotspots.Init(false, Data.Hotspots.Num());
 	ComputePivotHeight();
+	PlanePitch = Data.GroundPitch; // parked on its tail wheel from the first frame
+	PlaneRoll = 0.f;
 }
 
 void ATldmExhibitActor::ComputePivotHeight()
@@ -990,8 +992,10 @@ void ATldmExhibitActor::ShowMissionMarkers(const FTldmMission& Mission)
 		{
 			// Flat pad the size of the target area, with a centre spot.
 			const float D = FMath::Max(10.f, Step.Radius * 2.f) / 100.f;
-			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, 0.6f), FVector(D, D, 0.004f), Color);
-			UStaticMeshComponent* Spot = AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, 0.9f), FVector(D * 0.3f, D * 0.3f, 0.004f), C(36, 40, 46));
+			// Low for a plane, so its wheels do not sink in. Higher for a helicopter, to cover the "H" on the deck.
+			const float PadZ = IsPlane() ? 0.f : 0.6f;
+			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, PadZ), FVector(D, D, 0.004f), Color);
+			UStaticMeshComponent* Spot = AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, PadZ + (IsPlane() ? 0.05f : 0.3f)), FVector(D * 0.3f, D * 0.3f, 0.004f), C(36, 40, 46));
 			Spot->ComponentTags.Add(KeepColorTag);
 		}
 		// TakeOff has no marker.
@@ -1209,8 +1213,15 @@ void ATldmExhibitActor::TickReturnToStart(float DeltaSeconds)
 		Altitude = ReturnFromAltitude * (1.f - Eased); // glide down: a plane waits on the ground
 	}
 
-	LastSimZ = Altitude + GetModelLift();
-	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ), FRotator(0.f, Heading, 0.f));
+	if (IsPlane())
+	{
+		PosePlane(DeltaSeconds, 0.f, 0.f);
+	}
+	else
+	{
+		LastSimZ = Altitude + GetModelLift();
+		SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ), FRotator(0.f, Heading, 0.f));
+	}
 	if (Share >= 1.f)
 	{
 		CenterVehicle(); // exact start point; a helicopter keeps its height (only a plane is put down)
@@ -1327,7 +1338,8 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 	}
 	else if (bAirborne)
 	{
-		EffThrottle = PlaneMinAirSpeed + 0.1f; // Explore mode: hold a gentle orbit at safe speed
+		// Explore mode: hold a gentle orbit at a speed that keeps it flying, which is higher with the flaps up.
+		EffThrottle = FMath::Max(PlaneMinAirSpeed, bFlapsDown ? PlaneLiftOffFlaps : PlaneLiftOffClean) + 0.1f;
 		EffRudder = 0.35f;
 	}
 
@@ -1342,16 +1354,17 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 		EffThrottle = 0.f; // engines still spooling up
 	}
 
+	const float LiftOff = bFlapsDown ? PlaneLiftOffFlaps : PlaneLiftOffClean;
 	float TargetSpeed = EffThrottle * MaxSpeed;
 	if (bAirborne && !bOnGround)
 	{
-		TargetSpeed = FMath::Max(TargetSpeed, PlaneMinAirSpeed * MaxSpeed);
+		// Never slower than it can fly with these flaps, so it stays up until the visitor lands it.
+		TargetSpeed = FMath::Max(TargetSpeed, FMath::Max(PlaneMinAirSpeed, LiftOff + 0.05f) * MaxSpeed);
 	}
 	Speed = FMath::FInterpTo(Speed, TargetSpeed, DeltaSeconds, bOnGround ? 0.9f : 1.5f);
 	const float SpeedFactor = FMath::Clamp(Speed / MaxSpeed, 0.f, 1.f);
 
 	// Wheels leave the ground automatically once there is enough speed.
-	const float LiftOff = bFlapsDown ? PlaneLiftOffFlaps : PlaneLiftOffClean;
 	if (!bAirborne && bOnGround && SpeedFactor >= LiftOff && EffThrottle > 0.5f)
 	{
 		bAirborne = true;
@@ -1380,17 +1393,27 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 	SimPosition += FVector2D(FMath::Cos(HeadingRad), FMath::Sin(HeadingRad)) * Speed * DeltaSeconds;
 	ApplyHardBoundary(OldPos, LastSimZ, Home);
 
-	// Attitude: tail down at rest, tail up as the take-off run builds speed, nose up while climbing,
-	// banked in turns once flying.
-	const float AirBlend = FMath::Clamp(Altitude / 6.f, 0.f, 1.f);
-	const float TailUp = FMath::Clamp(SpeedFactor / FMath::Max(LiftOff, 0.01f), 0.f, 1.f);
-	float Pitch = FMath::Lerp(PlaneGroundPitch * (1.f - TailUp), 0.f, AirBlend);
-	Pitch += FMath::Clamp(ClimbRate * 0.6f, -6.f, 8.f) * AirBlend;
-	const float Roll = 22.f * EffRudder * SpeedFactor * AirBlend;
-	const float Z = Altitude + AirBlend * 0.8f * FMath::Sin(Time * 1.3f);
+	PosePlane(DeltaSeconds, ClimbRate, EffRudder);
+}
 
-	LastSimZ = Z + GetModelLift();
-	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ), FRotator(Pitch, Heading, Roll));
+void ATldmExhibitActor::PosePlane(float DeltaSeconds, float ClimbRate, float RudderShare)
+{
+	// Tail down at rest, tail up as the take-off run builds speed, nose up while climbing,
+	// banked in turns once flying.
+	const float LiftOff = bFlapsDown ? PlaneLiftOffFlaps : PlaneLiftOffClean;
+	const float SpeedFactor = FMath::Clamp(Speed / MaxSpeed, 0.f, 1.f);
+	const float AirBlend = FMath::Clamp(Altitude / 6.f, 0.f, 1.f);
+	const float TailUp = FMath::Clamp(SpeedFactor / LiftOff, 0.f, 1.f);
+	const float TargetPitch = Data.GroundPitch * (1.f - TailUp) * (1.f - AirBlend)
+		+ FMath::Clamp(ClimbRate * 0.6f, -6.f, 8.f) * AirBlend;
+	const float TargetRoll = 22.f * RudderShare * SpeedFactor * AirBlend;
+	PlanePitch = FMath::FInterpTo(PlanePitch, TargetPitch, DeltaSeconds, PlaneAttitudeEase);
+	PlaneRoll = FMath::FInterpTo(PlaneRoll, TargetRoll, DeltaSeconds, PlaneAttitudeEase);
+
+	LastSimZ = Altitude + AirBlend * 0.8f * FMath::Sin(Time * 1.3f) + GetModelLift();
+	// The model turns around its middle, so lower it to keep the main wheels on the ground while the tail is down.
+	const float WheelLift = Data.GroundWheelX * FMath::Sin(FMath::DegreesToRadians(PlanePitch)) * (1.f - AirBlend);
+	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ - WheelLift), FRotator(PlanePitch, Heading, PlaneRoll));
 }
 
 // ---------------------------------------------------------------------------

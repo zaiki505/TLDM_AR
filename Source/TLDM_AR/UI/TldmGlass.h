@@ -110,10 +110,6 @@ namespace TldmGlass
 	FLinearColor ToDisplay(const FLinearColor& Color);
 	/** True when this device and project can bend the picture behind a widget. */
 	bool CanBend();
-	/** CanBend, and the test aid is not showing the frosted look. */
-	bool ShouldBend();
-	/** Test aid: 0 bent glass, 1 bent glass with timings, 2 frosted with timings. */
-	int32& TestMode();
 	/** How a bar leans toward the finger: longer along the pull, thinner across it, as a drop would. */
 	void Lean(const FVector2D& Local, const FVector2D& Size, FVector2D& OutScale, FVector2D& OutOffset);
 	/**

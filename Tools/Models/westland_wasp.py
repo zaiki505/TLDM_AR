@@ -97,7 +97,7 @@ def build():
         patch("Navy", tree, flat_text("TLDM", .30, .006), o(-.75, 1.42), u, v, "white", .012, .08)
         bt = tree_of(boom)
         patch("Serial", bt, flat_text("M499-07", .25, .004), o(-3.35, 1.42), u, v, "white", .012, .08)
-        flash(bt, sg, o(-4.55, 1.52), u, v, f)
+        flash(bt, o(-4.55, 1.52), u, v, .20)
         patch("Warn", bt, rect(-.03, -.2, .03, .2, .01), o(-4.15, 1.5), u, v, "red", .012, .08)
     on_sides(side)
 
@@ -191,24 +191,10 @@ def build():
     tail_rotor()
 
 
-def flash(tree, sg, o, u, v, f):
-    """Small Malaysian flag."""
-    w, h = .36, .20
-    X = lambda x: -f * x  # the canton leads
-    for i in range(14):
-        y0 = h / 2 - (i + 1) * h / 14
-        a, b = sorted((X(-w / 2), X(w / 2)))
-        patch("FlashStripe", tree, [(a, y0), (b, y0), (b, y0 + h / 14), (a, y0 + h / 14)], o, u, v, "red" if i % 2 == 0 else "white", .010, .12)
-    a, b = sorted((X(-w / 2), X(0)))
-    patch("Canton", tree, [(a, h / 2 - 8 * h / 14), (b, h / 2 - 8 * h / 14), (b, h / 2), (a, h / 2)], o, u, v, "blue", .014, .1)
-    patch("CantonStar", tree, fan(star(X(-.07), h / 2 - 4 * h / 14, .032, .015), (X(-.07), h / 2 - 4 * h / 14)), o, u, v, "yellow", .017, .1)
-    c = X(-.12)
-    outer = [(c + .042 * math.cos(t), h / 2 - 4 * h / 14 + .042 * math.sin(t)) for t in np.linspace(.6, 2 * math.pi - .6, 14)]
-    inner = [(c + .012 + .034 * math.cos(t), h / 2 - 4 * h / 14 + .034 * math.sin(t)) for t in np.linspace(.8, 2 * math.pi - .8, 14)]
-    pts = outer + inner
-    if f < 0:
-        pts = [(2 * c - x, y) for x, y in pts]
-    patch("Crescent", tree, (pts, [(j, j + 1, 15 + j, 14 + j) for j in range(13)]), o, u, v, "yellow", .017, .1)
+def flash(tree, o, u, v, h):
+    """Malaysian flag, h high. It reads as in the official drawing on both sides of the aircraft."""
+    for paint, pts, faces, layer in malaysian_flag():
+        patch("Flag", tree, ([((x - 1) * h, (y + .5) * h) for x, y in pts], faces), o, u, v, paint, .010 + .004 * layer, .12)
 
 
 def rotor():

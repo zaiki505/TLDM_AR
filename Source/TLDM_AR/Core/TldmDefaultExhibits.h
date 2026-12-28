@@ -240,16 +240,16 @@ R"TLDMJSON({
 					"pivot": {
 						"x": 0,
 						"y": 0,
-						"z": 270.0
+						"z": 266.9
 					}
 				},
 				{
 					"role": "TailRotor",
 					"meshPath": "/Game/Models/SM_Wasp_TailRotor.SM_Wasp_TailRotor",
 					"pivot": {
-						"x": -605.0,
-						"y": -33.0,
-						"z": 242.0
+						"x": -632,
+						"y": -27.2,
+						"z": 244
 					}
 				}
 			],
@@ -260,7 +260,7 @@ R"TLDMJSON({
 					"offset": {
 						"x": 4,
 						"y": 0,
-						"z": 23
+						"z": 22
 					},
 					"animation": "Rotor",
 					"quiz": {
@@ -278,9 +278,9 @@ R"TLDMJSON({
 					"title": "Cockpit",
 					"body": "A compact cockpit for the pilot and an observer, with large windows for spotting surface contacts at sea.",
 					"offset": {
-						"x": 17.5,
+						"x": 20.8,
 						"y": 0,
-						"z": 15.5
+						"z": 15.8
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -298,9 +298,9 @@ R"TLDMJSON({
 					"title": "Tail Rotor",
 					"body": "The tail rotor stops the body from spinning against the main rotor and lets the pilot turn left and right.",
 					"offset": {
-						"x": -38,
-						"y": -5.5,
-						"z": 17
+						"x": -40.2,
+						"y": -5,
+						"z": 17.1
 					},
 					"animation": "Rotor",
 					"quiz": {
@@ -318,9 +318,9 @@ R"TLDMJSON({
 					"title": "Undercarriage",
 					"body": "Four castoring wheels make it easier to move the helicopter around a pitching deck and to land safely in rough seas.",
 					"offset": {
-						"x": 12.3,
-						"y": 12,
-						"z": 3.2
+						"x": 12.5,
+						"y": 10.5,
+						"z": 3
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -338,9 +338,9 @@ R"TLDMJSON({
 					"title": "Weapon Station",
 					"body": "Hardpoints on the fuselage allowed the Wasp to carry a lightweight torpedo against submarines.",
 					"offset": {
-						"x": 3.5,
+						"x": 4,
 						"y": -7.5,
-						"z": 3.2
+						"z": 6
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -409,39 +409,41 @@ R"TLDMJSON(		{
 			"meshOffset": {
 				"x": 2,
 				"y": 0,
-				"z": 0.3
+				"z": 0.1
 			},
 			"meshRotation": {
 				"pitch": 0,
 				"yaw": 0,
 				"roll": 0
 			},
+			"groundPitch": 11.4,
+			"groundWheelX": 10,
 			"movingParts": [
 				{
 					"role": "Propeller",
 					"meshPath": "/Game/Models/SM_TwinPioneer_PropL.SM_TwinPioneer_PropL",
 					"pivot": {
-						"x": 362.0,
-						"y": -272.0,
-						"z": 242.0
+						"x": 381,
+						"y": -280,
+						"z": 301.9
 					}
 				},
 				{
 					"role": "Propeller",
 					"meshPath": "/Game/Models/SM_TwinPioneer_PropR.SM_TwinPioneer_PropR",
 					"pivot": {
-						"x": 362.0,
-						"y": 272.0,
-						"z": 242.0
+						"x": 381.3,
+						"y": 280,
+						"z": 301.8
 					}
 				},
 				{
 					"role": "Flaps",
 					"meshPath": "/Game/Models/SM_TwinPioneer_Flaps.SM_TwinPioneer_Flaps",
 					"pivot": {
-						"x": -31.0,
+						"x": 3.1,
 						"y": 0,
-						"z": 269.0
+						"z": 354
 					}
 				}
 			],
@@ -450,9 +452,9 @@ R"TLDMJSON(		{
 					"title": "Cockpit",
 					"body": "Pilot and co-pilot sit high in the nose, with large windows for judging short landings on small airstrips.",
 					"offset": {
-						"x": 20,
+						"x": 22,
 						"y": 0,
-						"z": 12.5
+						"z": 14
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -472,7 +474,7 @@ R"TLDMJSON(		{
 					"offset": {
 						"x": 5,
 						"y": 30,
-						"z": 13.6
+						"z": 16.2
 					},
 					"animation": "Flaps",
 					"quiz": {
@@ -490,9 +492,9 @@ R"TLDMJSON(		{
 					"title": "Alvis Leonides Engines",
 					"body": "Two Alvis Leonides nine-cylinder radial piston engines drive the propellers. The Twin Pioneer was one of the last British aircraft built with radial engines. Use Start engines to spin them up.",
 					"offset": {
-						"x": 14,
-						"y": 10.6,
-						"z": 14.6
+						"x": 13.7,
+						"y": 10.9,
+						"z": 15.4
 					},
 					"animation": "Rotor",
 					"quiz": {
@@ -510,9 +512,9 @@ R"TLDMJSON(		{
 					"title": "Triple Tail Fins",
 					"body": "Three fins and rudders give strong control at the slow speeds used for short take-offs and landings.",
 					"offset": {
-						"x": -22,
-						"y": 12.9,
-						"z": 16.3
+						"x": -21.2,
+						"y": 14.8,
+						"z": 23
 					},
 					"animation": "Pulse",
 					"quiz": {
@@ -530,8 +532,8 @@ R"TLDMJSON(		{
 					"title": "Fixed Undercarriage",
 					"body": "A sturdy fixed main undercarriage and a tail wheel handle rough, unprepared strips without the weight of retracting gear.",
 					"offset": {
-						"x": 7.4,
-						"y": 10.2,
+						"x": 10,
+						"y": 13.5,
 						"z": 2.4
 					},
 					"animation": "Pulse",

@@ -169,6 +169,8 @@ private:
 	void TickAnimations(float DeltaSeconds);
 	void TickMovement(float DeltaSeconds);
 	void TickPlaneMovement(float DeltaSeconds);
+	/** Poses the plane from its height and speed: tail down at rest, nose up while climbing, banked in turns. */
+	void PosePlane(float DeltaSeconds, float ClimbRate, float RudderShare);
 	void TickHotspots(float DeltaSeconds);
 	/** Engine loop: pitch and volume follow the rotor, the throttle and the speed. Silent when Sound is off. */
 	void TickEngineSound(float DeltaSeconds);
@@ -247,6 +249,8 @@ private:
 	float Heading = 0.f;        // degrees, model space
 	FVector2D SimPosition = FVector2D::ZeroVector;
 	float LastSimZ = 0.f;       // height of SimRoot last tick, for the view boundary
+	float PlanePitch = 0.f;     // degrees, eased so the nose never jumps
+	float PlaneRoll = 0.f;
 
 	// Drive back to the start point
 	bool bReturning = false;

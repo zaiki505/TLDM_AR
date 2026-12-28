@@ -18,7 +18,7 @@ This is the prototype for the BITM3113 Interactive Media Project Management prop
 - **Sound.** Cues for right and wrong answers, checkpoints and unlocks, plus ambient music, all made for this app. See [docs/AUDIO.md](docs/AUDIO.md).
 - **Three exhibits.** RMN Patrol Vessel, Westland Wasp HAS.1, and Scottish Aviation Twin Pioneer CC Mk1 (FM1064, *Lang Rajawali*).
 - **Museum pages.** Home with a live 3D preview, a searchable Collection, Exhibit Detail with a turntable, and an About page with four sub pages: Your profile (what you learned, points and next steps), How to play, Settings, and Team and course.
-- **Light and dark themes,** a floating glass tab bar, frosted glass AR controls, springy press-and-drag buttons, and slide-over page transitions.
+- **Light and dark themes,** and liquid glass throughout: a tab bar, buttons and AR controls that bend the picture behind them, elastic buttons that stretch with the finger, tab pages that slide side by side, and content that blurs away at the edge of a scroll.
 - **Own startup screen** in place of the Unreal splash.
 - **Update check.** The app compares its version with the latest GitHub release and offers the new APK.
 

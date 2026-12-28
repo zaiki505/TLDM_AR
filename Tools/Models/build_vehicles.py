@@ -18,7 +18,8 @@ import numpy as np
 
 import vehicle_lib as lib
 
-NAMES = {"patrol_vessel": "PatrolVessel", "westland_wasp": "Wasp", "twin_pioneer": "TwinPioneer"}
+NAMES = {"patrol_vessel": "PatrolVessel", "westland_wasp": "Wasp", "twin_pioneer": "TwinPioneer",
+         "team_wasp": "Wasp", "team_twin_pioneer": "TwinPioneer"}
 
 
 def lin(hx):
@@ -94,6 +95,14 @@ def shade(name, w):
         grain = g.noise(pos, 22.0, 2.0)
         bump = g.math("MULTIPLY", grain, .012)
         worn = g.math("MULTIPLY", worn, g.math("MULTIPLY_ADD", grain, .30, .85))
+    own = lib.SOURCE_TEXTURES.get(name)
+    if own:
+        uv = g.node("ShaderNodeUVMap", uv_map="src").outputs[0]
+        tone, line = (g.node("ShaderNodeTexImage", image=bpy.data.images.load(f, check_existing=True)) for f in own)
+        for n in (tone, line):
+            n.image.colorspace_settings.name = "Non-Color"
+            g.t.links.new(uv, n.inputs[0])
+        worn = g.math("MULTIPLY", g.math("MULTIPLY_ADD", g.noise(pos, 1.3), .10, .97), tone.outputs[0])
     if seam is not None:
         worn = g.math("MULTIPLY", worn, g.math("MULTIPLY_ADD", seam, -.42, 1.0))
         bump = g.math("MULTIPLY", seam, -.012)
@@ -106,6 +115,11 @@ def shade(name, w):
         b.inputs["Strength"].default_value, b.inputs["Distance"].default_value = 1.0, 1.0
         g.t.links.new(bump, b.inputs["Height"])
         g.t.links.new(b.outputs[0], bsdf.inputs["Normal"])
+    if own:
+        nm = g.node("ShaderNodeNormalMap", uv_map="src")
+        nm.inputs["Strength"].default_value = 2.0
+        g.t.links.new(line.outputs[0], nm.inputs["Color"])
+        g.t.links.new(nm.outputs[0], bsdf.inputs["Normal"])
 
     def colour(rgb_sockets):
         c = g.node("ShaderNodeCombineColor")
@@ -161,9 +175,10 @@ def join_parts():
 def unwrap(parts, size):
     bpy.ops.object.select_all(action="DESELECT")
     for ob in parts.values():
-        while ob.data.uv_layers:
-            ob.data.uv_layers.remove(ob.data.uv_layers[0])
-        ob.data.uv_layers.new(name="UVMap")
+        for layer in [l.name for l in ob.data.uv_layers if l.name != "src"]:
+            ob.data.uv_layers.remove(ob.data.uv_layers[layer])
+        layer = ob.data.uv_layers.new(name="UVMap")
+        layer.active = layer.active_render = True
         ob.select_set(True)
     bpy.context.view_layer.objects.active = parts["Body"]
     bpy.ops.object.mode_set(mode="EDIT")
@@ -171,6 +186,17 @@ def unwrap(parts, size):
     bpy.ops.uv.smart_project(angle_limit=math.radians(58), island_margin=0, area_weight=.5, scale_to_bounds=False)
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.average_islands_scale()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for ob in parts.values():  # the narrow stripes of a flag need more texture, or their colours mix at a distance
+        flag = {i for i, m in enumerate(ob.data.materials) if m and m.name.startswith("flag_")}
+        uv = ob.data.uv_layers["UVMap"].data
+        for p in ob.data.polygons:
+            if p.material_index in flag:
+                for k in p.loop_indices:
+                    uv[k].uv = uv[k].uv * 3
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=2.5 / size, shape_method="AABB")
     bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -233,6 +259,8 @@ def export(parts, module, name, out):
         ob.data.materials.append(one)
         for p in ob.data.polygons:
             p.material_index = 0
+        if "src" in ob.data.uv_layers:
+            ob.data.uv_layers.remove(ob.data.uv_layers["src"])
         px, py, pz = module.PIVOTS.get(part, (0, 0, 0))
         ob.data.transform(lib.Matrix.Translation((-px, -py, -pz)))
         bpy.ops.object.select_all(action="DESELECT")

@@ -608,7 +608,7 @@ UWidget* UTldmScreen::MakeGlass(UWidget* Content, float Radius, const FMargin& I
 
 UWidget* UTldmScreen::MakeLiquidGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone, const FLinearColor& Tint)
 {
-	if (!TldmGlass::ShouldBend())
+	if (!TldmGlass::CanBend())
 	{
 		if (Kind == ETldmGlassKind::Inset || Tint.A > 0.f)
 		{
@@ -682,7 +682,7 @@ UWidget* UTldmScreen::MakeGlassButton(UButton* Button, float Radius, const FLine
 UTldmBackdropCapture* UTldmScreen::AddBackdropCapture(UCanvasPanel* Root)
 {
 	UTldmBackdropCapture* Capture = WidgetTree->ConstructWidget<UTldmBackdropCapture>(UTldmBackdropCapture::StaticClass());
-	Capture->SetVisibility(TldmGlass::ShouldBend() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	Capture->SetVisibility(TldmGlass::CanBend() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	AddToCanvas(Root, Capture, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
 	return Capture;
 }
@@ -1085,7 +1085,7 @@ UScrollBox* UTldmScreen::MakeScrollBox()
 
 void UTldmScreen::TickScrollEdges()
 {
-	const bool bBlur = TldmGlass::ShouldBend();
+	const bool bBlur = TldmGlass::CanBend();
 	for (const FTldmScrollEdges& Edges : ScrollEdges)
 	{
 		const UScrollBox* Scroll = Edges.Scroll.Get();
