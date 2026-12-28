@@ -52,7 +52,6 @@ private:
 	void RefreshTabColors();
 	void SettleBody();
 	void ApplyMode();
-	void StepTestMode();
 
 	UPROPERTY() TObjectPtr<UWidget> Bar;            // slides in and out
 	UPROPERTY() TObjectPtr<UWidget> Body;           // lifts and leans under the finger
@@ -67,6 +66,4 @@ private:
 	FTldmGlassPiece Glass;
 	FTldmGlassLens Lens;
 	bool bShown = false;
-	bool bTestStepped = false;
-	float HeldStill = 0.f;
 };

@@ -50,17 +50,6 @@ bool TldmGlass::CanBend()
 	return CopyVar && CopyVar->GetInt() > 0 && FPlatformMisc::SupportsBackbufferSampling() && LoadMaterial() != nullptr;
 }
 
-int32& TldmGlass::TestMode()
-{
-	static int32 Mode = 0;
-	return Mode;
-}
-
-bool TldmGlass::ShouldBend()
-{
-	return TestMode() != 2 && CanBend();
-}
-
 void TldmGlass::Lean(const FVector2D& Local, const FVector2D& Size, FVector2D& OutScale, FVector2D& OutOffset)
 {
 	auto Pull = [](double At, double Length)
