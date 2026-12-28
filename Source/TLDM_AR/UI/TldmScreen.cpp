@@ -530,10 +530,10 @@ void UTldmScreen::TickElastic(float DeltaTime)
 	}
 }
 
-UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget)
+UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget, const FMargin& Inset)
 {
 	UOverlay* Stack = MakeOverlay();
-	AddToOverlay(Stack, Visual, HAlign_Fill, VAlign_Fill);
+	AddToOverlay(Stack, Visual, HAlign_Fill, VAlign_Fill, Inset);
 	if (ClickTarget)
 	{
 		ClickTarget->SetVisibility(ESlateVisibility::HitTestInvisible); // The pad takes the input instead.
@@ -1497,15 +1497,13 @@ void UTldmScreen::TickSegmented(float DeltaTime)
 			Piece->Glow = Lens.Glow;
 			Piece->Touch = Lens.Touch;
 		}
-		if (Control->Marked != Lens.Index)
+		// The lifted lens is clear, so its label goes back to the colour of the others for as long.
+		const FLinearColor Chosen = FMath::Lerp(TldmColors::OnStrong(), TldmColors::Ink(), FMath::Clamp(Lens.Lift.Value, 0.f, 1.f));
+		for (int32 k = 0; k < Control->Labels.Num(); ++k)
 		{
-			Control->Marked = Lens.Index;
-			for (int32 k = 0; k < Control->Labels.Num(); ++k)
-			{
-				const FLinearColor Color = k == Lens.Index ? TldmColors::OnStrong() : TldmColors::Ink();
-				if (Control->Labels[k].IsValid()) { Control->Labels[k]->SetColorAndOpacity(FSlateColor(Color)); }
-				if (Control->Icons[k].IsValid()) { Control->Icons[k]->SetColorAndOpacity(Color); }
-			}
+			const FLinearColor Color = k == Lens.Index ? Chosen : TldmColors::Ink();
+			if (Control->Labels[k].IsValid()) { Control->Labels[k]->SetColorAndOpacity(FSlateColor(Color)); }
+			if (Control->Icons[k].IsValid()) { Control->Icons[k]->SetColorAndOpacity(Color); }
 		}
 		if (Control->bPending)
 		{

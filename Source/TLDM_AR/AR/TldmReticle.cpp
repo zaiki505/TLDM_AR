@@ -82,7 +82,7 @@ void ATldmReticle::SetValid(bool bInValid)
 	bValid = bInValid;
 	if (RingMaterial)
 	{
-		RingMaterial->SetVectorParameterValue(TEXT("Color"), bValid ? TldmColors::Cyan() : TldmColors::Amber());
+		RingMaterial->SetVectorParameterValue(TEXT("Color"), bValid ? TldmColors::Brass() : TldmColors::White());
 	}
 }
 

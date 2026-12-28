@@ -312,26 +312,6 @@ int32 UTldmProgressSubsystem::GetUnlockedSkinCount(const FString& ExhibitId) con
 	return Count;
 }
 
-const FTldmSkin* UTldmProgressSubsystem::GetNextUnlockedSkin(const FString& ExhibitId) const
-{
-	const TArray<FTldmSkin>& Skins = GetSkins();
-	const FTldmSkin* Selected = GetSelectedSkin(ExhibitId);
-	if (!Selected || GetUnlockedSkinCount(ExhibitId) < 2)
-	{
-		return nullptr;
-	}
-	const int32 Start = static_cast<int32>(Selected - Skins.GetData());
-	for (int32 Step = 1; Step < Skins.Num(); ++Step)
-	{
-		const FTldmSkin& Skin = Skins[(Start + Step) % Skins.Num()];
-		if (IsSkinUnlocked(ExhibitId, Skin))
-		{
-			return &Skin;
-		}
-	}
-	return nullptr;
-}
-
 const FTldmSkin* UTldmProgressSubsystem::GetNextLockedSkin(const FString& ExhibitId) const
 {
 	const int32 Points = GetExhibitPoints(ExhibitId);

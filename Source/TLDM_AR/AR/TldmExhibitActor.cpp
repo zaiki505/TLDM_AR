@@ -26,8 +26,6 @@ namespace
 	constexpr float ReturnMinSeconds = 0.4f;
 	constexpr float ReturnCmPerSecond = 150.f; // model-space cm; long trips are capped by ReturnMaxSeconds
 	constexpr float HoverAltitude = 28.f;
-	constexpr float PinBaseScale = 0.024f;    // 2.4 cm sphere
-	constexpr float PinPulseRange = 120.f;    // camera distance that makes pins pulse
 	constexpr float SonarDuration = 1.8f;
 	constexpr float PartAnimSeconds = 4.f;    // how long a Discover part animation runs
 	constexpr float MarkerAltitude = 32.f;    // default height of an aerial marker
@@ -114,7 +112,7 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 	if (Data.IsShip())
 	{
 		// Sonar ring is shared by placeholder and custom ships. Flat disc that expands from the bow, just above the waterline.
-		SonarRing = AddPart(SimRoot, CylinderMesh, FVector(25.f, 0.f, 4.8f), FVector(0.1f, 0.1f, 0.004f), FRotator::ZeroRotator, TldmColors::Cyan());
+		SonarRing = AddPart(SimRoot, CylinderMesh, FVector(25.f, 0.f, 4.8f), FVector(0.1f, 0.1f, 0.004f), FRotator::ZeroRotator, TldmColors::White());
 		SonarRing->SetVisibility(false);
 	}
 
@@ -127,7 +125,6 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 
 	if (!bPreview)
 	{
-		BuildHotspots();
 		UTldmGameInstance* GI = GetGameInstance<UTldmGameInstance>();
 		USoundBase* EngineLoop = GI ? GI->LoadSound(IsShip() ? TEXT("ENG_Ship") : (IsPlane() ? TEXT("ENG_Plane") : TEXT("ENG_Helicopter"))) : nullptr;
 		if (EngineLoop && !EngineAudio)
@@ -159,7 +156,7 @@ void ATldmExhibitActor::ComputePivotHeight()
 	for (USceneComponent* Child : Below)
 	{
 		UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(Child);
-		if (!Prim || !Prim->IsVisible() || HotspotPins.Contains(Cast<UStaticMeshComponent>(Prim)))
+		if (!Prim || !Prim->IsVisible())
 		{
 			continue;
 		}
@@ -237,7 +234,6 @@ void ATldmExhibitActor::ClearModel()
 	}
 	Parts.Reset();
 	Pivots.Reset();
-	HotspotPins.Reset();
 	RotorPivot = nullptr;
 	TailRotorPivot = nullptr;
 	RadarPivot = nullptr;
@@ -533,16 +529,6 @@ void ATldmExhibitActor::BuildShip()
 	AddPart(SimRoot, CubeMesh, FVector(-6.f, -7.f, 17.f), FVector(0.06f, 0.025f, 0.02f), FRotator::ZeroRotator, Orange);
 }
 
-void ATldmExhibitActor::BuildHotspots()
-{
-	const FLinearColor Brass = TldmColors::Brass();
-	for (const FTldmHotspot& Spot : Data.Hotspots)
-	{
-		UStaticMeshComponent* Pin = AddPart(SimRoot, SphereMesh, Spot.Offset, FVector(PinBaseScale), FRotator::ZeroRotator, Brass);
-		HotspotPins.Add(Pin);
-	}
-}
-
 // ---------------------------------------------------------------------------
 // User transform
 // ---------------------------------------------------------------------------
@@ -608,22 +594,22 @@ void ATldmExhibitActor::LevelUserRotation()
 
 int32 ATldmExhibitActor::FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx, bool bIncludeHidden) const
 {
-	// Screen-space distance instead of a physics ray: a 2.4 cm sphere is too small to hit
-	// reliably with a fingertip, but "nearest pin within a thumb's width" always feels right.
+	// Screen-space distance instead of a physics ray: "the nearest part within a thumb's width" always feels right.
 	if (!PC || !bHotspotsVisible)
 	{
 		return INDEX_NONE;
 	}
 	int32 Best = INDEX_NONE;
 	float BestDist = MaxDistancePx;
-	for (int32 i = 0; i < HotspotPins.Num(); ++i)
+	for (int32 i = 0; i < Data.Hotspots.Num(); ++i)
 	{
 		if (bDiscoveryMode && !bIncludeHidden && !IsHotspotRevealed(i))
 		{
 			continue;
 		}
 		FVector2D Projected;
-		if (HotspotPins[i] && PC->ProjectWorldLocationToScreen(HotspotPins[i]->GetComponentLocation(), Projected, false))
+		FVector World;
+		if (GetHotspotWorldLocation(i, World) && PC->ProjectWorldLocationToScreen(World, Projected, false))
 		{
 			const float Dist = static_cast<float>(FVector2D::Distance(Projected, ScreenPos));
 			if (Dist < BestDist)
@@ -644,10 +630,9 @@ void ATldmExhibitActor::SetHotspotRevealed(int32 Index, bool bRevealed)
 	}
 }
 
-void ATldmExhibitActor::PlayPartAnimation(const FString& Animation, int32 HotspotIndex)
+void ATldmExhibitActor::PlayPartAnimation(const FString& Animation)
 {
 	StopPartAnimation();
-	PulseHotspot = HotspotIndex;
 	PartAnim = Animation.IsEmpty() ? FString(TEXT("Pulse")) : Animation;
 	PartAnimTime = 0.f;
 	PartAnimDuration = PartAnimSeconds;
@@ -678,7 +663,7 @@ void ATldmExhibitActor::PlayPartAnimation(const FString& Animation, int32 Hotspo
 	}
 	else
 	{
-		PartAnimDuration = 2.f; // Pulse: the pin glows and swells.
+		PartAnimDuration = 2.f; // Pulse: no part moves.
 	}
 }
 
@@ -702,7 +687,6 @@ void ATldmExhibitActor::StopPartAnimation()
 	}
 	PartAnimTime = -1.f;
 	PartAnim.Reset();
-	PulseHotspot = INDEX_NONE;
 	GunYaw = 0.f;
 	if (GunPivot)
 	{
@@ -731,25 +715,12 @@ void ATldmExhibitActor::TickPartAnimation(float DeltaSeconds)
 
 bool ATldmExhibitActor::GetHotspotWorldLocation(int32 Index, FVector& OutLocation) const
 {
-	if (!HotspotPins.IsValidIndex(Index) || !HotspotPins[Index])
+	if (!Data.Hotspots.IsValidIndex(Index) || !SimRoot)
 	{
 		return false;
 	}
-	OutLocation = HotspotPins[Index]->GetComponentLocation();
+	OutLocation = SimRoot->GetComponentTransform().TransformPosition(Data.Hotspots[Index].Offset);
 	return true;
-}
-
-void ATldmExhibitActor::SetSelectedHotspot(int32 Index)
-{
-	SelectedHotspot = Index;
-	for (int32 i = 0; i < HotspotPins.Num(); ++i)
-	{
-		const FLinearColor Color = (i == SelectedHotspot) ? TldmColors::Cyan() : TldmColors::Brass();
-		if (UMaterialInstanceDynamic* M = GetColorMaterial(Color))
-		{
-			HotspotPins[i]->SetMaterial(0, M);
-		}
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -836,25 +807,14 @@ bool ATldmExhibitActor::IsActionActive(ETldmAction Action) const
 
 FString ATldmExhibitActor::GetActionLabel(ETldmAction Action, bool bActive) const
 {
-	if (IsPlane())
-	{
-		switch (Action)
-		{
-		case ETldmAction::Rotor:   return bActive ? TEXT("Stop engines") : TEXT("Start engines");
-		case ETldmAction::Flaps:   return bActive ? TEXT("Flaps up") : TEXT("Flaps down");
-		case ETldmAction::TakeOff: return bActive ? TEXT("Land") : TEXT("Take off");
-		case ETldmAction::Patrol:  return bActive ? TEXT("Stop circuit") : TEXT("Fly circuit");
-		default: break;
-		}
-	}
 	switch (Action)
 	{
-	case ETldmAction::Rotor:   return bActive ? TEXT("Stop rotor") : TEXT("Start rotor");
+	case ETldmAction::Rotor:   return IsPlane() ? TEXT("Engines") : TEXT("Rotor");
 	case ETldmAction::TakeOff: return bActive ? TEXT("Land") : TEXT("Take off");
-	case ETldmAction::Radar:   return bActive ? TEXT("Radar off") : TEXT("Radar on");
-	case ETldmAction::Sonar:   return TEXT("Sonar ping");
-	case ETldmAction::Patrol:  return bActive ? TEXT("Stop patrol") : TEXT("Patrol");
-	case ETldmAction::Flaps:   return bActive ? TEXT("Flaps up") : TEXT("Flaps down");
+	case ETldmAction::Radar:   return TEXT("Radar");
+	case ETldmAction::Sonar:   return TEXT("Sonar");
+	case ETldmAction::Patrol:  return IsPlane() ? TEXT("Circuit") : TEXT("Patrol");
+	case ETldmAction::Flaps:   return TEXT("Flaps");
 	}
 	return FString();
 }
@@ -940,7 +900,7 @@ void ATldmExhibitActor::ShowMissionMarkers(const FTldmMission& Mission)
 		return;
 	}
 	const FLinearColor Buoy = C(232, 116, 40);
-	const FLinearColor Aerial = TldmColors::Brass();
+	const FLinearColor Aerial = TldmColors::GlassMute(); // gold is for the next step
 	const FLinearColor Pad = C(220, 224, 228);
 	const FLinearColor Target = C(96, 104, 112);
 
@@ -1020,7 +980,7 @@ void ATldmExhibitActor::SetMissionStep(int32 ActiveStep)
 		Root->SetVisibility(!bDone, true);
 		TArray<USceneComponent*> MarkerChildren;
 		Root->GetChildrenComponents(true, MarkerChildren);
-		const FLinearColor Color = bActive ? TldmColors::Cyan() : (MarkerColors.IsValidIndex(StepIndex) ? MarkerColors[StepIndex] : TldmColors::Brass());
+		const FLinearColor Color = bActive ? TldmColors::Brass() : (MarkerColors.IsValidIndex(StepIndex) ? MarkerColors[StepIndex] : TldmColors::Brass());
 		if (UMaterialInstanceDynamic* M = GetColorMaterial(Color))
 		{
 			for (USceneComponent* Child : MarkerChildren)
@@ -1064,7 +1024,6 @@ void ATldmExhibitActor::Tick(float DeltaSeconds)
 	TickAnimations(DeltaSeconds);
 	TickPartAnimation(DeltaSeconds);
 	TickMovement(DeltaSeconds);
-	TickHotspots(DeltaSeconds);
 	TickEngineSound(DeltaSeconds);
 }
 
@@ -1583,47 +1542,4 @@ bool ATldmExhibitActor::FitPointsToScreen(const TArray<FVector>& ModelPoints, co
 	}
 	SetUserScale(Original);
 	return bAllFit;
-}
-
-void ATldmExhibitActor::TickHotspots(float DeltaSeconds)
-{
-	if (HotspotPins.Num() == 0)
-	{
-		return;
-	}
-
-	FVector CameraLocation = FVector::ZeroVector;
-	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
-	{
-		CameraLocation = Cam->GetCameraLocation();
-	}
-
-	// Counter part of the pinch scale so pins stay tappable on tiny or huge models.
-	const float Compensation = 1.f / FMath::Sqrt(FMath::Max(UserScale, 0.2f));
-	const bool bAnyVisible = bHotspotsVisible && !bPreview;
-
-	for (int32 i = 0; i < HotspotPins.Num(); ++i)
-	{
-		UStaticMeshComponent* Pin = HotspotPins[i];
-		const bool bVisible = bAnyVisible && (!bDiscoveryMode || IsHotspotRevealed(i));
-		Pin->SetVisibility(bVisible);
-		if (!bVisible)
-		{
-			continue;
-		}
-		float Pulse = 1.f;
-		if (i == PulseHotspot)
-		{
-			Pulse = 1.4f + 0.5f * (0.5f + 0.5f * FMath::Sin(Time * 10.f)); // just found: strong beat
-		}
-		else if (i == SelectedHotspot)
-		{
-			Pulse = 1.35f;
-		}
-		else if (FVector::Dist(CameraLocation, Pin->GetComponentLocation()) < PinPulseRange)
-		{
-			Pulse = 1.f + 0.25f * (0.5f + 0.5f * FMath::Sin(Time * 5.f + i));
-		}
-		Pin->SetRelativeScale3D(FVector(PinBaseScale * Compensation * Pulse));
-	}
 }

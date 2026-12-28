@@ -22,7 +22,7 @@ class TLDM_AR_API UTldmTextField : public UWidget
 
 public:
 	/** Set these before the widget is first shown. */
-	void Setup(const FText& InHint, int32 InFontSize, const FLinearColor& InTextColor, const FLinearColor& InHintColor,
+	void Setup(const FText& InHint, float InPx, const FLinearColor& InTextColor, const FLinearColor& InHintColor,
 		const FLinearColor& InCaretColor, const FLinearColor& InSelectionColor);
 
 	TFunction<void(const FText&)> OnChanged;
@@ -33,7 +33,7 @@ protected:
 
 private:
 	FText Hint;
-	int32 FontSize = 22;
+	float Px = 16.f;   // letter size as on the design sheets
 	FLinearColor TextColor = FLinearColor::White;
 	FLinearColor HintColor = FLinearColor::Gray;
 	FEditableTextStyle Style;

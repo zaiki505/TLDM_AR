@@ -65,7 +65,9 @@ public:
 	void OpenExhibit(int32 Index);
 	/** Select without navigating (used by shortcuts straight into AR). */
 	void SelectExhibit(int32 Index);
+	/** Opens the AR page. Without a level, a visitor who finished Level 1 starts in Discover, everyone else in Explore. */
 	void LaunchAR();
+	void LaunchAR(ETldmARMode Level);
 	void ExitAR();
 	void GoBack();
 
@@ -77,6 +79,8 @@ public:
 
 	bool IsCameraOn() const { return bCameraOn; }
 	void ToggleCamera();
+	/** Puts the model where the ring is now. */
+	void PlaceAtRing();
 	/** Camera on: clear the placement and rescan. Camera off: reset the view. Operate: re-centre the vehicle. */
 	void ResetView();
 
@@ -89,12 +93,13 @@ public:
 
 	// ---- Game progress (CR-01) ---------------------------------------------------
 	UTldmProgressSubsystem* GetProgress() const;
-	/** Level 1 checklist for this visit. */
-	bool HasPlacedOnce() const { return bDidPlace; }
-	bool HasScaledOnce() const { return bDidScale; }
-	bool HasRotatedOnce() const { return bDidRotate; }
 	/** Level 1: hotspots read so far for this exhibit (saved across visits). */
 	int32 GetReadCount() const;
+	/** Level 1: true from the moment the last part is read until the visitor answers the panel about it. */
+	bool IsExploreJustDone() const { return bExploreJustDone; }
+	void DismissExploreDone() { bExploreJustDone = false; }
+	/** The last skin unlocked in this round or mission. Empty id: none. */
+	const FTldmSkin& GetNewSkin() const { return NewSkin; }
 
 	/**
 	 * Level 2: answers the question of a hotspot. Plays the success or failure cue, saves the best result
@@ -133,8 +138,6 @@ public:
 	/** Saves the skin choice and rebuilds the model and the turntable in it. */
 	void SelectSkin(const FString& SkinId);
 	const FTldmSkin* GetSelectedSkin() const;
-	/** Skin button on the AR page: switches to this vehicle's next unlocked skin. */
-	void CycleSkin();
 
 	// ---- Level 3 mission ---------------------------------------------------------
 	bool HasMission() const;
@@ -154,8 +157,6 @@ public:
 	// ---- Simulation ----------------------------------------------------------
 	void SetSimInput(float Throttle, float Rudder);
 
-	float GetSmoothedFPS() const { return SmoothedFPS; }
-
 	// ---- Gestures (sent by UTldmGestureLayer) -------------------------------
 	void OnGestureTap(const FVector2D& ViewportPixels);
 	/** One-finger drag, both axes as a fraction of screen width. Only the sideways part turns the model. */
@@ -165,7 +166,7 @@ public:
 	void OnGesturePinch(float ScaleRatio, float AngleDeltaDegrees, float LiftFraction);
 	void OnGestureWheel(float Delta);
 
-	/** Short-lived message for the HUD hint pill, e.g. after a tap that found no surface. */
+	/** Short-lived message on the AR page, e.g. after a tap that found no surface. */
 	void ShowToast(const FString& Message);
 	bool GetActiveToast(FString& OutMessage) const;
 
@@ -181,7 +182,7 @@ private:
 	ATldmExhibitActor* SpawnExhibit(const FTransform& Transform);
 	void DestroyPlacedExhibit();
 	void NotifyARScreen();
-	void TickExploreChecklist();
+	void CheckExploreDone();
 	void TickMission(float DeltaTime);
 	/**
 	 * Mission zoom: brings every marker of the mission into the clear part of the screen.
@@ -237,7 +238,6 @@ private:
 	bool bCameraOn = false;
 	int32 SelectedIndex = 0;
 	int32 SelectedHotspot = INDEX_NONE;
-	float SmoothedFPS = 30.f;
 
 	// Gesture state
 	float PinchStartScale = 1.f;
@@ -247,11 +247,10 @@ private:
 	FString ToastMessage;
 	double ToastTime = -1000.0;
 
-	// Level 1 checklist, per visit to the AR page
-	bool bDidPlace = false;
-	bool bDidScale = false;
-	bool bDidRotate = false;
-	float RotateTotal = 0.f;     // degrees turned by the visitor this visit
+	bool bExploreJustDone = false;
+	FTldmSkin NewSkin;
+	/** Where Back on the exhibit page leads. */
+	ETldmScreen DetailCameFrom = ETldmScreen::Collection;
 
 	// Level 2 round
 	TArray<int32> DiscoverOrder;

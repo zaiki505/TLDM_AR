@@ -103,7 +103,6 @@ struct FTldmSegmented
 	TFunction<void(int32)> OnSelect;
 	TArray<TWeakObjectPtr<UTextBlock>> Labels;
 	TArray<TWeakObjectPtr<UImage>> Icons;
-	int32 Marked = INDEX_NONE;   // the option whose label has the colour of the selected one
 	bool bPending = false;       // chosen, but the lens is still on its way
 	float Waited = 0.f;
 	// A finger that moves up or down scrolls the page instead.
@@ -268,9 +267,9 @@ protected:
 	 * Liquid press-and-drag: lift and glow on press, stretch and lean toward the finger while dragging,
 	 * wobble back on release. A touch pad on top takes the input and fires the button's click
 	 * when the finger lifts over it. Only for screens without scrolling (the AR page).
-	 * Visual is what moves; it is usually the button itself or a glass panel holding it.
+	 * Inset draws it smaller than its touch area. Visual is what moves; it is usually the button itself or a glass panel holding it.
 	 */
-	UWidget* MakeLiquid(UWidget* Visual, UButton* ClickTarget);
+	UWidget* MakeLiquid(UWidget* Visual, UButton* ClickTarget, const FMargin& Inset = FMargin(0.f));
 
 	/** Spring-driven render transform. Scale 1 and offset 0 is rest. */
 	void SetSpringTarget(UWidget* Widget, const FVector2D& Scale, const FVector2D& Offset = FVector2D::ZeroVector);

@@ -22,11 +22,11 @@
 namespace
 {
 	constexpr int32 TabCount = 3;
-	constexpr float SideMargin = 28.f;
-	constexpr float BottomMargin = 20.f;
-	constexpr float PillInsetX = 8.f;
-	constexpr float PillInsetY = 10.f;
-	constexpr float HideDistance = 280.f;     // far enough to clear the gesture bar
+	constexpr float SideMargin = Dp(16.f);
+	constexpr float BottomMargin = Dp(16.f);
+	constexpr float PillInsetX = Dp(5.f);
+	constexpr float PillInsetY = Dp(5.f);
+	constexpr float HideDistance = 320.f;     // far enough to clear the gesture bar
 
 	// The bar slides in and out without a rebound.
 	constexpr float BarStiffness = 300.f;
@@ -82,30 +82,23 @@ void UTldmNavBar::BuildUI(UCanvasPanel* Root)
 		GlassImage->SetVisibility(ESlateVisibility::HitTestInvisible);
 		Glass.Image = GlassImage;
 		Glass.Material = GlassMaterial;
-		Glass.bDark = TldmColors::IsDark();
-		Glass.LensRest = TldmColors::IsDark() ? 0.16f : 0.12f;
 	}
 
 	// Look B: the frosted panel with a plain pill.
 	UCanvasPanel* PillCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass());
 	PillCanvas->SetVisibility(ESlateVisibility::HitTestInvisible);
-	FrostedPill = MakeBox(TldmColors::GlassPill(), 999.f, FMargin(0.f));
+	FrostedPill = MakeBox(TldmColors::GlassPill(true), 999.f, FMargin(0.f));
 	FrostedPillSlot = AddToCanvas(PillCanvas, FrostedPill, FAnchors(0.5f, 0.5f), FMargin(0.f, 0.f, 100.f, BarHeight - 2.f * PillInsetY), FVector2D(0.5f, 0.5f));
-	Frosted = MakeGlass(PillCanvas, 999.f, FMargin(0.f));
+	Frosted = MakeGlass(PillCanvas, 999.f, FMargin(0.f), true); // the fallback stays dark on every page
 
 	// Icons and labels (drawn, not touched).
 	UHorizontalBox* Row = MakeHBox();
 	Row->SetVisibility(ESlateVisibility::HitTestInvisible);
 	for (const FTabInfo& Tab : Tabs)
 	{
-		UVerticalBox* Item = MakeVBox();
-		UImage* Icon = MakeIcon(Tab.Icon, 46.f, FLinearColor::White); // RefreshTabColors multiplies its colour onto this
-		UTextBlock* Label = MakeText(Tab.Label, 21, TldmColors::Muted(), true, false, ETextJustify::Center);
-		if (Icon)
-		{
-			AddV(Item, Icon, FMargin(0.f), HAlign_Center);
-		}
-		AddV(Item, Label, FMargin(0.f, 6.f, 0.f, 0.f), HAlign_Center);
+		UImage* Icon = nullptr;
+		UTextBlock* Label = nullptr;
+		UWidget* Item = MakeStackedLabel(Tab.Icon, Tab.Label, 13.f, Dp(23.f), TldmColors::White(), &Icon, &Label); // coloured in RefreshTabColors
 		AddH(Row, Item, FMargin(0.f), true, VAlign_Center);
 		TabIcons.Add(Icon);
 		TabLabels.Add(Label);
@@ -163,10 +156,12 @@ void UTldmNavBar::ApplyMode()
 
 void UTldmNavBar::RefreshTabColors()
 {
-	// Glass sits over anything, so unselected tabs use the body text colour, not the pale secondary one.
+	const bool bBend = GlassImage && TldmGlass::CanBend();
+	Glass.bDark = IsDarkGlass();
+	Glass.LensRest = Glass.bDark ? 0.2f : 0.13f;
+	const FLinearColor Color = !bBend || Glass.bDark ? TldmColors::White() : TldmColors::Navy();
 	for (int32 i = 0; i < TabCount; ++i)
 	{
-		const FLinearColor Color = (i == Lens.Index) ? TldmColors::Heading() : TldmColors::Ink();
 		if (TabIcons.IsValidIndex(i) && TabIcons[i]) { TabIcons[i]->SetColorAndOpacity(Color); }
 		if (TabLabels.IsValidIndex(i) && TabLabels[i]) { TabLabels[i]->SetColorAndOpacity(FSlateColor(Color)); }
 	}
@@ -196,11 +191,9 @@ void UTldmNavBar::SetActiveScreen(ETldmScreen Screen)
 		Bar->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		ApplyMode();
 	}
-	if (Index != Lens.Index)
-	{
-		Lens.Select(Index);
-		RefreshTabColors();
-	}
+	Lens.Select(Index);
+	bOverScene = Screen == ETldmScreen::Home;
+	RefreshTabColors();
 }
 
 void UTldmNavBar::SettleBody()

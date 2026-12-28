@@ -319,6 +319,11 @@ struct FTldmExhibit
 	}
 	bool IsShip() const { return GetKind() == ETldmModelKind::Ship; }
 	bool IsPlane() const { return GetKind() == ETldmModelKind::Plane; }
+	/** The everyday word for it, for sentences such as "Place the ship". */
+	const TCHAR* GetWord() const
+	{
+		return IsShip() ? TEXT("ship") : IsPlane() ? TEXT("aeroplane") : TEXT("helicopter");
+	}
 	const FString& GetShortName() const { return ShortName.IsEmpty() ? Name : ShortName; }
 };
 

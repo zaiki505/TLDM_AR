@@ -69,24 +69,25 @@ public:
 	// Hotspots
 	/** Nearest pin within MaxDistancePx of the tap. bIncludeHidden also finds pins not revealed yet (Discover). */
 	int32 FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx, bool bIncludeHidden = false) const;
-	void SetSelectedHotspot(int32 Index);
-	/** World position of a pin. False if there is no such pin. */
+	/** World position of a part. False if there is no such part. The pins themselves are drawn by UTldmPinLayer. */
 	bool GetHotspotWorldLocation(int32 Index, FVector& OutLocation) const;
 	void SetHotspotsVisible(bool bVisible) { bHotspotsVisible = bVisible; }
 	int32 GetHotspotCount() const { return Data.Hotspots.Num(); }
+	/** Whether the pin of this part shows now. */
+	bool IsHotspotShown(int32 Index) const { return bHotspotsVisible && (!bDiscoveryMode || IsHotspotRevealed(Index)); }
 	/** Discover (Level 2): pins stay hidden until revealed by a tap on that part. */
 	void SetDiscoveryMode(bool bEnable) { bDiscoveryMode = bEnable; }
 	void SetHotspotRevealed(int32 Index, bool bRevealed);
 	bool IsHotspotRevealed(int32 Index) const { return RevealedHotspots.IsValidIndex(Index) && RevealedHotspots[Index]; }
 	/**
-	 * Plays the part animation named in Exhibits.json ("Rotor", "Radar", "Sonar", "Flaps", "Gun", "Pulse")
+	 * Plays the part animation named in Exhibits.json ("Rotor", "Radar", "Sonar", "Flaps", "Gun"; "Pulse" moves nothing)
 	 * for a few seconds, then restores the part. Only one runs at a time, to protect the frame rate.
 	 */
-	void PlayPartAnimation(const FString& Animation, int32 HotspotIndex);
+	void PlayPartAnimation(const FString& Animation);
 
 	// Mission markers (Command, Level 3). Placed in the same space as the vehicle's movement.
 	void ShowMissionMarkers(const FTldmMission& Mission);
-	/** Highlights the active step in cyan and hides the finished ones. INDEX_NONE shows all as pending. */
+	/** Highlights the active step in gold and hides the finished ones. INDEX_NONE shows all as pending. */
 	void SetMissionStep(int32 ActiveStep);
 	void ClearMissionMarkers();
 
@@ -94,7 +95,7 @@ public:
 	TArray<ETldmAction> GetAvailableActions() const;
 	void TriggerAction(ETldmAction Action);
 	bool IsActionActive(ETldmAction Action) const;
-	/** Wording depends on the vehicle: a plane starts engines, a helicopter starts its rotor. */
+	/** Short wording for the button. What a tap does depends on the state: Take off, then Land. */
 	FString GetActionLabel(ETldmAction Action, bool bActive) const;
 
 	// Simulation mode
@@ -159,7 +160,6 @@ private:
 	UStaticMeshComponent* AddBeam(USceneComponent* Parent, const FVector& From, const FVector& To, float Thickness, const FLinearColor& Color);
 	void BuildShip();
 	bool BuildCustomMesh();
-	void BuildHotspots();
 	void ClearModel();
 	/** Height of the middle of the model above its base, so free rotation turns it in place. */
 	void ComputePivotHeight();
@@ -171,7 +171,6 @@ private:
 	void TickPlaneMovement(float DeltaSeconds);
 	/** Poses the plane from its height and speed: tail down at rest, nose up while climbing, banked in turns. */
 	void PosePlane(float DeltaSeconds, float ClimbRate, float RudderShare);
-	void TickHotspots(float DeltaSeconds);
 	/** Engine loop: pitch and volume follow the rotor, the throttle and the speed. Silent when Sound is off. */
 	void TickEngineSound(float DeltaSeconds);
 
@@ -202,7 +201,6 @@ private:
 
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Parts;
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Pivots;
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> HotspotPins;
 
 	// Assets
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
@@ -260,7 +258,6 @@ private:
 	float ReturnFromAltitude = 0.f;
 
 	// Hotspots
-	int32 SelectedHotspot = INDEX_NONE;
 	bool bHotspotsVisible = true;
 	bool bDiscoveryMode = false;
 	TArray<bool> RevealedHotspots;
@@ -270,6 +267,5 @@ private:
 	float PartAnimTime = -1.f;      // < 0 means none running
 	float PartAnimDuration = 0.f;
 	bool bPartAnimRestore = false;  // state to put back when it ends
-	int32 PulseHotspot = INDEX_NONE;
 	float GunYaw = 0.f;
 };
