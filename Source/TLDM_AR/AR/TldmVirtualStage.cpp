@@ -19,20 +19,20 @@ namespace
 	 */
 	namespace PlainColors
 	{
-		const FLinearColor LowSky(0.182f, 0.494f, 0.986f);      // (196, 222, 238)
-		const FLinearColor HighSky(0.066f, 0.176f, 0.425f);     // (120, 172, 214)
-		const FLinearColor Island(0.096f, 0.158f, 0.184f);      // (128, 160, 170), hazy, as it is far away
+		const FLinearColor LowSky(0.390f, 0.700f, 1.270f);      // (196, 222, 238)
+		const FLinearColor HighSky(0.113f, 0.257f, 0.555f);     // (120, 172, 214)
+		const FLinearColor Island(0.122f, 0.199f, 0.226f);      // (128, 160, 170), hazy, as it is far away
 		const FLinearColor HangarSide(0.137f, 0.149f, 0.137f);  // (150, 156, 150)
 		const FLinearColor HangarEnd(0.100f, 0.109f, 0.103f);   // (126, 132, 128)
 		const FLinearColor HangarRoof(0.237f, 0.257f, 0.238f);  // (188, 192, 188)
 		const FLinearColor HangarDoor(0.040f, 0.045f, 0.051f);  // (66, 72, 78)
 		const FLinearColor Pole(0.579f, 0.628f, 0.681f);        // (226, 228, 230)
-		const FLinearColor Windsock(0.473f, 0.078f, 0.011f);    // (236, 120, 40)
+		const FLinearColor Windsock(0.510f, 0.084f, 0.014f);    // (236, 120, 40)
 		const FLinearColor FaceFront(0.163f, 0.180f, 0.206f);   // (164, 170, 178)
 		const FLinearColor FaceSide(0.113f, 0.124f, 0.139f);    // (136, 142, 150)
 		const FLinearColor FaceTop(0.321f, 0.356f, 0.396f);     // (204, 208, 212)
-		const FLinearColor HullSide(0.087f, 0.096f, 0.107f);    // (116, 122, 130)
-		const FLinearColor HullEnd(0.068f, 0.075f, 0.084f);     // (98, 104, 112)
+		const FLinearColor HullSide(0.118f, 0.131f, 0.148f);    // (116, 122, 130)
+		const FLinearColor HullEnd(0.088f, 0.098f, 0.110f);     // (98, 104, 112)
 	}
 }
 
