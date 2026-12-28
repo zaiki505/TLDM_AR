@@ -8,6 +8,7 @@
 #include "Types/SlateEnums.h"
 #include "Framework/Text/TextLayout.h"
 #include "Core/TldmTypes.h"
+#include "UI/TldmGlass.h"
 #include "TldmScreen.generated.h"
 
 class ATldmPlayerController;
@@ -26,7 +27,10 @@ class USpacer;
 class UOverlay;
 class UScrollBox;
 class UImage;
+class UMaterialInstanceDynamic;
+class UTexture;
 class UTldmTouchPad;
+class UTldmBackdropCapture;
 class UBackgroundBlur;
 class UOverlaySlot;
 
@@ -45,12 +49,51 @@ struct FTldmSpringState
 	bool bSettled = true;
 };
 
+/** A button that gives way under the finger and wobbles back (see UTldmScreen::TickElastic). */
+struct FTldmElastic
+{
+	TWeakObjectPtr<UButton> Button;
+	TWeakObjectPtr<UWidget> Visual;      // what moves: the button itself or the glass around it
+	bool bHeld = false;
+	bool bTracking = false;              // the finger has been found
+	int32 Finger = INDEX_NONE;           // INDEX_NONE: the mouse
+	float Held = 0.f;                    // seconds
+	FVector2D Press = FVector2D::ZeroVector;   // where the finger went down, on the button at rest
+	FVector2D Place = FVector2D::ZeroVector;   // where the button was on the screen at that moment
+};
+
 /** A glass blur and the corner radius it should have. Radius < 0 means pill (half its height). */
 struct FTldmGlassBlur
 {
 	TWeakObjectPtr<UBackgroundBlur> Blur;
 	float Radius = -1.f;
 	float LastApplied = -1.f;
+};
+
+/** A segmented control: one bar of glass, and a lens that carries the choice (see UTldmScreen::MakeSegmented). */
+struct FTldmSegmented
+{
+	TWeakObjectPtr<UWidget> Glass;
+	FTldmGlassLens Lens;
+	int32 Selected = 0;
+	TFunction<void(int32)> OnSelect;
+	bool bPending = false;       // chosen, but the lens is still on its way
+	float Waited = 0.f;
+	// A finger that moves up or down scrolls the page instead.
+	TWeakObjectPtr<UScrollBox> Scroll;
+	bool bScrolling = false;
+	float PressY = 0.f;
+	float StartOffset = 0.f;
+};
+
+/** Progressive blur at the top and bottom of a scroll area. It grows in only when there is content past that edge. */
+struct FTldmScrollEdges
+{
+	TWeakObjectPtr<UScrollBox> Scroll;
+	TWeakObjectPtr<UWidget> Capture;
+	TWeakObjectPtr<UImage> Strips[2];                      // top, bottom
+	TWeakObjectPtr<UMaterialInstanceDynamic> Materials[2];
+	FLinearColor Page = FLinearColor(0.f, 0.f, 0.f, 0.f);
 };
 
 /**
@@ -67,11 +110,9 @@ public:
 	TFunction<void()> OnClick;
 	TFunction<void(const FText&)> OnText;
 	TFunction<void()> OnPress;
-	TFunction<void()> OnRelease;
 
 	UFUNCTION() void HandleClick() { if (OnClick) { OnClick(); } }
 	UFUNCTION() void HandlePress() { if (OnPress) { OnPress(); } }
-	UFUNCTION() void HandleRelease() { if (OnRelease) { OnRelease(); } }
 	UFUNCTION() void HandleTextChanged(const FText& Text) { if (OnText) { OnText(Text); } }
 };
 
@@ -95,6 +136,11 @@ public:
 	 */
 	void PlayEnter(ETldmTransition Transition);
 	void PlayExit(ETldmTransition Transition);
+	/**
+	 * Enters side by side with the page that leaves, and moves both. The leaving page is removed at the end.
+	 * It may still be moving itself: the row then carries on from where it is.
+	 */
+	void PlayPush(UTldmScreen* Leaving, bool bForward);
 	bool IsExiting() const { return bExiting; }
 
 	/** Space a page leaves at the bottom of its scroll content so nothing hides under the floating tab bar. */
@@ -115,6 +161,7 @@ protected:
 		ETextJustify::Type Justify = ETextJustify::Left);
 	UBorder* MakeBox(const FLinearColor& Background, float Radius, const FMargin& InPadding, UWidget* Content = nullptr);
 	UBorder* MakeOutlineBox(const FLinearColor& Background, const FLinearColor& Outline, float Radius, const FMargin& InPadding, UWidget* Content = nullptr);
+	/** Every button is elastic: it stretches with the finger and wobbles back, and a drag on it still scrolls the page. */
 	UButton* MakeButton(UWidget* Content, const FLinearColor& Background, float Radius, const FMargin& InPadding, TFunction<void()> OnClick);
 	UButton* MakeTextButton(const FString& Label, int32 Size, const FLinearColor& Background, const FLinearColor& Foreground,
 		const FMargin& InPadding, float Radius, TFunction<void()> OnClick);
@@ -148,6 +195,13 @@ protected:
 	UVerticalBox* MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background);
 	/** Scroll area that fills the column. Returns the inner column for content. */
 	UVerticalBox* MakeScrollContent(UVerticalBox* Column, const FMargin& InPadding);
+	/** Scroll box without a bar and without the engine's dark shadow lines at its ends. */
+	UScrollBox* MakeScrollBox();
+	/**
+	 * A square picture that fills a whole card of this height, whatever its width. PictureSize and MiddleY (from the
+	 * top) place it on the card, and the picture's own background goes on up to the round corners.
+	 */
+	UImage* MakeCardPicture(UTexture* Picture, float CardHeight, float PictureSize, float MiddleY, float Radius);
 	// ---- Glass and motion ------------------------------------------------
 	/**
 	 * Frosted glass panel: a real background blur (UBackgroundBlur) with a translucent tint
@@ -157,14 +211,31 @@ protected:
 	UWidget* MakeGlass(UWidget* Content, float Radius, const FMargin& InPadding, bool bDarkTone = false);
 
 	/**
-	 * Squash on press, springy overshoot on release. Keeps the normal button, so a drag that starts on it
-	 * still scrolls the page. Use for buttons inside scroll areas. Returns the same button.
+	 * Liquid glass: bends and blurs what is behind it, takes its light from it, and glows under the finger.
+	 * Needs AddBackdropCapture on the page first. Falls back to MakeGlass where bending is not possible.
+	 * Tint alpha is the strength of the colour; leave it empty for clear glass. Radius >= 999 makes a pill.
 	 */
-	UButton* Springy(UButton* Button);
+	UWidget* MakeLiquidGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone,
+		const FLinearColor& Tint = FLinearColor(0.f, 0.f, 0.f, 0.f));
+	/** Liquid glass for a plain page or card of the colour Page. Needs no capture, so it is cheap in long pages. */
+	UWidget* MakePageGlass(UWidget* Content, float Radius, const FLinearColor& Page, const FLinearColor& Tint = FLinearColor(0.f, 0.f, 0.f, 0.f));
+	/**
+	 * Puts a button with a clear background on page glass that lifts and glows while it is held. The button
+	 * takes the input itself, so a drag that starts on it still scrolls the page.
+	 */
+	UWidget* MakeGlassButton(UButton* Button, float Radius, const FLinearColor& Page, const FLinearColor& Tint = FLinearColor(0.f, 0.f, 0.f, 0.f));
+	/** Brass glass, for the main action of a page and the selected option. */
+	static FLinearColor BrassGlass();
+	/** Copies everything drawn on this page so far, for the glass that comes after it. Fills the canvas. */
+	UTldmBackdropCapture* AddBackdropCapture(UCanvasPanel* Root);
+	/** The glass made for this widget, or null (also null in the frosted fallback). Do not keep the pointer. */
+	FTldmGlassPiece* FindGlass(const UWidget* Root);
+	/** Shows a panel with a small pop, or hides it. Does nothing if it is already in that state. */
+	void ShowPanel(UWidget* Panel, bool bShow, ESlateVisibility ShownAs);
 
 	/**
-	 * Liquid press-and-drag: squash on press, stretch and lean toward the finger while dragging,
-	 * bounce back on release. A touch pad on top takes the input and fires the button's click
+	 * Liquid press-and-drag: lift and glow on press, stretch and lean toward the finger while dragging,
+	 * wobble back on release. A touch pad on top takes the input and fires the button's click
 	 * when the finger lifts over it. Only for screens without scrolling (the AR page).
 	 * Visual is what moves; it is usually the button itself or a glass panel holding it.
 	 */
@@ -185,10 +256,16 @@ protected:
 	/** Small brass overline above a bold title. Optional action link on the right. */
 	UWidget* MakeSectionHeader(const FString& Overline, const FString& Title, const FString& ActionLabel = FString(), TFunction<void()> OnAction = nullptr);
 	/**
-	 * Segmented control: equal-width options inside one outlined bar, hairline dividers between them,
-	 * the selected option filled. Icons are optional (pass an empty string).
+	 * Segmented control: equal-width options in one bar of glass. The brass pill lifts into a lens under the finger,
+	 * can be dragged, and OnSelect is called once, when it has arrived at the new option. Page is the colour behind it.
 	 */
-	UWidget* MakeSegmented(const TArray<FString>& Icons, const TArray<FString>& Labels, int32 Selected, TFunction<void(int32)> OnSelect);
+	UWidget* MakeSegmented(const TArray<FString>& Icons, const TArray<FString>& Labels, int32 Selected, const FLinearColor& Page,
+		TFunction<void(int32)> OnSelect);
+	/**
+	 * Slider from 0 to 1 with a title, a line of explanation and the value in percent. A tap or a sideways drag sets it;
+	 * a finger that moves up or down scrolls the page. OnChange also gets true once, when the finger lifts.
+	 */
+	UWidget* MakeSlider(const FString& Title, const FString& Body, float Value, const FLinearColor& Page, TFunction<void(float, bool)> OnChange);
 	/** Icon badge + title + body, used for tips and how-to rows. */
 	UWidget* MakeInfoRow(const FString& Icon, const FString& Title, const FString& Body);
 
@@ -201,19 +278,39 @@ protected:
 private:
 	FTldmSpringState& FindOrAddSpring(UWidget* Widget);
 	void TickSprings(float DeltaTime);
-	void TickGlass();
+	void TickGlass(float DeltaTime);
+	/** Follows the finger on held buttons. Runs before the springs, which move the buttons. */
+	void TickElastic(float DeltaTime);
+	/** Lets go of an elastic widget: back to rest with a small wobble, as jelly would. */
+	void ReleaseElastic(UWidget* Visual, const FVector2D& Size);
+	void TickSegmented(float DeltaTime);
+	void TickScrollEdges();
+	UWidget* BuildGlass(UWidget* Content, float Radius, const FMargin& InPadding, ETldmGlassKind Kind, bool bDarkTone, const FLinearColor& Tint);
 	void ApplyTransition(float Alpha);
+	void ApplyPush(float Offset);
+	void EndPush();
 	float GetPageWidth() const;
 
 	TArray<FTldmSpringState> Springs;
+	TArray<FTldmElastic> Elastics;
 	/**
 	 * Every glass blur. The blur's corner radius is applied in screen pixels, not layout units, so it is
 	 * scaled by the widget's DPI scale each frame; pills also follow their real height.
 	 */
 	TArray<FTldmGlassBlur> GlassBlurs;
+	TArray<FTldmGlassPiece> GlassPieces;
+	TArray<TSharedPtr<FTldmSegmented>> SegmentedControls;
+	TArray<FTldmScrollEdges> ScrollEdges;
+	FLinearColor PageColor = FLinearColor(0.f, 0.f, 0.f, 0.f); // set by MakePageColumn
 	UPROPERTY() TObjectPtr<UWidget> EdgeShadow;
 
 	ETldmTransition ActiveTransition = ETldmTransition::None;
 	float TransitionTime = -1.f;   // < 0 means no transition running
 	bool bExiting = false;
+
+	float PushStart = 0.f;
+	float PushOffset = 0.f;                    // where this page is in the row, 0 when it fills the screen
+	float PartnerSide = 0.f;                   // where the partner lies, measured from this page
+	TWeakObjectPtr<UTldmScreen> PushPartner;   // the page this one takes along
+	TWeakObjectPtr<UTldmScreen> PushDriver;    // the page that takes this one along
 };

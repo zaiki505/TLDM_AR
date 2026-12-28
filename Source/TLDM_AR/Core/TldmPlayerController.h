@@ -198,6 +198,7 @@ private:
 	/**
 	 * Virtual scene (camera off): the stage takes the model's size, so the vehicle keeps its true size
 	 * against the deck, runway or sea, and the view drops by the lift, so the whole scene rises with it.
+	 * The stage also turns with the model, so the vehicle always faces the same way along its deck, runway or sea.
 	 * Also applies the mission zoom's pull-back.
 	 */
 	void ApplyVirtualView();
@@ -284,4 +285,5 @@ private:
 	bool bCameraRestoring = false;
 	float CameraPullBack = 0.f;         // cm behind the stage viewpoint
 	FVector LastVirtualView = FVector(-1.f); // scale, lift and pull-back last applied, to skip unchanged frames
+	float LastVirtualYaw = 0.f;              // turn last applied to the stage, for the same reason
 };

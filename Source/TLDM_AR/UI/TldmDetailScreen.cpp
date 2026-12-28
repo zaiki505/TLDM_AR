@@ -30,8 +30,8 @@ void UTldmDetailScreen::BuildUI(UCanvasPanel* Root)
 
 	// ---- Header ----------------------------------------------------------------
 	UHorizontalBox* Header = MakeHBox();
-	AddH(Header, Springy(MakeIconButton(TEXT("back"), TEXT("Back"), 24, 36.f, TldmColors::Paper(), TldmColors::Heading(), FMargin(24.f, 14.f), 999.f,
-		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::Collection); } })));
+	AddH(Header, MakeGlassButton(MakeIconButton(TEXT("back"), TEXT("Back"), 24, 36.f, TldmColors::Clear(), TldmColors::Heading(), FMargin(24.f, 14.f), 999.f,
+		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::Collection); } }), 999.f, TldmColors::Bone()));
 	AddV(Column, Header, FMargin(40.f, 24.f, 40.f, 8.f));
 
 	UVerticalBox* Content = MakeScrollContent(Column, FMargin(40.f, 16.f, 40.f, 24.f));
@@ -69,8 +69,8 @@ void UTldmDetailScreen::BuildUI(UCanvasPanel* Root)
 
 	// ---- Sticky action -------------------------------------------------------------
 	AddV(Column, MakeBox(TldmColors::Bone(), 0.f, FMargin(40.f, 16.f, 40.f, 24.f),
-		MakeSizeBox(Springy(MakeIconButton(TEXT("ar"), TEXT("Explore in AR"), 30, 48.f, TldmColors::Brass(), TldmColors::White(), FMargin(0.f), 28.f,
-			[PC]() { if (PC) { PC->LaunchAR(); } })), 0.f, 112.f)));
+		MakeSizeBox(MakeGlassButton(MakeIconButton(TEXT("ar"), TEXT("Explore in AR"), 30, 48.f, TldmColors::Clear(), TldmColors::White(), FMargin(0.f), 28.f,
+			[PC]() { if (PC) { PC->LaunchAR(); } }), 28.f, TldmColors::Bone(), BrassGlass()), 0.f, 112.f)));
 }
 
 UWidget* UTldmDetailScreen::MakeTurntable()
@@ -83,12 +83,8 @@ UWidget* UTldmDetailScreen::MakeTurntable()
 
 	if (Studio && Studio->GetRenderTarget())
 	{
-		UImage* Preview = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-		FSlateBrush Brush;
-		Brush.SetResourceObject(Studio->GetRenderTarget());
-		Brush.ImageSize = FVector2D(600.f, 600.f);
-		Preview->SetBrush(Brush);
-		AddToOverlay(Stage, Preview, HAlign_Center, VAlign_Center, FMargin(10.f));
+		UImage* Preview = MakeCardPicture(Studio->GetRenderTarget(), 560.f, 600.f * ATldmPreviewStudio::ViewMargin, 244.f, 32.f);
+		AddToOverlay(Stage, Preview, HAlign_Fill, VAlign_Fill);
 	}
 
 	AddToOverlay(Stage, MakeText(TEXT("Drag to turn"), 20, TldmColors::White(0.8f), false, false), HAlign_Center, VAlign_Bottom, FMargin(24.f));
@@ -218,7 +214,7 @@ UWidget* UTldmDetailScreen::MakeSkinsCard(const FTldmExhibit& Exhibit)
 		if (bUnlocked && !bChosen)
 		{
 			const FString SkinId = Skin.Id;
-			Item = Springy(MakeButton(Item, TldmColors::Clear(), 18.f, FMargin(0.f),
+			Item = MakeButton(Item, TldmColors::Clear(), 18.f, FMargin(0.f),
 				[PC, SkinId]()
 				{
 					if (PC)
@@ -226,7 +222,7 @@ UWidget* UTldmDetailScreen::MakeSkinsCard(const FTldmExhibit& Exhibit)
 						PC->SelectSkin(SkinId);
 						PC->ShowScreen(ETldmScreen::Detail, ETldmTransition::None); // redraw the selection
 					}
-				}));
+				});
 		}
 		AddV(Box, Item, FMargin(0.f, 0.f, 0.f, 12.f));
 	}

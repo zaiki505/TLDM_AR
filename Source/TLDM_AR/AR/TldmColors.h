@@ -40,6 +40,8 @@ namespace TldmColors
 	inline FLinearColor NavySoft()  { return Pick(FColor(41, 63, 99), FColor(48, 74, 116)); }
 	inline FLinearColor Brass()     { return FLinearColor(FColor(176, 141, 87)); }
 	inline FLinearColor BrassDark() { return Pick(FColor(138, 106, 58), FColor(214, 178, 116)); }
+	/** Brass words on dark glass. The fill colour is too dim there. */
+	inline FLinearColor BrassOnGlass() { return FLinearColor(FColor(222, 190, 134)); }
 	inline FLinearColor BrassTint() { return Pick(FColor(236, 226, 206), FColor(60, 52, 38)); }
 	inline FLinearColor Cyan()      { return FLinearColor(FColor(64, 214, 230)); }
 	inline FLinearColor Amber()     { return FLinearColor(FColor(244, 166, 58)); }

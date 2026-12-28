@@ -13,6 +13,8 @@ namespace
 {
 	constexpr int32 RenderSize = 640;
 	constexpr float AutoRotateSpeed = 14.f; // deg/s
+	/** Unlit, so one even colour. It shows as about (83, 114, 154) on screen. */
+	const FLinearColor BackdropColor(0.062f, 0.0885f, 0.15f);
 }
 
 ATldmPreviewStudio::ATldmPreviewStudio()
@@ -24,11 +26,14 @@ ATldmPreviewStudio::ATldmPreviewStudio()
 
 	Capture = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("Capture"));
 	Capture->SetupAttachment(Root);
-	Capture->FOVAngle = 35.f;
+	Capture->FOVAngle = 2.f * FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(17.5f)) * ViewMargin)); // the model needs 35 degrees
 	Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
 	Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 	Capture->bCaptureEveryFrame = false;
 	Capture->bCaptureOnMovement = false;
+	// The engine darkens the corners by default. The backdrop must stay one even colour up to the edge of the card.
+	Capture->PostProcessSettings.bOverride_VignetteIntensity = true;
+	Capture->PostProcessSettings.VignetteIntensity = 0.f;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	Backdrop = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Backdrop"));
@@ -45,13 +50,14 @@ void ATldmPreviewStudio::PostInitializeComponents()
 	RenderTarget = NewObject<UTextureRenderTarget2D>(this);
 	RenderTarget->ClearColor = TldmColors::Navy();
 	RenderTarget->InitCustomFormat(RenderSize, RenderSize, PF_B8G8R8A8, false);
+	RenderTarget->TargetGamma = 1.f; // the texture itself stores sRGB. Without this the picture is brightened twice and grey paint looks white.
 	RenderTarget->UpdateResourceImmediate(true);
 	Capture->TextureTarget = RenderTarget;
 
-	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Materials/M_TldmBackdrop.M_TldmBackdrop")))
 	{
 		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
-		M->SetVectorParameterValue(TEXT("Color"), TldmColors::NavySoft());
+		M->SetVectorParameterValue(TEXT("Color"), BackdropColor);
 		Backdrop->SetMaterial(0, M);
 	}
 	Capture->ShowOnlyComponents.Add(Backdrop.Get());
@@ -91,8 +97,8 @@ void ATldmPreviewStudio::FrameCamera(ETldmModelKind Kind)
 	// Three-quarter view from slightly above. Longer or wider models need the camera further back.
 	const bool bShip = Kind == ETldmModelKind::Ship;
 	const bool bPlane = Kind == ETldmModelKind::Plane;
-	const FVector Target(0.f, 0.f, bShip ? 12.f : (bPlane ? 17.f : 16.f));
-	const float Distance = bShip ? 135.f : (bPlane ? 150.f : 105.f);
+	const FVector Target(0.f, 0.f, bShip ? 9.f : (bPlane ? 9.f : 10.f));
+	const float Distance = bShip ? 148.f : (bPlane ? 160.f : 142.f);
 	const FVector ViewDir = FVector(-1.f, 0.f, 0.42f).GetSafeNormal();
 	const FVector CameraLocation = Target + ViewDir * Distance;
 	const FRotator LookAt = (Target - CameraLocation).Rotation();

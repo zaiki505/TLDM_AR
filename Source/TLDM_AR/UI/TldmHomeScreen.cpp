@@ -18,6 +18,8 @@
 
 namespace
 {
+	constexpr float PageSide = 36.f; // left and right page margin
+	constexpr float StripRoom = 8.f; // above and below the cards, which wobble when they are pressed
 	constexpr float PageGap = 44.f; // vertical rhythm between sections
 }
 
@@ -28,7 +30,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 	const int32 Featured = GI ? GI->GetFeaturedIndex() : INDEX_NONE;
 
 	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Bone());
-	UVerticalBox* Content = MakeScrollContent(Column, FMargin(36.f, 24.f, 36.f, 40.f + NavBarReserve));
+	UVerticalBox* Content = MakeScrollContent(Column, FMargin(PageSide, 24.f, PageSide, 40.f + NavBarReserve));
 
 	AddV(Content, MakeHeader());
 
@@ -46,7 +48,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 	if (Featured != INDEX_NONE)
 	{
 		AddV(Content, MakeHeroCard(Featured));
-		AddV(Content, MakeSizeBox(Springy(MakeIconButton(TEXT("ar"), TEXT("Explore in AR"), 28, 46.f, TldmColors::Brass(), TldmColors::White(),
+		AddV(Content, MakeSizeBox(MakeGlassButton(MakeIconButton(TEXT("ar"), TEXT("Explore in AR"), 28, 46.f, TldmColors::Clear(), TldmColors::White(),
 			FMargin(0.f), 30.f,
 			[PC, Featured]()
 			{
@@ -55,13 +57,13 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 					PC->SelectExhibit(Featured);
 					PC->LaunchAR();
 				}
-			})), 0.f, 112.f), FMargin(0.f, 20.f, 0.f, 0.f));
+			}), 30.f, TldmColors::Bone(), BrassGlass()), 0.f, 112.f), FMargin(0.f, 20.f, 0.f, 0.f));
 	}
 
 	// ---- The fleet ---------------------------------------------------------------
 	AddV(Content, MakeSectionHeader(TEXT("The fleet"), TEXT("Featured exhibits"), TEXT("See all"),
 		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::Collection); } }), FMargin(0.f, PageGap, 0.f, 18.f));
-	AddV(Content, MakeFleetStrip());
+	AddV(Content, MakeFleetStrip(), FMargin(-PageSide, -StripRoom)); // cards run off the edge of the screen instead of stopping at the margin
 
 	// ---- How it works ----------------------------------------------------------
 	AddV(Content, MakeSectionHeader(TEXT("How it works"), TEXT("Get your bearings")), FMargin(0.f, PageGap, 0.f, 18.f));
@@ -95,11 +97,11 @@ UWidget* UTldmHomeScreen::MakeHeader()
 	AddV(Title, MakeText(TEXT("Royal Malaysian Navy Museum"), 22, TldmColors::Heading(), true, true), FMargin(0.f, 2.f, 0.f, 0.f)); // wraps instead of running under the buttons
 	AddH(Header, Title, FMargin(18.f, 0.f), true);
 	// Theme toggle shows the theme you would switch to.
-	AddH(Header, MakeSizeBox(Springy(MakeIconButton(TldmColors::IsDark() ? TEXT("light") : TEXT("dark"), TEXT(""), 0, 34.f,
-		TldmColors::Paper(), TldmColors::Heading(), FMargin(0.f), 36.f,
-		[PC]() { if (PC) { PC->ToggleDarkMode(); } })), 72.f, 72.f), FMargin(0.f, 0.f, 12.f, 0.f));
-	AddH(Header, MakeSizeBox(Springy(MakeIconButton(TEXT("info"), TEXT(""), 0, 36.f, TldmColors::Paper(), TldmColors::Heading(), FMargin(0.f), 36.f,
-		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::About); } })), 72.f, 72.f));
+	AddH(Header, MakeSizeBox(MakeGlassButton(MakeIconButton(TldmColors::IsDark() ? TEXT("light") : TEXT("dark"), TEXT(""), 0, 34.f,
+		TldmColors::Clear(), TldmColors::Heading(), FMargin(0.f), 36.f,
+		[PC]() { if (PC) { PC->ToggleDarkMode(); } }), 36.f, TldmColors::Bone()), 72.f, 72.f), FMargin(0.f, 0.f, 12.f, 0.f));
+	AddH(Header, MakeSizeBox(MakeGlassButton(MakeIconButton(TEXT("info"), TEXT(""), 0, 36.f, TldmColors::Clear(), TldmColors::Heading(), FMargin(0.f), 36.f,
+		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::About); } }), 36.f, TldmColors::Bone()), 72.f, 72.f));
 	return Header;
 }
 
@@ -115,12 +117,8 @@ UWidget* UTldmHomeScreen::MakeHeroCard(int32 FeaturedIndex)
 	// Live turntable render of the featured exhibit.
 	if (PC && PC->GetStudio() && PC->GetStudio()->GetRenderTarget())
 	{
-		UImage* Preview = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-		FSlateBrush Brush;
-		Brush.SetResourceObject(PC->GetStudio()->GetRenderTarget());
-		Brush.ImageSize = FVector2D(520.f, 520.f);
-		Preview->SetBrush(Brush);
-		AddToOverlay(Hero, Preview, HAlign_Center, VAlign_Top, FMargin(12.f, 40.f, 12.f, 0.f));
+		UImage* Preview = MakeCardPicture(PC->GetStudio()->GetRenderTarget(), 660.f, 520.f * ATldmPreviewStudio::ViewMargin, 300.f, 36.f);
+		AddToOverlay(Hero, Preview, HAlign_Fill, VAlign_Fill);
 	}
 
 	UHorizontalBox* Chips = MakeHBox();
@@ -147,9 +145,9 @@ UWidget* UTldmHomeScreen::MakeHeroCard(int32 FeaturedIndex)
 
 UWidget* UTldmHomeScreen::MakeFleetStrip()
 {
-	UScrollBox* Strip = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass());
+	UScrollBox* Strip = MakeScrollBox();
 	Strip->SetOrientation(Orient_Horizontal);
-	Strip->SetScrollBarVisibility(ESlateVisibility::Collapsed);
+	Strip->SetConsumePointerInput(false); // so that a finger moving up or down on a card scrolls the page
 
 	UHorizontalBox* Row = MakeHBox();
 	if (const UTldmGameInstance* GI = GetTldmGameInstance())
@@ -157,7 +155,7 @@ UWidget* UTldmHomeScreen::MakeFleetStrip()
 		const TArray<FTldmExhibit>& Exhibits = GI->GetExhibits();
 		for (int32 i = 0; i < Exhibits.Num(); ++i)
 		{
-			AddH(Row, MakeFleetCard(i, Exhibits[i]), FMargin(0.f, 0.f, 18.f, 0.f), false, VAlign_Top);
+			AddH(Row, MakeFleetCard(i, Exhibits[i]), FMargin(i == 0 ? PageSide : 0.f, StripRoom, i == Exhibits.Num() - 1 ? PageSide : 18.f, StripRoom), false, VAlign_Top);
 		}
 	}
 	Strip->AddChild(Row);
@@ -171,7 +169,7 @@ UWidget* UTldmHomeScreen::MakeFleetCard(int32 Index, const FTldmExhibit& Exhibit
 
 	UOverlay* Picture = MakeOverlay();
 	AddToOverlay(Picture, MakeBox(bShip ? TldmColors::Navy() : TldmColors::NavySoft(), 22.f, FMargin(0.f)), HAlign_Fill, VAlign_Fill);
-	if (UImage* Icon = MakeIcon(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("air")), 96.f, TldmColors::White(0.85f)))
+	if (UImage* Icon = MakeIcon(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("helicopter")), 96.f, TldmColors::White(0.85f)))
 	{
 		AddToOverlay(Picture, Icon, HAlign_Center, VAlign_Center);
 	}
@@ -215,14 +213,14 @@ void UTldmHomeScreen::RefreshUpdateBanner()
 	AddV(Text, MakeText(FString::Printf(TEXT("Update %s available"), *GI->GetLatestVersion()), 24, TldmColors::Heading(), true));
 	AddV(Text, MakeText(TEXT("Download the new version from GitHub, then tap Install."), 20, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 14.f));
 	UHorizontalBox* Buttons = MakeHBox();
-	AddH(Buttons, Springy(MakeIconButton(TEXT("download"), TEXT("Download"), 21, 30.f, TldmColors::Brass(), TldmColors::White(), FMargin(22.f, 12.f), 999.f,
-		[GI]() { GI->OpenUpdateDownload(); })));
-	AddH(Buttons, Springy(MakeTextButton(TEXT("Later"), 21, TldmColors::Clear(), TldmColors::BrassDark(), FMargin(22.f, 12.f), 999.f,
+	AddH(Buttons, MakeGlassButton(MakeIconButton(TEXT("download"), TEXT("Download"), 21, 30.f, TldmColors::Clear(), TldmColors::White(), FMargin(22.f, 12.f), 999.f,
+		[GI]() { GI->OpenUpdateDownload(); }), 999.f, TldmColors::BrassTint(), BrassGlass()));
+	AddH(Buttons, MakeTextButton(TEXT("Later"), 21, TldmColors::Clear(), TldmColors::BrassDark(), FMargin(22.f, 12.f), 999.f,
 		[this, GI]()
 		{
 			GI->bUpdateBannerDismissed = true;
 			RefreshUpdateBanner();
-		})), FMargin(8.f, 0.f, 0.f, 0.f));
+		}), FMargin(8.f, 0.f, 0.f, 0.f));
 	AddV(Text, Buttons, FMargin(0.f), HAlign_Left);
 	AddH(Row, Text, FMargin(20.f, 0.f, 0.f, 0.f), true, VAlign_Top);
 	AddV(BannerSlot, MakeOutlineBox(TldmColors::BrassTint(), TldmColors::Brass(), 26.f, FMargin(24.f), Row), FMargin(0.f, 28.f, 0.f, 0.f));

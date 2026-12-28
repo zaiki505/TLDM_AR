@@ -15,6 +15,7 @@
 namespace
 {
 	constexpr float SectionGap = 40.f;
+	constexpr float AvatarSize = 88.f;
 }
 
 void UTldmAboutScreen::BuildUI(UCanvasPanel* Root)
@@ -31,8 +32,8 @@ void UTldmAboutScreen::BuildUI(UCanvasPanel* Root)
 
 	// ---- Sub page: Back button, then the category's own content --------------------------
 	UHorizontalBox* Header = MakeHBox();
-	AddH(Header, Springy(MakeIconButton(TEXT("back"), TEXT("About"), 24, 36.f, TldmColors::Paper(), TldmColors::Heading(), FMargin(24.f, 14.f), 999.f,
-		[PC]() { if (PC) { PC->OpenAboutPage(ETldmAboutPage::Main); } })));
+	AddH(Header, MakeGlassButton(MakeIconButton(TEXT("back"), TEXT("About"), 24, 36.f, TldmColors::Clear(), TldmColors::Heading(), FMargin(24.f, 14.f), 999.f,
+		[PC]() { if (PC) { PC->OpenAboutPage(ETldmAboutPage::Main); } }), 999.f, TldmColors::Bone()));
 	AddV(Column, Header, FMargin(36.f, 24.f, 36.f, 0.f));
 
 	UVerticalBox* Content = MakeScrollContent(Column, FMargin(36.f, 16.f, 36.f, 40.f + NavBarReserve));
@@ -98,8 +99,8 @@ UWidget* UTldmAboutScreen::MakeCategoryRow(const FString& Icon, const FString& T
 	{
 		AddH(Row, Arrow);
 	}
-	return Springy(MakeButton(Row, TldmColors::Paper(), 28.f, FMargin(24.f, 22.f),
-		[PC, Page]() { if (PC) { PC->OpenAboutPage(Page); } }));
+	return MakeButton(Row, TldmColors::Paper(), 28.f, FMargin(24.f, 22.f),
+		[PC, Page]() { if (PC) { PC->OpenAboutPage(Page); } });
 }
 
 void UTldmAboutScreen::BuildProfile(UVerticalBox* Content)
@@ -259,11 +260,11 @@ void UTldmAboutScreen::BuildTeam(UVerticalBox* Content)
 {
 	AddV(Content, MakeSectionHeader(TEXT("JEVENGERS  ·  Section 1 Group 6"), TEXT("Project team")), FMargin(0.f, 0.f, 0.f, 18.f));
 	UVerticalBox* Team = MakeVBox();
-	AddV(Team, MakeMemberRow(TEXT("MU"), TEXT("Muhammad Uzair bin Shamsulbaharin"), TEXT("Project Manager, XR Developer")));
-	AddV(Team, MakeMemberRow(TEXT("DM"), TEXT("Muhammad Dhiya Mirza bin Mohd Farish"), TEXT("Editor, Co-Animator")), FMargin(0.f, 20.f, 0.f, 0.f));
-	AddV(Team, MakeMemberRow(TEXT("CJ"), TEXT("Capuras Jeven John Gelaga"), TEXT("Animator, 3D Modeller")), FMargin(0.f, 20.f, 0.f, 0.f));
-	AddV(Team, MakeMemberRow(TEXT("DD"), TEXT("Daniel Dev bin Dev Anand"), TEXT("Technical Artist")), FMargin(0.f, 20.f, 0.f, 0.f));
-	AddV(Team, MakeMemberRow(TEXT("XH"), TEXT("Cheng Xin Hao"), TEXT("UI/UX Designer, 3D Generalist")), FMargin(0.f, 20.f, 0.f, 0.f));
+	AddV(Team, MakeMemberRow(TEXT("Team/uzair"), TEXT("MU"), TEXT("Muhammad Uzair bin Shamsulbaharin"), TEXT("Project Manager, XR Developer")));
+	AddV(Team, MakeMemberRow(TEXT("Team/dhiya"), TEXT("DM"), TEXT("Muhammad Dhiya Mirza bin Mohd Farish"), TEXT("Editor, Co-Animator")), FMargin(0.f, 20.f, 0.f, 0.f));
+	AddV(Team, MakeMemberRow(TEXT("Team/jeven"), TEXT("CJ"), TEXT("Capuras Jeven John Gelaga"), TEXT("Animator, 3D Modeller")), FMargin(0.f, 20.f, 0.f, 0.f));
+	AddV(Team, MakeMemberRow(TEXT("Team/daniel"), TEXT("DD"), TEXT("Daniel Dev bin Dev Anand"), TEXT("Technical Artist")), FMargin(0.f, 20.f, 0.f, 0.f));
+	AddV(Team, MakeMemberRow(TEXT("Team/xinhao"), TEXT("XH"), TEXT("Cheng Xin Hao"), TEXT("UI/UX Designer, 3D Generalist")), FMargin(0.f, 20.f, 0.f, 0.f));
 	AddV(Content, MakeCard(Team));
 
 	AddV(Content, MakeSectionHeader(TEXT("Course"), TEXT("Academic project")), FMargin(0.f, SectionGap, 0.f, 18.f));
@@ -283,7 +284,7 @@ UWidget* UTldmAboutScreen::MakeSettings()
 	// Theme
 	AddV(Box, MakeText(TEXT("Theme"), 24, TldmColors::Heading(), true));
 	AddV(Box, MakeText(TEXT("Dark mode is easier on the eyes in dim museum halls."), 20, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 14.f));
-	AddV(Box, MakeSegmented({ TEXT("light"), TEXT("dark") }, { TEXT("Light"), TEXT("Dark") }, TldmColors::IsDark() ? 1 : 0,
+	AddV(Box, MakeSegmented({ TEXT("light"), TEXT("dark") }, { TEXT("Light"), TEXT("Dark") }, TldmColors::IsDark() ? 1 : 0, TldmColors::Paper(),
 		[PC](int32 Index)
 		{
 			if (PC && (Index == 1) != TldmColors::IsDark())
@@ -296,20 +297,48 @@ UWidget* UTldmAboutScreen::MakeSettings()
 
 	// Sound
 	AddV(Box, MakeText(TEXT("Sound"), 24, TldmColors::Heading(), true));
-	AddV(Box, MakeText(TEXT("Short cues for right answers, missions and unlocks, plus quiet ambient music."), 20, TldmColors::Muted()),
+	AddV(Box, MakeText(TEXT("Turn all sound on or off, or set the volume of each kind below."), 20, TldmColors::Muted()),
 		FMargin(0.f, 4.f, 0.f, 14.f));
-	AddV(Box, MakeSegmented({ FString(), FString() }, { TEXT("On"), TEXT("Off") }, (GI && GI->IsSoundEnabled()) ? 0 : 1,
-		[this, GI](int32 Index)
+	UVerticalBox* Sliders = MakeVBox();
+	TWeakObjectPtr<UVerticalBox> WeakSliders(Sliders);
+	auto ShowSliders = [WeakSliders](bool bSoundOn)
+	{
+		// With sound off the sliders stay in view, faded, and keep their values.
+		if (WeakSliders.IsValid())
+		{
+			WeakSliders->SetRenderOpacity(bSoundOn ? 1.f : 0.4f);
+			WeakSliders->SetVisibility(bSoundOn ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::HitTestInvisible);
+		}
+	};
+	AddV(Box, MakeSegmented({ FString(), FString() }, { TEXT("On"), TEXT("Off") }, (GI && GI->IsSoundEnabled()) ? 0 : 1, TldmColors::Paper(),
+		[GI, ShowSliders](int32 Index)
 		{
 			if (GI && GI->IsSoundEnabled() != (Index == 0))
 			{
 				GI->SetSoundEnabled(Index == 0);
-				if (ATldmPlayerController* Controller = GetAppController())
-				{
-					Controller->ShowScreen(ETldmScreen::About, ETldmTransition::None); // redraw the selection
-				}
 			}
+			ShowSliders(Index == 0);
 		}));
+	auto AddSlider = [this, GI, Sliders](ETldmVolume Group, const TCHAR* Title, const TCHAR* Body)
+	{
+		AddV(Sliders, MakeSlider(Title, Body, GI ? GI->GetVolume(Group) : 1.f, TldmColors::Paper(),
+			[GI, Group](float Value, bool bDone)
+			{
+				if (GI)
+				{
+					GI->SetVolume(Group, Value, bDone);
+					if (bDone)
+					{
+						GI->PreviewVolume(Group);
+					}
+				}
+			}), FMargin(0.f, 18.f, 0.f, 0.f));
+	};
+	AddSlider(ETldmVolume::Music, TEXT("Background music"), TEXT("The quiet music that plays on every page."));
+	AddSlider(ETldmVolume::Vehicles, TEXT("Vehicle sounds"), TEXT("Engines, rotor and sonar."));
+	AddSlider(ETldmVolume::Effects, TEXT("Sound effects"), TEXT("Answers, pins, missions and unlocks."));
+	ShowSliders(GI && GI->IsSoundEnabled());
+	AddV(Box, Sliders, FMargin(0.f, 6.f, 0.f, 0.f));
 
 	AddV(Box, MakeSizeBox(MakeBox(TldmColors::Line(), 0.f, FMargin(0.f)), 0.f, 2.f), FMargin(0.f, 28.f));
 
@@ -321,7 +350,7 @@ UWidget* UTldmAboutScreen::MakeSettings()
 	UTextBlock* ResetLabel = MakeText(TEXT("Reset progress"), 21, TldmColors::Danger(), true, false);
 	TWeakObjectPtr<UTextBlock> WeakLabel(ResetLabel);
 	TSharedRef<bool> bArmed = MakeShared<bool>(false);
-	AddV(Box, Springy(MakeButton(ResetLabel, TldmColors::Paper(), 999.f, FMargin(24.f, 14.f),
+	AddV(Box, MakeGlassButton(MakeButton(ResetLabel, TldmColors::Clear(), 999.f, FMargin(24.f, 14.f),
 		[PC, WeakLabel, bArmed]()
 		{
 			if (!*bArmed)
@@ -341,7 +370,7 @@ UWidget* UTldmAboutScreen::MakeSettings()
 			{
 				PC->ShowScreen(ETldmScreen::About, ETldmTransition::None);
 			}
-		})), FMargin(0.f), HAlign_Left);
+		}), 999.f, TldmColors::Paper()), FMargin(0.f), HAlign_Left);
 
 	AddV(Box, MakeSizeBox(MakeBox(TldmColors::Line(), 0.f, FMargin(0.f)), 0.f, 2.f), FMargin(0.f, 28.f));
 
@@ -350,16 +379,12 @@ UWidget* UTldmAboutScreen::MakeSettings()
 	AddV(Box, MakeText(FString::Printf(TEXT("Installed version %s. New versions are published on GitHub."), *UTldmGameInstance::GetAppVersion()),
 		20, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 14.f));
 	AddV(Box, MakeText(TEXT("Check automatically when the app starts"), 21, TldmColors::Ink()), FMargin(0.f, 0.f, 0.f, 10.f));
-	AddV(Box, MakeSegmented({ FString(), FString() }, { TEXT("On"), TEXT("Off") }, (GI && GI->IsAutoUpdateEnabled()) ? 0 : 1,
-		[this, GI](int32 Index)
+	AddV(Box, MakeSegmented({ FString(), FString() }, { TEXT("On"), TEXT("Off") }, (GI && GI->IsAutoUpdateEnabled()) ? 0 : 1, TldmColors::Paper(),
+		[GI](int32 Index)
 		{
 			if (GI)
 			{
 				GI->SetAutoUpdateEnabled(Index == 0);
-				if (ATldmPlayerController* Controller = GetAppController())
-				{
-					Controller->ShowScreen(ETldmScreen::About, ETldmTransition::None); // redraw the selection
-				}
 			}
 		}));
 
@@ -367,11 +392,10 @@ UWidget* UTldmAboutScreen::MakeSettings()
 	AddV(Box, UpdateStatus, FMargin(0.f, 18.f, 0.f, 14.f));
 
 	UHorizontalBox* Buttons = MakeHBox();
-	AddH(Buttons, Springy(MakeIconButton(TEXT("update"), TEXT("Check now"), 21, 30.f, TldmColors::Navy(), TldmColors::White(), FMargin(24.f, 14.f), 999.f,
-		[GI]() { if (GI) { GI->CheckForUpdates(); } })));
-	UButton* Download = MakeIconButton(TEXT("download"), TEXT("Download"), 21, 30.f, TldmColors::Brass(), TldmColors::White(), FMargin(24.f, 14.f), 999.f,
-		[GI]() { if (GI) { GI->OpenUpdateDownload(); } });
-	Springy(Download);
+	AddH(Buttons, MakeGlassButton(MakeIconButton(TEXT("update"), TEXT("Check now"), 21, 30.f, TldmColors::Clear(), TldmColors::Heading(), FMargin(24.f, 14.f), 999.f,
+		[GI]() { if (GI) { GI->CheckForUpdates(); } }), 999.f, TldmColors::Paper()));
+	UWidget* Download = MakeGlassButton(MakeIconButton(TEXT("download"), TEXT("Download"), 21, 30.f, TldmColors::Clear(), TldmColors::White(), FMargin(24.f, 14.f), 999.f,
+		[GI]() { if (GI) { GI->OpenUpdateDownload(); } }), 999.f, TldmColors::Paper(), BrassGlass());
 	DownloadButton = Download;
 	AddH(Buttons, Download, FMargin(12.f, 0.f, 0.f, 0.f));
 	AddV(Box, Buttons, FMargin(0.f), HAlign_Left);
@@ -400,14 +424,21 @@ UWidget* UTldmAboutScreen::MakeCard(UWidget* Content)
 	return MakeBox(TldmColors::Paper(), 28.f, FMargin(28.f), Content);
 }
 
-UWidget* UTldmAboutScreen::MakeMemberRow(const FString& Initials, const FString& Name, const FString& Role)
+UWidget* UTldmAboutScreen::MakeMemberRow(const FString& Photo, const FString& Initials, const FString& Name, const FString& Role)
 {
-	UBorder* Avatar = MakeBox(TldmColors::Brass(), 32.f, FMargin(0.f, 4.f, 0.f, 0.f), MakeText(Initials, 21, TldmColors::White(), true, false, ETextJustify::Center));
-	Avatar->SetHorizontalAlignment(HAlign_Center);
-	Avatar->SetVerticalAlignment(VAlign_Center);
+	// Round photo from Content/UI/Icons/Team. Without the file, the initials take its place.
+	UWidget* Avatar = MakeIcon(Photo, AvatarSize, TldmColors::White());
+	if (!Avatar)
+	{
+		UBorder* Circle = MakeBox(TldmColors::Brass(), AvatarSize * 0.5f, FMargin(0.f));
+		Circle->SetHorizontalAlignment(HAlign_Center); // before the content: a border hands these to its slot when it is filled
+		Circle->SetVerticalAlignment(VAlign_Center);
+		Circle->SetContent(MakeText(Initials, 26, TldmColors::White(), true, false, ETextJustify::Center));
+		Avatar = Circle;
+	}
 
 	UHorizontalBox* Row = MakeHBox();
-	AddH(Row, MakeSizeBox(Avatar, 64.f, 64.f));
+	AddH(Row, MakeSizeBox(Avatar, AvatarSize, AvatarSize));
 	UVerticalBox* Text = MakeVBox();
 	AddV(Text, MakeText(Name, 23, TldmColors::Heading(), true));
 	AddV(Text, MakeText(Role, 20, TldmColors::Muted()), FMargin(0.f, 2.f, 0.f, 0.f));

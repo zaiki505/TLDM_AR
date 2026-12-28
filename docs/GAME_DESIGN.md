@@ -19,6 +19,7 @@ Brass pins are visible on the model. Tapping a pin opens the interpretive card, 
 ### Moving the model (Explore and Discover)
 
 - One-finger sideways drag turns the model left and right. The model always stays upright on its surface.
+- With the camera off, the whole virtual scene turns with the model, so the vehicle keeps its place on the sea, deck or runway. The frigate's hangar and bridge fold down when they come round to the front, so they never hide the helicopter. In Command the scene keeps the turn the visitor left it at, and driving moves only the vehicle.
 - Two-finger twist also turns it left and right. Pinch resizes it (0.25x to 4x), and moving two fingers up or down lifts it (0 to 60 cm).
 - Placing works as before: aim at a surface and tap. Reset also works as before.
 - With the camera on, a card asks "Model drifted. Reset?" when the model's anchor stays more than 30 cm from every tracked floor or table for 2 seconds, when ARCore stops tracking the anchor, or when the anchor leaves the camera view. **Reset** clears the placement, as the Reset button does. **Keep** hides the card for 15 seconds. The card also hides by itself once the model is back in place. The app never resets on its own.
@@ -87,12 +88,13 @@ Any step can also use `holdSeconds`. Tune `timeLimit` after testing with visitor
 Skins are listed once in `Exhibits.json` under `skins` and offered on every exhibit. Each exhibit unlocks them with its own points. The first one should need 0 points.
 
 ```json
-{ "id": "gold", "name": "Gold", "points": 1200, "primary": "#C9A24A", "secondary": "#2A2A2A",
-  "materials": { "westland-wasp": "/Game/Models/MI_Wasp_Gold.MI_Wasp_Gold" } }
+{ "id": "gold", "name": "Gold", "points": 1200, "primary": "#C9A24A", "secondary": "#2A2A2A", "metallic": 0.6,
+  "materials": {} }
 ```
 
-- Placeholder models: `primary` recolours the hull or body, `secondary` the superstructure, stores or cheatline.
-- Blender models: if `materials` has an entry for the exhibit id, that material replaces every slot on the mesh. Otherwise any material with a vector parameter named `SkinColor` is tinted with `primary`. Materials without that parameter keep their look.
+- `primary` recolours the hull or body, `secondary` the superstructure, torpedo or cheatline. Markings, glass, tyres and engines keep their own colours.
+- `camouflage` (0 to 1) mixes both colours in a camouflage pattern. `metallic` (0 to 1) makes the paint look like metal.
+- `materials` can name a different material for one exhibit id. It then replaces the vehicle's own material for that skin.
 - Visitors choose a skin on the exhibit page, which also previews it on the turntable, or tap the Skin button in AR to switch to the next unlocked skin on the placed model.
 
 ## Saved progress

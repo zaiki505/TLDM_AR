@@ -42,3 +42,4 @@ Android_ASTC/
 Android_*/
 Windows/
 desktop.ini
+__pycache__/

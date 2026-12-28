@@ -30,6 +30,8 @@ public:
 	/** Rebuilds the turntable model when the exhibit or its skin changes. */
 	void ShowExhibit(const FTldmExhibit& Exhibit, const FTldmSkin* Skin = nullptr);
 	void SetCaptureEnabled(bool bEnabled);
+	/** How much wider the camera sees than the model needs, so only plain backdrop reaches the picture's edge. */
+	static constexpr float ViewMargin = 1.4f;
 	UTextureRenderTarget2D* GetRenderTarget() const { return RenderTarget; }
 
 	void AddYaw(float Delta);

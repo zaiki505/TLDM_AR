@@ -50,7 +50,7 @@ namespace
 	constexpr float MaxCameraPullBack = 1200.f;     // cm behind the stage viewpoint
 	constexpr float ModelMaxLift = 60.f;            // the exhibit's own lift limit (SetUserLift), model-space cm
 	constexpr float VirtualLiftReach = 0.8f;        // full lift at normal size: the base rises most of the way to the middle
-	constexpr float MarkerAltitude = 32.f;          // default height of an aerial marker, as in the exhibit actor
+	constexpr float DefaultMarkerAltitude = 32.f;          // default height of an aerial marker, as in the exhibit actor
 	const FVector StudioLocation(0.f, 0.f, -100000.f);
 }
 
@@ -159,12 +159,12 @@ ETldmTransition ATldmPlayerController::PickTransition(ETldmScreen From, ETldmScr
 	const int32 B = Depth(To);
 	if (B > A) { return ETldmTransition::SlideForward; }
 	if (B < A) { return ETldmTransition::SlideBack; }
-	// Between tabs, slide in the direction of the tab bar: a tab to the right slides in from the right.
+	// Tab pages lie side by side in the order of the tab bar, and the whole row moves.
 	const int32 TabA = UTldmNavBar::TabIndexOf(From);
 	const int32 TabB = UTldmNavBar::TabIndexOf(To);
 	if (TabA != INDEX_NONE && TabB != INDEX_NONE && TabA != TabB)
 	{
-		return TabB > TabA ? ETldmTransition::SlideForward : ETldmTransition::SlideBack;
+		return TabB > TabA ? ETldmTransition::PushForward : ETldmTransition::PushBack;
 	}
 	return ETldmTransition::Rise;
 }
@@ -596,7 +596,7 @@ void ATldmPlayerController::FitMissionView(const FTldmMission& Mission)
 		MissionFitPoints.Add(FVector(X, Y - Pad, 0.f));
 		MissionFitPoints.Add(FVector(X, Y + Pad, 0.f));
 		const bool bAerial = Step.Type.Equals(TEXT("Reach"), ESearchCase::IgnoreCase) && Step.MinAltitude > 0.f;
-		const float MarkerZ = Step.Location.Z > 0.0 ? static_cast<float>(Step.Location.Z) : MarkerAltitude;
+		const float MarkerZ = Step.Location.Z > 0.0 ? static_cast<float>(Step.Location.Z) : DefaultMarkerAltitude;
 		const float HoopRadius = FMath::Max(6.f, Step.Radius * 0.6f);
 		const float Top = bAerial ? MarkerZ + HoopRadius : 14.f;
 		MissionFitPoints.Add(FVector(X, Y, Top));
@@ -709,15 +709,18 @@ void ATldmPlayerController::ApplyVirtualView()
 	}
 	const float Scale = PlacedExhibit ? PlacedExhibit->GetUserScale() : 1.f;
 	const float Lift = PlacedExhibit ? PlacedExhibit->GetUserLift() : 0.f;
+	const float Yaw = PlacedExhibit ? PlacedExhibit->GetUserYaw() : 0.f;
 	const FVector Key(Scale, Lift, CameraPullBack);
-	if (Key.Equals(LastVirtualView, 0.001f))
+	if (Key.Equals(LastVirtualView, 0.001f) && FMath::IsNearlyEqual(Yaw, LastVirtualYaw, 0.001f))
 	{
 		return;
 	}
 	LastVirtualView = Key;
+	LastVirtualYaw = Yaw;
 
-	// The stage was built around the model's base at the origin, so scaling it keeps the two in step.
+	// The stage was built around the model's base at the origin, so scaling and turning it keeps the two in step.
 	VirtualStage->SetActorScale3D(FVector(Scale));
+	VirtualStage->SetTurn(Yaw);
 	if (APawn* ViewPawn = GetPawn())
 	{
 		// Pull-back: straight back along the line of sight, so the framing only widens.
@@ -798,10 +801,14 @@ void ATldmPlayerController::ShowScreen(ETldmScreen Screen, ETldmTransition Trans
 	// Let the old page animate out while the new one animates in on top of it.
 	OutgoingScreens.RemoveAll([](const TObjectPtr<UTldmScreen>& Old) { return !Old || !Old->IsInViewport(); });
 	UTldmScreen* Leaving = CurrentScreen;
+	const bool bPush = (Transition == ETldmTransition::PushForward || Transition == ETldmTransition::PushBack);
 	if (CurrentScreen)
 	{
 		OutgoingScreens.Add(CurrentScreen);
-		CurrentScreen->PlayExit(Transition);
+		if (!bPush) // in a push, the new page moves the old one along
+		{
+			CurrentScreen->PlayExit(Transition);
+		}
 		CurrentScreen = nullptr;
 	}
 
@@ -838,7 +845,14 @@ void ATldmPlayerController::ShowScreen(ETldmScreen Screen, ETldmTransition Trans
 	{
 		Widget->InitScreen(this);
 		Widget->AddToViewport(++ScreenZOrder);
-		Widget->PlayEnter(Transition);
+		if (bPush)
+		{
+			Widget->PlayPush(Leaving, Transition == ETldmTransition::PushForward);
+		}
+		else
+		{
+			Widget->PlayEnter(Transition);
+		}
 		CurrentScreen = Widget;
 	}
 
@@ -1301,6 +1315,7 @@ void ATldmPlayerController::TurnModel(float YawDegrees)
 	}
 	// Left and right only (Zaiki, 14 Dec): the model stays upright on its surface.
 	PlacedExhibit->SetUserYaw(PlacedExhibit->GetUserYaw() + YawDegrees);
+	ApplyVirtualView(); // the scene turns in the same frame, so the vehicle never slides against it
 	RotateTotal += FMath::Abs(YawDegrees);
 	bDidRotate = bDidRotate || RotateTotal >= RotateCheckDegrees;
 }

@@ -10,6 +10,7 @@ class UStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class APlayerController;
+class UAudioComponent;
 
 /**
  * One interactive vehicle placed in AR (or shown in the preview turntable).
@@ -69,6 +70,8 @@ public:
 	/** Nearest pin within MaxDistancePx of the tap. bIncludeHidden also finds pins not revealed yet (Discover). */
 	int32 FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx, bool bIncludeHidden = false) const;
 	void SetSelectedHotspot(int32 Index);
+	/** World position of a pin. False if there is no such pin. */
+	bool GetHotspotWorldLocation(int32 Index, FVector& OutLocation) const;
 	void SetHotspotsVisible(bool bVisible) { bHotspotsVisible = bVisible; }
 	int32 GetHotspotCount() const { return Data.Hotspots.Num(); }
 	/** Discover (Level 2): pins stay hidden until revealed by a tap on that part. */
@@ -134,6 +137,8 @@ private:
 	FVector2D GetViewHome() const;
 	/** True when the vehicle should turn back: past the soft edge of the view, or past the safety range. */
 	bool IsPastSoftBoundary(const FVector2D& Pos, float Z) const;
+	/** The ship in the virtual scene: it has to stay on the water between the quay and the breakwater. */
+	bool IsInHarbour() const { return bLiftWithScene && IsShip(); }
 	/** Undoes this tick's move when it carries the vehicle further out past the hard edge. */
 	void ApplyHardBoundary(const FVector2D& OldPos, float Z, const FVector2D& Home);
 	void TickReturnToStart(float DeltaSeconds);
@@ -141,9 +146,12 @@ private:
 		const FRotator& Rotation, const FLinearColor& Color, bool bApplyColor = true);
 	USceneComponent* AddPivot(USceneComponent* Parent, const FVector& Location);
 	UMaterialInstanceDynamic* GetColorMaterial(const FLinearColor& Color);
+	/** Unlit, so a mission marker keeps its colour on the side away from the light. */
+	UMaterialInstanceDynamic* GetMarkerMaterial(const FLinearColor& Color);
 	/** Default colour, or the skin's primary / secondary colour when a skin sets one. */
 	FLinearColor Skinned(const FLinearColor& Default, bool bPrimary) const;
-	void ApplySkinToCustomMesh(UStaticMeshComponent* Body);
+	/** Paints every part of a Blender model with the current skin. */
+	void ApplySkinToCustomMesh(const TArray<UStaticMeshComponent*>& Meshes);
 	void StopPartAnimation();
 	void TickPartAnimation(float DeltaSeconds);
 	UStaticMeshComponent* AddMarkerPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
@@ -165,13 +173,22 @@ private:
 	void TickAnimations(float DeltaSeconds);
 	void TickMovement(float DeltaSeconds);
 	void TickPlaneMovement(float DeltaSeconds);
+	/** Poses the plane from its height and speed: tail down at rest, nose up while climbing, banked in turns. */
+	void PosePlane(float DeltaSeconds, float ClimbRate, float RudderShare);
 	void TickHotspots(float DeltaSeconds);
+	/** Engine loop: pitch and volume follow the rotor, the throttle and the speed. Silent when Sound is off. */
+	void TickEngineSound(float DeltaSeconds);
 
 	// Fixed hierarchy
 	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<USceneComponent> AnchorRoot;
 	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<USceneComponent> ModelPivot;
 	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<USceneComponent> SimRoot;
 	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<UStaticMeshComponent> BaseDisc;
+
+	/** Engine loop for this kind of vehicle. Null in the exhibit page preview, or when the sound file is missing. */
+	UPROPERTY() TObjectPtr<UAudioComponent> EngineAudio;
+	float EngineVolume = 0.f;
+	float EngineEffort = 0.f;   // 0 idle .. 1 full power, smoothed
 
 	// Moving sub-parts (may be null depending on model kind)
 	UPROPERTY() TObjectPtr<USceneComponent> RotorPivot;
@@ -197,6 +214,8 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
 	UPROPERTY() TMap<uint32, TObjectPtr<UMaterialInstanceDynamic>> MaterialCache;
+	UPROPERTY() TObjectPtr<UMaterialInterface> MarkerMaterial;
+	UPROPERTY() TMap<uint32, TObjectPtr<UMaterialInstanceDynamic>> MarkerMaterialCache;
 
 	FTldmExhibit Data;
 	bool bPreview = false;
@@ -236,6 +255,8 @@ private:
 	float Heading = 0.f;        // degrees, model space
 	FVector2D SimPosition = FVector2D::ZeroVector;
 	float LastSimZ = 0.f;       // height of SimRoot last tick, for the view boundary
+	float PlanePitch = 0.f;     // degrees, eased so the nose never jumps
+	float PlaneRoll = 0.f;
 
 	// Drive back to the start point
 	bool bReturning = false;

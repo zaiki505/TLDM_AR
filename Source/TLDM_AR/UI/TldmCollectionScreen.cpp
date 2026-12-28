@@ -55,57 +55,19 @@ void UTldmCollectionScreen::BuildUI(UCanvasPanel* Root)
 	AddV(Content, MakeOutlineBox(TldmColors::Paper(), TldmColors::Line(), 30.f, FMargin(22.f, 14.f), SearchRow));
 
 	// ---- Category filter: one segmented control ------------------------------------
-	ChipRow = MakeHBox();
-	AddV(Content, MakeOutlineBox(TldmColors::Paper(), TldmColors::Line(), 30.f, FMargin(6.f), ChipRow), FMargin(0.f, 20.f, 0.f, 28.f));
-	RefreshChips();
+	const TArray<FString> Filters = { TEXT("All"), TEXT("Ships"), TEXT("Aviation") };
+	AddV(Content, MakeSegmented({ TEXT("all"), TEXT("ship"), TEXT("air") }, Filters, FMath::Max(Filters.IndexOfByKey(Filter), 0), TldmColors::Bone(),
+		[this, Filters](int32 Index)
+		{
+			Filter = Filters[Index];
+			RefreshGrid();
+		}), FMargin(0.f, 20.f, 0.f, 28.f));
 
 	// ---- Cards -----------------------------------------------------------------------
 	List = MakeVBox();
 	AddV(Content, List);
 	RefreshGrid();
 
-}
-
-void UTldmCollectionScreen::RefreshChips()
-{
-	ChipRow->ClearChildren();
-	struct FChip { const TCHAR* Icon; const TCHAR* Label; };
-	static const FChip Chips[] = { { TEXT("all"), TEXT("All") }, { TEXT("ship"), TEXT("Ships") }, { TEXT("air"), TEXT("Aviation") } };
-	const int32 Count = UE_ARRAY_COUNT(Chips);
-
-	for (int32 i = 0; i < Count; ++i)
-	{
-		const FString Name(Chips[i].Label);
-		const bool bActive = Filter.Equals(Name);
-
-		// Selected segment: solid brand fill with white text. Others: transparent with heading text.
-		UButton* Segment = MakeIconButton(Chips[i].Icon, Name, 21, 30.f,
-			bActive ? TldmColors::Navy() : TldmColors::Clear(), bActive ? TldmColors::White() : TldmColors::Heading(),
-			FMargin(8.f, 16.f), 24.f,
-			[this, Name]()
-			{
-				Filter = Name;
-				bPopActiveChip = true; // the rebuilt segment carries on the bounce
-				RefreshChips();
-				RefreshGrid();
-			});
-		AddH(ChipRow, Springy(Segment), FMargin(0.f), true, VAlign_Fill);
-		if (bActive && bPopActiveChip)
-		{
-			bPopActiveChip = false;
-			SnapSpring(Segment, FVector2D(0.94f, 0.94f), FVector2D::ZeroVector);
-			SetSpringTarget(Segment, FVector2D(1.f, 1.f));
-			KickSpring(Segment, FVector2D(1.2f, 1.2f));
-		}
-
-		// Hairline divider between segments, hidden next to the selected one so it does not cut into the fill.
-		if (i < Count - 1)
-		{
-			const bool bNextActive = Filter.Equals(Chips[i + 1].Label);
-			const FLinearColor DividerColor = (bActive || bNextActive) ? TldmColors::Clear() : TldmColors::Line();
-			AddH(ChipRow, MakeSizeBox(MakeBox(DividerColor, 0.f, FMargin(0.f)), 2.f, 40.f), FMargin(4.f, 0.f), false, VAlign_Center);
-		}
-	}
 }
 
 bool UTldmCollectionScreen::PassesFilter(const FTldmExhibit& Exhibit) const
@@ -166,13 +128,13 @@ UWidget* UTldmCollectionScreen::MakeCard(int32 Index, const FTldmExhibit& Exhibi
 	// ---- Picture: category mark until the team adds photos ------------------------
 	UOverlay* Picture = MakeOverlay();
 	AddToOverlay(Picture, MakeBox(bShip ? TldmColors::Navy() : TldmColors::NavySoft(), 24.f, FMargin(0.f)), HAlign_Fill, VAlign_Fill);
-	if (UImage* CategoryIcon = MakeIcon(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("air")), 150.f, TldmColors::White(0.85f)))
+	if (UImage* CategoryIcon = MakeIcon(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("helicopter")), 150.f, TldmColors::White(0.85f)))
 	{
 		AddToOverlay(Picture, CategoryIcon, HAlign_Center, VAlign_Center);
 	}
 	AddToOverlay(Picture, MakeIconChip(TEXT("check"), TEXT("AR READY"), TldmColors::Cyan(), TldmColors::OnAccent(), 17),
 		HAlign_Left, VAlign_Top, FMargin(20.f));
-	AddToOverlay(Picture, MakeIconChip(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("air")), Exhibit.Category, TldmColors::White(0.16f), TldmColors::White(), 17),
+	AddToOverlay(Picture, MakeIconChip(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("helicopter")), Exhibit.Category, TldmColors::White(0.16f), TldmColors::White(), 17),
 		HAlign_Right, VAlign_Top, FMargin(20.f));
 
 	// ---- Text ------------------------------------------------------------------------

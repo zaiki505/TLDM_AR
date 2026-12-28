@@ -1,11 +1,14 @@
 #include "AR/TldmExhibitActor.h"
 #include "AR/TldmColors.h"
+#include "Core/TldmGameInstance.h"
+#include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -19,16 +22,48 @@ namespace
 	constexpr float ViewHardMargin = 0.18f;   // past this it cannot move further out
 	constexpr float MaxRangeCm = 300.f;       // real-world cm from the start, so it never shrinks into the distance
 	constexpr float RangeTurnShare = 0.85f;   // the turn back starts here, well before the hard range stops it
+	// Free water of the virtual harbour (Tools/Scenes/harbour.py), in model space around the start point. The quay lies
+	// along Y = -133. Two small boats lie at it from X = 33 to 100, and two warships further out along X. The limits are
+	// for the middle of the hull, which is 36 cm from the bow, so the ship can turn on any of them without touching.
+	constexpr float HarbourRadius = 235.f;    // the breakwater starts beyond this
+	constexpr float HarbourQuayY = -94.f;
+	constexpr float HarbourBoatsY = -80.f;
+	constexpr float HarbourBoatsX = 5.f;      // from here to the warship
+	constexpr float HarbourMooringY = -66.f;
+	constexpr float HarbourMooringX = 125.f;  // on both sides
+	constexpr float HarbourTurnRoom = 18.f;   // the turn back starts this far before a limit
+
+	/** How far the point is past the free water after that shrinks by Room on every side. Zero or less is free. */
+	float PastHarbour(const FVector2D& Pos, float Room)
+	{
+		const float QuayY = FMath::Abs(Pos.X) > HarbourMooringX - Room ? HarbourMooringY
+			: (Pos.X > HarbourBoatsX - Room ? HarbourBoatsY : HarbourQuayY);
+		return static_cast<float>(FMath::Max(QuayY + Room - Pos.Y, Pos.Size() - (HarbourRadius - Room)));
+	}
+
 	constexpr float ReturnMaxSeconds = 2.f;   // drive back to the start point: never longer than this
 	constexpr float ReturnMinSeconds = 0.4f;
 	constexpr float ReturnCmPerSecond = 150.f; // model-space cm; long trips are capped by ReturnMaxSeconds
 	constexpr float HoverAltitude = 28.f;
-	constexpr float PinBaseScale = 0.035f;    // 3.5 cm sphere
+	constexpr float PinBaseScale = 0.024f;    // 2.4 cm sphere
 	constexpr float PinPulseRange = 120.f;    // camera distance that makes pins pulse
 	constexpr float SonarDuration = 1.8f;
 	constexpr float PartAnimSeconds = 4.f;    // how long a Discover part animation runs
 	constexpr float MarkerAltitude = 32.f;    // default height of an aerial marker
+	// Engine loops are quiet enough to leave the cues and the text cards in front.
+	constexpr float EngineIdleVolume = 0.22f;
+	constexpr float EngineFullVolume = 0.45f;
+	constexpr float EngineReadingShare = 0.45f; // softer outside Command, where the visitor reads
 	const FName KeepColorTag(TEXT("TldmKeepColor"));
+	const FName MarkerShadeTag(TEXT("TldmMarkerShade")); // a darker part of a marker, so its shape shows without light
+	constexpr float MarkerShade = 0.6f;
+
+	/** Value an unlit material needs so that the screen shows X. The same curve as Tools/Scenes/SceneTone.hlsl. */
+	float ScreenToUnlit(float X)
+	{
+		X = FMath::Clamp(X, 0.f, 0.93f);
+		return 1.06f * X * (0.353f + 0.0277f / (X + 0.0158f) + 0.4906f * X * X * X + 1.5409f * FMath::Pow(X, 8.f));
+	}
 
 	// Twin Pioneer (STOL). Lift-off speed as a fraction of MaxSpeed: flaps cut it sharply,
 	// which is what let the real aircraft use short jungle strips.
@@ -36,8 +71,8 @@ namespace
 	constexpr float PlaneLiftOffFlaps = 0.40f;
 	constexpr float PlaneMinAirSpeed = 0.45f;   // below this a real aircraft would stall
 	constexpr float PlaneAltitude = 32.f;
-	constexpr float PlaneGroundPitch = 4.f;     // tailwheel aircraft sit nose-up
 	constexpr float FlapDownAngle = 35.f;
+	constexpr float PlaneAttitudeEase = 5.f;    // how quickly the nose and wings follow, higher is quicker
 
 	FLinearColor C(uint8 R, uint8 G, uint8 B) { return FLinearColor(FColor(R, G, B)); }
 }
@@ -72,7 +107,7 @@ ATldmExhibitActor::ATldmExhibitActor()
 	BaseDisc->SetStaticMesh(CylinderMesh);
 	BaseDisc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	BaseDisc->SetCastShadow(false);
-	BaseDisc->SetRelativeLocation(FVector(0.f, 0.f, 0.3f));
+	BaseDisc->SetRelativeLocation(FVector(0.f, 0.f, -0.1f)); // top at z = 0.1, so wheels stand on it
 }
 
 // ---------------------------------------------------------------------------
@@ -106,13 +141,13 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 
 	if (Data.IsShip())
 	{
-		// Sonar ring is shared by placeholder and custom ships. Flat disc that expands from the bow.
-		SonarRing = AddPart(SimRoot, CylinderMesh, FVector(30.f, 0.f, 1.f), FVector(0.1f, 0.1f, 0.004f), FRotator::ZeroRotator, TldmColors::Cyan());
+		// Sonar ring is shared by placeholder and custom ships. Flat disc that expands from the bow, just above the waterline.
+		SonarRing = AddPart(SimRoot, CylinderMesh, FVector(25.f, 0.f, 4.8f), FVector(0.1f, 0.1f, 0.004f), FRotator::ZeroRotator, TldmColors::Cyan());
 		SonarRing->SetVisibility(false);
 	}
 
 	const float BaseSize = Data.IsShip() ? 0.85f : (Data.IsPlane() ? 0.95f : 0.62f);
-	BaseDisc->SetRelativeScale3D(FVector(BaseSize, BaseSize, 0.006f));
+	BaseDisc->SetRelativeScale3D(FVector(BaseSize, BaseSize, 0.004f));
 	if (UMaterialInstanceDynamic* M = GetColorMaterial(C(24, 29, 38)))
 	{
 		BaseDisc->SetMaterial(0, M);
@@ -121,9 +156,25 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 	if (!bPreview)
 	{
 		BuildHotspots();
+		UTldmGameInstance* GI = GetGameInstance<UTldmGameInstance>();
+		USoundBase* EngineLoop = GI ? GI->LoadSound(IsShip() ? TEXT("ENG_Ship") : (IsPlane() ? TEXT("ENG_Plane") : TEXT("ENG_Helicopter"))) : nullptr;
+		if (EngineLoop && !EngineAudio)
+		{
+			EngineAudio = NewObject<UAudioComponent>(this);
+			EngineAudio->bAutoActivate = false;
+			EngineAudio->bAllowSpatialization = false; // same loudness wherever the phone is
+			EngineAudio->SetupAttachment(SimRoot);
+			EngineAudio->RegisterComponent();
+		}
+		if (EngineAudio && EngineAudio->Sound != EngineLoop)
+		{
+			EngineAudio->SetSound(EngineLoop);
+		}
 	}
 	RevealedHotspots.Init(false, Data.Hotspots.Num());
 	ComputePivotHeight();
+	PlanePitch = Data.GroundPitch; // parked on its tail wheel from the first frame
+	PlaneRoll = 0.f;
 }
 
 void ATldmExhibitActor::ComputePivotHeight()
@@ -160,37 +211,44 @@ FLinearColor ATldmExhibitActor::Skinned(const FLinearColor& Default, bool bPrima
 	return Default;
 }
 
-void ATldmExhibitActor::ApplySkinToCustomMesh(UStaticMeshComponent* Body)
+void ATldmExhibitActor::ApplySkinToCustomMesh(const TArray<UStaticMeshComponent*>& Meshes)
 {
-	if (!Body)
-	{
-		return;
-	}
-	// 1. A material made for this skin and exhibit in Unreal (best result for Blender models).
+	// 1. A material made for this skin and exhibit in Unreal.
+	UMaterialInterface* Override = nullptr;
 	if (const FString* Path = Skin.Materials.Find(Data.Id))
 	{
-		if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, **Path))
+		Override = LoadObject<UMaterialInterface>(nullptr, **Path);
+		if (!Override)
 		{
-			for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
-			{
-				Body->SetMaterial(i, Material);
-			}
-			return;
+			UE_LOG(LogTemp, Warning, TEXT("TLDM: could not load skin material %s"), **Path);
 		}
-		UE_LOG(LogTemp, Warning, TEXT("TLDM: could not load skin material %s"), **Path);
 	}
-	// 2. Otherwise tint any material that exposes a "SkinColor" vector parameter. Others are left as they are.
-	if (!bSkinPrimary)
+	// 2. Otherwise the skin parameters of M_TldmVehicle. Materials without them keep their own look.
+	TMap<UMaterialInterface*, UMaterialInstanceDynamic*> Painted; // one instance, shared by the body and its moving parts
+	for (UStaticMeshComponent* Mesh : Meshes)
 	{
-		return;
-	}
-	for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
-	{
-		if (UMaterialInterface* Material = Body->GetMaterial(i))
+		for (int32 i = 0; i < Mesh->GetNumMaterials(); ++i)
 		{
-			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Material, this);
-			M->SetVectorParameterValue(TEXT("SkinColor"), SkinPrimary);
-			Body->SetMaterial(i, M);
+			if (Override)
+			{
+				Mesh->SetMaterial(i, Override);
+				continue;
+			}
+			UMaterialInterface* Material = Mesh->GetMaterial(i);
+			if (!Material)
+			{
+				continue;
+			}
+			UMaterialInstanceDynamic*& M = Painted.FindOrAdd(Material);
+			if (!M)
+			{
+				M = UMaterialInstanceDynamic::Create(Material, this);
+				if (bSkinPrimary) { M->SetVectorParameterValue(TEXT("SkinPrimary"), SkinPrimary); }
+				if (bSkinSecondary) { M->SetVectorParameterValue(TEXT("SkinSecondary"), SkinSecondary); }
+				M->SetScalarParameterValue(TEXT("SkinCamouflage"), FMath::Clamp(Skin.Camouflage, 0.f, 1.f));
+				M->SetScalarParameterValue(TEXT("SkinMetallic"), FMath::Clamp(Skin.Metallic, 0.f, 1.f));
+			}
+			Mesh->SetMaterial(i, M);
 		}
 	}
 }
@@ -275,6 +333,27 @@ UMaterialInstanceDynamic* ATldmExhibitActor::GetColorMaterial(const FLinearColor
 	return M;
 }
 
+UMaterialInstanceDynamic* ATldmExhibitActor::GetMarkerMaterial(const FLinearColor& Color)
+{
+	if (!MarkerMaterial)
+	{
+		MarkerMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Materials/M_TldmBackdrop.M_TldmBackdrop"));
+		if (!MarkerMaterial)
+		{
+			return GetColorMaterial(Color);
+		}
+	}
+	const uint32 Key = Color.ToFColor(true).ToPackedARGB();
+	if (TObjectPtr<UMaterialInstanceDynamic>* Found = MarkerMaterialCache.Find(Key))
+	{
+		return *Found;
+	}
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(MarkerMaterial, this);
+	M->SetVectorParameterValue(TEXT("Color"), FLinearColor(ScreenToUnlit(Color.R), ScreenToUnlit(Color.G), ScreenToUnlit(Color.B)));
+	MarkerMaterialCache.Add(Key, M);
+	return M;
+}
+
 bool ATldmExhibitActor::BuildCustomMesh()
 {
 	if (Data.MeshPath.IsEmpty())
@@ -288,17 +367,31 @@ bool ATldmExhibitActor::BuildCustomMesh()
 		return false;
 	}
 
-	// Custom meshes keep their own materials from Blender, unless the skin supplies or tints one.
-	ApplySkinToCustomMesh(AddPart(SimRoot, Body, Data.MeshOffset, FVector(Data.MeshScale), Data.MeshRotation, FLinearColor::White, false));
+	TArray<UStaticMeshComponent*> Meshes;
+	Meshes.Add(AddPart(SimRoot, Body, Data.MeshOffset, FVector(Data.MeshScale), Data.MeshRotation, FLinearColor::White, false));
 
-	if (!Data.RotorMeshPath.IsEmpty())
+	// Parts that move turn around their own pivot, which sits where the part is mounted on the body.
+	for (const FTldmModelPart& Part : Data.MovingParts)
 	{
-		if (UStaticMesh* Rotor = LoadObject<UStaticMesh>(nullptr, *Data.RotorMeshPath))
+		UStaticMesh* PartMesh = LoadObject<UStaticMesh>(nullptr, *Part.MeshPath);
+		if (!PartMesh)
 		{
-			RotorPivot = AddPivot(SimRoot, Data.RotorOffset);
-			AddPart(RotorPivot, Rotor, FVector::ZeroVector, FVector(Data.MeshScale), FRotator::ZeroRotator, FLinearColor::White, false);
+			UE_LOG(LogTemp, Warning, TEXT("TLDM: could not load moving part %s"), *Part.MeshPath);
+			continue;
 		}
+		const FVector Mount = Data.MeshOffset + Data.MeshRotation.RotateVector(Part.Pivot * Data.MeshScale);
+		USceneComponent* Pivot = AddPivot(SimRoot, Mount);
+		Meshes.Add(AddPart(Pivot, PartMesh, FVector::ZeroVector, FVector(Data.MeshScale), Data.MeshRotation, FLinearColor::White, false));
+
+		if (Part.Role.Equals(TEXT("Rotor"), ESearchCase::IgnoreCase)) { RotorPivot = Pivot; }
+		else if (Part.Role.Equals(TEXT("TailRotor"), ESearchCase::IgnoreCase)) { TailRotorPivot = Pivot; }
+		else if (Part.Role.Equals(TEXT("Propeller"), ESearchCase::IgnoreCase)) { PropPivots.Add(Pivot); }
+		else if (Part.Role.Equals(TEXT("Flaps"), ESearchCase::IgnoreCase)) { FlapPivot = Pivot; }
+		else if (Part.Role.Equals(TEXT("Radar"), ESearchCase::IgnoreCase)) { RadarPivot = Pivot; }
+		else if (Part.Role.Equals(TEXT("Gun"), ESearchCase::IgnoreCase)) { GunPivot = Pivot; }
+		else { UE_LOG(LogTemp, Warning, TEXT("TLDM: unknown moving part role %s"), *Part.Role); }
 	}
+	ApplySkinToCustomMesh(Meshes);
 	return true;
 }
 
@@ -564,7 +657,7 @@ void ATldmExhibitActor::LevelUserRotation()
 
 int32 ATldmExhibitActor::FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx, bool bIncludeHidden) const
 {
-	// Screen-space distance instead of a physics ray: a 3.5 cm sphere is too small to hit
+	// Screen-space distance instead of a physics ray: a 2.4 cm sphere is too small to hit
 	// reliably with a fingertip, but "nearest pin within a thumb's width" always feels right.
 	if (!PC || !bHotspotsVisible)
 	{
@@ -685,6 +778,16 @@ void ATldmExhibitActor::TickPartAnimation(float DeltaSeconds)
 	}
 }
 
+bool ATldmExhibitActor::GetHotspotWorldLocation(int32 Index, FVector& OutLocation) const
+{
+	if (!HotspotPins.IsValidIndex(Index) || !HotspotPins[Index])
+	{
+		return false;
+	}
+	OutLocation = HotspotPins[Index]->GetComponentLocation();
+	return true;
+}
+
 void ATldmExhibitActor::SetSelectedHotspot(int32 Index)
 {
 	SelectedHotspot = Index;
@@ -747,6 +850,10 @@ void ATldmExhibitActor::TriggerAction(ETldmAction Action)
 		{
 			SonarTime = 0.f;
 			SonarRing->SetVisibility(true);
+			if (UTldmGameInstance* GI = GetGameInstance<UTldmGameInstance>())
+			{
+				GI->PlaySound(ETldmSound::Sonar);
+			}
 		}
 		break;
 	case ETldmAction::Patrol:
@@ -871,6 +978,7 @@ UStaticMeshComponent* ATldmExhibitActor::AddMarkerPart(USceneComponent* Parent, 
 	UStaticMeshComponent* Part = AddPart(Parent, Mesh, Location, Scale, Rotation, Color);
 	Parts.Remove(Part); // markers have their own life cycle, separate from the model
 	MarkerParts.Add(Part);
+	Part->SetMaterial(0, GetMarkerMaterial(Color));
 	return Part;
 }
 
@@ -882,9 +990,9 @@ void ATldmExhibitActor::ShowMissionMarkers(const FTldmMission& Mission)
 		return;
 	}
 	const FLinearColor Buoy = C(232, 116, 40);
-	const FLinearColor Aerial = TldmColors::Brass();
+	const FLinearColor Aerial = C(250, 196, 72); // brighter than the app's brass, to stand out against trees
 	const FLinearColor Pad = C(220, 224, 228);
-	const FLinearColor Target = C(96, 104, 112);
+	const FLinearColor Target = C(196, 204, 212);
 
 	FVector2D Previous = FVector2D::ZeroVector;
 	for (const FTldmMissionStep& Step : Mission.Steps)
@@ -912,30 +1020,32 @@ void ATldmExhibitActor::ShowMissionMarkers(const FTldmMission& Mission)
 			for (int32 i = 0; i < 12; ++i)
 			{
 				const float A = 2.f * PI * i / 12.f;
-				AddMarkerPart(Hoop, SphereMesh, FVector(0.f, R * FMath::Cos(A), R * FMath::Sin(A)), FVector(0.022f), Color);
+				AddMarkerPart(Hoop, SphereMesh, FVector(0.f, R * FMath::Cos(A), R * FMath::Sin(A)), FVector(0.034f), Color);
 			}
-			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, (Z - R) * 0.5f), FVector(0.006f, 0.006f, FMath::Max(0.01f, (Z - R) / 100.f)), Color);
+			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, (Z - R) * 0.5f), FVector(0.009f, 0.009f, FMath::Max(0.01f, (Z - R) / 100.f)), Color)->ComponentTags.Add(MarkerShadeTag);
 		}
 		else if (Step.Type.Equals(TEXT("Reach"), ESearchCase::IgnoreCase))
 		{
 			// Channel buoy.
 			Color = Buoy;
-			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, 5.f), FVector(0.05f, 0.05f, 0.10f), Color);
+			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, 5.f), FVector(0.05f, 0.05f, 0.10f), Color)->ComponentTags.Add(MarkerShadeTag);
 			AddMarkerPart(Root, SphereMesh, FVector(0.f, 0.f, 11.f), FVector(0.045f), Color);
 		}
 		else if (Step.Type.Equals(TEXT("Radar"), ESearchCase::IgnoreCase))
 		{
 			// Target ship to find on radar.
 			Color = Target;
-			AddMarkerPart(Root, CubeMesh, FVector(0.f, 0.f, 3.f), FVector(0.26f, 0.07f, 0.06f), Color);
+			AddMarkerPart(Root, CubeMesh, FVector(0.f, 0.f, 3.f), FVector(0.26f, 0.07f, 0.06f), Color)->ComponentTags.Add(MarkerShadeTag);
 			AddMarkerPart(Root, CubeMesh, FVector(-3.f, 0.f, 8.f), FVector(0.08f, 0.05f, 0.05f), Color);
 		}
 		else if (Step.Type.Equals(TEXT("Hover"), ESearchCase::IgnoreCase) || Step.Type.Equals(TEXT("Land"), ESearchCase::IgnoreCase))
 		{
 			// Flat pad the size of the target area, with a centre spot.
 			const float D = FMath::Max(10.f, Step.Radius * 2.f) / 100.f;
-			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, 0.6f), FVector(D, D, 0.004f), Color);
-			UStaticMeshComponent* Spot = AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, 0.9f), FVector(D * 0.3f, D * 0.3f, 0.004f), C(36, 40, 46));
+			// Low for a plane, so its wheels do not sink in. Higher for a helicopter, to cover the "H" on the deck.
+			const float PadZ = IsPlane() ? 0.f : 0.6f;
+			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, PadZ), FVector(D, D, 0.004f), Color);
+			UStaticMeshComponent* Spot = AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, PadZ + (IsPlane() ? 0.05f : 0.3f)), FVector(D * 0.3f, D * 0.3f, 0.004f), C(36, 40, 46));
 			Spot->ComponentTags.Add(KeepColorTag);
 		}
 		// TakeOff has no marker.
@@ -961,16 +1071,15 @@ void ATldmExhibitActor::SetMissionStep(int32 ActiveStep)
 		TArray<USceneComponent*> MarkerChildren;
 		Root->GetChildrenComponents(true, MarkerChildren);
 		const FLinearColor Color = bActive ? TldmColors::Cyan() : (MarkerColors.IsValidIndex(StepIndex) ? MarkerColors[StepIndex] : TldmColors::Brass());
-		if (UMaterialInstanceDynamic* M = GetColorMaterial(Color))
+		UMaterialInstanceDynamic* Bright = GetMarkerMaterial(Color);
+		UMaterialInstanceDynamic* Dark = GetMarkerMaterial(FLinearColor(Color.R * MarkerShade, Color.G * MarkerShade, Color.B * MarkerShade));
+		for (USceneComponent* Child : MarkerChildren)
 		{
-			for (USceneComponent* Child : MarkerChildren)
+			// Keep the dark centre spot of pads; recolour everything else.
+			UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
+			if (Mesh && !Mesh->ComponentHasTag(KeepColorTag))
 			{
-				// Keep the dark centre spot of pads; recolour everything else.
-				UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
-				if (Mesh && !Mesh->ComponentHasTag(KeepColorTag))
-				{
-					Mesh->SetMaterial(0, M);
-				}
+				Mesh->SetMaterial(0, Mesh->ComponentHasTag(MarkerShadeTag) ? Dark : Bright);
 			}
 		}
 		++StepIndex;
@@ -1005,6 +1114,57 @@ void ATldmExhibitActor::Tick(float DeltaSeconds)
 	TickPartAnimation(DeltaSeconds);
 	TickMovement(DeltaSeconds);
 	TickHotspots(DeltaSeconds);
+	TickEngineSound(DeltaSeconds);
+}
+
+void ATldmExhibitActor::TickEngineSound(float DeltaSeconds)
+{
+	if (!EngineAudio || !EngineAudio->Sound)
+	{
+		return;
+	}
+	// A ship's engines run while it is under command. Aircraft are heard whenever the rotor or propellers turn.
+	const float Running = IsShip() ? ((bSimActive || bAutoPatrol || bReturning) ? 1.f : 0.f) : RotorSpeed;
+	const float Effort = FMath::Max(bSimActive ? Throttle : 0.f, GetSpeedFraction());
+	EngineEffort = FMath::FInterpTo(EngineEffort, Effort, DeltaSeconds, 2.5f);
+
+	const UTldmGameInstance* GI = GetGameInstance<UTldmGameInstance>();
+	float TargetVolume = 0.f;
+	if (GI && GI->IsSoundEnabled())
+	{
+		TargetVolume = Running * FMath::Lerp(EngineIdleVolume, EngineFullVolume, EngineEffort)
+			* ((bSimActive || bAutoPatrol) ? 1.f : EngineReadingShare) * GI->GetVolumeGain(ETldmVolume::Vehicles);
+	}
+	EngineVolume = FMath::FInterpTo(EngineVolume, TargetVolume, DeltaSeconds, 4.f);
+
+	if (EngineVolume < 0.005f)
+	{
+		if (EngineAudio->IsPlaying())
+		{
+			EngineAudio->Stop();
+		}
+		return;
+	}
+	// A helicopter's rotor holds a nearly steady speed in flight, so its pitch changes least.
+	float Pitch = 1.f;
+	if (IsShip())
+	{
+		Pitch = FMath::Lerp(0.75f, 1.15f, EngineEffort);
+	}
+	else if (IsPlane())
+	{
+		Pitch = FMath::Lerp(0.65f, 1.1f, EngineEffort) * FMath::Lerp(0.65f, 1.f, RotorSpeed);
+	}
+	else
+	{
+		Pitch = FMath::Lerp(0.94f, 1.06f, EngineEffort) * FMath::Lerp(0.45f, 1.f, RotorSpeed);
+	}
+	EngineAudio->SetVolumeMultiplier(EngineVolume);
+	EngineAudio->SetPitchMultiplier(Pitch);
+	if (!EngineAudio->IsPlaying())
+	{
+		EngineAudio->Play();
+	}
 }
 
 void ATldmExhibitActor::TickAnimations(float DeltaSeconds)
@@ -1102,8 +1262,15 @@ void ATldmExhibitActor::TickReturnToStart(float DeltaSeconds)
 		Altitude = ReturnFromAltitude * (1.f - Eased); // glide down: a plane waits on the ground
 	}
 
-	LastSimZ = Altitude + GetModelLift();
-	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ), FRotator(0.f, Heading, 0.f));
+	if (IsPlane())
+	{
+		PosePlane(DeltaSeconds, 0.f, 0.f);
+	}
+	else
+	{
+		LastSimZ = Altitude + GetModelLift();
+		SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ), FRotator(0.f, Heading, 0.f));
+	}
 	if (Share >= 1.f)
 	{
 		CenterVehicle(); // exact start point; a helicopter keeps its height (only a plane is put down)
@@ -1158,12 +1325,16 @@ void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 
 	// Ships need way on to turn. Helicopters can turn on the spot.
 	const float TurnScale = bHeli ? 1.f : (0.25f + 0.75f * SpeedFactor);
-	Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
+	const bool bLeavingWater = IsInHarbour() && PastHarbour(SimPosition, HarbourTurnRoom) > 0.f;
+	if (!bLeavingWater) // the helm cannot hold the ship against the quay
+	{
+		Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
+	}
 
 	// Soft boundary keeps the vehicle in view: a little past any screen edge, it turns back
-	// towards the middle of the screen.
-	const FVector2D Home = GetViewHome();
-	if (IsPastSoftBoundary(SimPosition, LastSimZ))
+	// towards the middle of the screen. In the harbour it also turns back before the edge of the water.
+	const FVector2D Home = bLeavingWater ? FVector2D::ZeroVector : GetViewHome();
+	if (bLeavingWater || IsPastSoftBoundary(SimPosition, LastSimZ))
 	{
 		const FVector2D ToHome = Home - SimPosition;
 		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(ToHome.Y, ToHome.X)));
@@ -1220,7 +1391,8 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 	}
 	else if (bAirborne)
 	{
-		EffThrottle = PlaneMinAirSpeed + 0.1f; // Explore mode: hold a gentle orbit at safe speed
+		// Explore mode: hold a gentle orbit at a speed that keeps it flying, which is higher with the flaps up.
+		EffThrottle = FMath::Max(PlaneMinAirSpeed, bFlapsDown ? PlaneLiftOffFlaps : PlaneLiftOffClean) + 0.1f;
 		EffRudder = 0.35f;
 	}
 
@@ -1235,16 +1407,17 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 		EffThrottle = 0.f; // engines still spooling up
 	}
 
+	const float LiftOff = bFlapsDown ? PlaneLiftOffFlaps : PlaneLiftOffClean;
 	float TargetSpeed = EffThrottle * MaxSpeed;
 	if (bAirborne && !bOnGround)
 	{
-		TargetSpeed = FMath::Max(TargetSpeed, PlaneMinAirSpeed * MaxSpeed);
+		// Never slower than it can fly with these flaps, so it stays up until the visitor lands it.
+		TargetSpeed = FMath::Max(TargetSpeed, FMath::Max(PlaneMinAirSpeed, LiftOff + 0.05f) * MaxSpeed);
 	}
 	Speed = FMath::FInterpTo(Speed, TargetSpeed, DeltaSeconds, bOnGround ? 0.9f : 1.5f);
 	const float SpeedFactor = FMath::Clamp(Speed / MaxSpeed, 0.f, 1.f);
 
 	// Wheels leave the ground automatically once there is enough speed.
-	const float LiftOff = bFlapsDown ? PlaneLiftOffFlaps : PlaneLiftOffClean;
 	if (!bAirborne && bOnGround && SpeedFactor >= LiftOff && EffThrottle > 0.5f)
 	{
 		bAirborne = true;
@@ -1273,17 +1446,27 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 	SimPosition += FVector2D(FMath::Cos(HeadingRad), FMath::Sin(HeadingRad)) * Speed * DeltaSeconds;
 	ApplyHardBoundary(OldPos, LastSimZ, Home);
 
-	// Attitude: tail down at rest, tail up as the take-off run builds speed, nose up while climbing,
-	// banked in turns once flying.
-	const float AirBlend = FMath::Clamp(Altitude / 6.f, 0.f, 1.f);
-	const float TailUp = FMath::Clamp(SpeedFactor / FMath::Max(LiftOff, 0.01f), 0.f, 1.f);
-	float Pitch = FMath::Lerp(PlaneGroundPitch * (1.f - TailUp), 0.f, AirBlend);
-	Pitch += FMath::Clamp(ClimbRate * 0.6f, -6.f, 8.f) * AirBlend;
-	const float Roll = 22.f * EffRudder * SpeedFactor * AirBlend;
-	const float Z = Altitude + AirBlend * 0.8f * FMath::Sin(Time * 1.3f);
+	PosePlane(DeltaSeconds, ClimbRate, EffRudder);
+}
 
-	LastSimZ = Z + GetModelLift();
-	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ), FRotator(Pitch, Heading, Roll));
+void ATldmExhibitActor::PosePlane(float DeltaSeconds, float ClimbRate, float RudderShare)
+{
+	// Tail down at rest, tail up as the take-off run builds speed, nose up while climbing,
+	// banked in turns once flying.
+	const float LiftOff = bFlapsDown ? PlaneLiftOffFlaps : PlaneLiftOffClean;
+	const float SpeedFactor = FMath::Clamp(Speed / MaxSpeed, 0.f, 1.f);
+	const float AirBlend = FMath::Clamp(Altitude / 6.f, 0.f, 1.f);
+	const float TailUp = FMath::Clamp(SpeedFactor / LiftOff, 0.f, 1.f);
+	const float TargetPitch = Data.GroundPitch * (1.f - TailUp) * (1.f - AirBlend)
+		+ FMath::Clamp(ClimbRate * 0.6f, -6.f, 8.f) * AirBlend;
+	const float TargetRoll = 22.f * RudderShare * SpeedFactor * AirBlend;
+	PlanePitch = FMath::FInterpTo(PlanePitch, TargetPitch, DeltaSeconds, PlaneAttitudeEase);
+	PlaneRoll = FMath::FInterpTo(PlaneRoll, TargetRoll, DeltaSeconds, PlaneAttitudeEase);
+
+	LastSimZ = Altitude + AirBlend * 0.8f * FMath::Sin(Time * 1.3f) + GetModelLift();
+	// The model turns around its middle, so lower it to keep the main wheels on the ground while the tail is down.
+	const float WheelLift = Data.GroundWheelX * FMath::Sin(FMath::DegreesToRadians(PlanePitch)) * (1.f - AirBlend);
+	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ - WheelLift), FRotator(PlanePitch, Heading, PlaneRoll));
 }
 
 // ---------------------------------------------------------------------------
@@ -1385,6 +1568,11 @@ void ATldmExhibitActor::ApplyHardBoundary(const FVector2D& OldPos, float Z, cons
 	if (bPastHard && FVector2D::DistSquared(SimPosition, Home) > FVector2D::DistSquared(OldPos, Home))
 	{
 		SimPosition = OldPos; // holds at the edge until the soft boundary has turned it back
+	}
+	// The quay and the ships do not give way, not even on the way back to the start.
+	if (IsInHarbour() && PastHarbour(SimPosition, 0.f) > FMath::Max(0.f, PastHarbour(OldPos, 0.f)))
+	{
+		SimPosition = OldPos;
 	}
 }
 
