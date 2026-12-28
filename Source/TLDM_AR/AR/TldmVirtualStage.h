@@ -22,6 +22,9 @@ class UMaterialInstanceDynamic;
  * Everything on the ground sits on a turntable that follows the visitor's turn, so the vehicle and
  * its surroundings turn as one. The camera in this mode never turns, so a single plain sky backdrop
  * square to the view is enough to read as a horizon, and it stays still.
+ *
+ * The one directional light leaves every face that points away from it black, so the sky and all
+ * upright faces use an unlit colour. Only the flat ground is lit.
  */
 UCLASS()
 class TLDM_AR_API ATldmVirtualStage : public AActor
@@ -46,6 +49,15 @@ public:
 private:
 	UStaticMeshComponent* AddBlock(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale, const FLinearColor& Color,
 		const FRotator& Rotation = FRotator::ZeroRotator);
+	/** A block in one even colour that no light changes. The colour is what the material gets, see PlainColors. */
+	UStaticMeshComponent* AddPlain(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale, const FLinearColor& Color,
+		const FRotator& Rotation = FRotator::ZeroRotator);
+	/**
+	 * An unlit box with its own shade for each pair of faces, so its corners stay readable: SideColor faces along Y,
+	 * EndColor along X, TopColor up. Size is in cm. Returns its parts, for AddProp.
+	 */
+	TArray<UStaticMeshComponent*> AddShadedBox(const FVector& Center, const FVector& Size, const FRotator& Rotation,
+		const FLinearColor& SideColor, const FLinearColor& EndColor, const FLinearColor& TopColor);
 	/** Marks a block as tall, so SetTurn folds it down. Blocks of one prop share an anchor and fold together. */
 	void AddProp(UStaticMeshComponent* Block, const FVector& Anchor);
 	void Clear();
@@ -65,6 +77,7 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> PlainMaterial;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Blocks;
 	TArray<FProp> Props;
 
