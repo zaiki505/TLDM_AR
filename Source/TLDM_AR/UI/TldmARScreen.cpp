@@ -23,8 +23,8 @@
 
 namespace
 {
-	constexpr float Side = Dp(12.f);            // gap between the controls and the edge of the screen
-	constexpr float BarHeight = Dp(58.f);       // level switch and Tools button
+	constexpr float ScreenEdge = Dp(12.f);            // gap between the controls and the edge of the screen
+	constexpr float LevelBarHeight = Dp(58.f);       // level switch and Tools button
 	constexpr float BarBottom = Dp(14.f);
 	constexpr float AboveBar = Dp(84.f);        // bottom edge of a panel that stands above the level switch
 	constexpr float BarInset = Dp(5.f);
@@ -75,13 +75,6 @@ namespace
 	}
 
 	FString Capital(const FString& Word) { return Word.Left(1).ToUpper() + Word.Mid(1); }
-
-	void SetFill(UHorizontalBoxSlot* BoxSlot, float Share)
-	{
-		FSlateChildSize Size(ESlateSizeRule::Fill);
-		Size.Value = Share;
-		BoxSlot->SetSize(Size);
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -142,29 +135,29 @@ void UTldmARScreen::BuildUI(UCanvasPanel* Root)
 	CardBody = MakeVBox();
 	Card = CardGlass ? MakeBox(TldmColors::Clear(), 0.f, FMargin(Dp(16.f)), CardBody) : MakeGlass(CardBody, CardRadius, FMargin(Dp(16.f)), true);
 	Card->SetVisibility(ESlateVisibility::Collapsed); // shown by SetCardOpen
-	CardSlot = AddToCanvas(Canvas, Card, Bottom, FMargin(Side, -AboveBar, Side, 0.f), FVector2D(0.f, 1.f), true);
+	CardSlot = AddToCanvas(Canvas, Card, Bottom, FMargin(ScreenEdge, -AboveBar, ScreenEdge, 0.f), FVector2D(0.f, 1.f), true);
 
-	SheetArea = AddArea(Bottom, FMargin(Side, -Side, Side, 0.f), FVector2D(0.f, 1.f));
+	SheetArea = AddArea(Bottom, FMargin(ScreenEdge, -ScreenEdge, ScreenEdge, 0.f), FVector2D(0.f, 1.f));
 	SheetArea->SetVisibility(ESlateVisibility::Collapsed);
 	SheetSlot = Cast<UCanvasPanelSlot>(SheetArea->Slot);
 
 	BuildModeSwitch(Canvas);
-	ToolsColumn = AddArea(Corner, FMargin(-Side, -Dp(80.f), 0.f, 0.f), FVector2D(1.f, 1.f));
+	ToolsColumn = AddArea(Corner, FMargin(-ScreenEdge, -Dp(80.f), 0.f, 0.f), FVector2D(1.f, 1.f));
 	ToolsColumn->SetVisibility(ESlateVisibility::Collapsed);
-	ToolsButton = AddArea(Corner, FMargin(-Side, -BarBottom, 0.f, 0.f), FVector2D(1.f, 1.f));
+	ToolsButton = AddArea(Corner, FMargin(-ScreenEdge, -BarBottom, 0.f, 0.f), FVector2D(1.f, 1.f));
 
 	UButton* Skip = MakeButton(MakeLabel(FString(), TEXT("Skip"), 15.f, TldmColors::White()), TldmColors::Clear(), 999.f, FMargin(0.f),
 		[PC]() { if (PC) { PC->NextDiscoverTarget(); } });
-	SkipButton = MakeSizeBox(MakeLiquid(MakeLiquidGlass(Skip, 999.f, FMargin(0.f), ETldmGlassKind::Control, true), Skip, FMargin(0.f, Dp(3.f))), BarHeight, Dp(48.f));
+	SkipButton = MakeSizeBox(MakeLiquid(MakeLiquidGlass(Skip, 999.f, FMargin(0.f), ETldmGlassKind::Control, true), Skip, FMargin(0.f, Dp(3.f))), LevelBarHeight, Dp(48.f));
 	SkipButton->SetVisibility(ESlateVisibility::Collapsed);
-	AddToCanvas(Canvas, SkipButton, Corner, FMargin(-Side, -Dp(80.f), 0.f, 0.f), FVector2D(1.f, 1.f), true);
+	AddToCanvas(Canvas, SkipButton, Corner, FMargin(-ScreenEdge, -Dp(80.f), 0.f, 0.f), FVector2D(1.f, 1.f), true);
 
-	TopArea = AddArea(FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(Side, Dp(6.f), Side, 0.f), FVector2D::ZeroVector);
+	TopArea = AddArea(FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(ScreenEdge, Dp(6.f), ScreenEdge, 0.f), FVector2D::ZeroVector);
 
 	TipText = MakeText(FString(), 15.f, TldmColors::White(), ETldmFont::TextBold);
 	TipBox = MakeLiquidGlass(TipText, Dp(19.f), FMargin(Dp(14.f), Dp(9.f)), ETldmGlassKind::Panel, true);
 	TipBox->SetVisibility(ESlateVisibility::Collapsed); // shown by RefreshTip
-	TipSlot = AddToCanvas(Canvas, TipBox, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(Side, Dp(56.f), Side, 0.f), FVector2D::ZeroVector, true);
+	TipSlot = AddToCanvas(Canvas, TipBox, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(ScreenEdge, Dp(56.f), ScreenEdge, 0.f), FVector2D::ZeroVector, true);
 
 	LastMode = PC ? PC->GetMode() : ETldmARMode::Explore;
 	OnModeChanged();
@@ -187,8 +180,8 @@ UWidget* UTldmARScreen::MakeSheetButton(const FString& Label, bool bMain, TFunct
 UWidget* UTldmARScreen::MakePair(UWidget* Main, UWidget* Other)
 {
 	UHorizontalBox* Row = MakeHBox();
-	SetFill(AddH(Row, Main), 1.35f);
-	SetFill(AddH(Row, Other, FMargin(Dp(10.f), 0.f, 0.f, 0.f)), 1.f);
+	AddShare(Row, Main, 1.35f);
+	AddShare(Row, Other, 1.f, FMargin(Dp(10.f), 0.f, 0.f, 0.f));
 	return Row;
 }
 
@@ -202,14 +195,14 @@ UWidget* UTldmARScreen::MakeSheetText(const FString& Text)
 	return MakeText(Text, 15.f, TldmColors::GlassMute());
 }
 
-UWidget* UTldmARScreen::MakeStats(const TArray<TPair<FString, FString>>& Stats)
+UWidget* UTldmARScreen::MakeStats(const TArray<FStat>& Stats)
 {
 	UHorizontalBox* Row = MakeHBox();
-	for (const TPair<FString, FString>& Stat : Stats)
+	for (const FStat& Stat : Stats)
 	{
 		UVerticalBox* Cell = MakeVBox();
-		AddV(Cell, MakeText(Stat.Key, 22.f, TldmColors::White(), ETldmFont::Title, false));
-		AddV(Cell, MakeText(Stat.Value, 13.5f, TldmColors::GlassMute()));
+		AddV(Cell, MakeText(Stat.Value, 22.f, TldmColors::White(), ETldmFont::Title, false));
+		AddV(Cell, MakeText(Stat.Label, 13.5f, TldmColors::GlassMute()));
 		AddH(Row, Cell, FMargin(0.f, 0.f, Dp(6.f), 0.f), true, VAlign_Top);
 	}
 	return Row;
@@ -389,7 +382,7 @@ void UTldmARScreen::BuildCommand(UCanvasPanel* Canvas)
 	AddH(Row, Middle, FMargin(0.f), true, VAlign_Bottom);
 	AddH(Row, MakeSizeBox(Helm, HelmSize, HelmSize), FMargin(0.f), false, VAlign_Bottom);
 	CommandRow = Row;
-	CommandSlot = AddToCanvas(Canvas, Row, FAnchors(0.f, 1.f, 1.f, 1.f), FMargin(Side, -Dp(16.f), Side, 0.f), FVector2D(0.f, 1.f), true);
+	CommandSlot = AddToCanvas(Canvas, Row, FAnchors(0.f, 1.f, 1.f, 1.f), FMargin(ScreenEdge, -Dp(16.f), ScreenEdge, 0.f), FVector2D(0.f, 1.f), true);
 }
 
 void UTldmARScreen::RebuildCommandActions()
@@ -476,7 +469,7 @@ void UTldmARScreen::BuildModeSwitch(UCanvasPanel* Canvas)
 	AddToOverlay(Stack, Pad, HAlign_Fill, VAlign_Fill);
 	Stack->SetVisibility(ESlateVisibility::Collapsed); // shown by RefreshFoot
 	ModeStack = Stack;
-	AddToCanvas(Canvas, Stack, FAnchors(0.f, 1.f, 1.f, 1.f), FMargin(Side, -BarBottom, Dp(76.f), BarHeight), FVector2D(0.f, 1.f));
+	AddToCanvas(Canvas, Stack, FAnchors(0.f, 1.f, 1.f, 1.f), FMargin(ScreenEdge, -BarBottom, Dp(76.f), LevelBarHeight), FVector2D(0.f, 1.f));
 }
 
 void UTldmARScreen::HandleModePad(ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
@@ -525,7 +518,7 @@ void UTldmARScreen::TickModeSwitch(float DeltaTime)
 	ModeLens.Tick(DeltaTime);
 	if (FTldmGlassPiece* Piece = FindGlass(ModeGlass))
 	{
-		Piece->Lens = ModeLens.GetRect(BarHeight, BarInset, BarInset);
+		Piece->Lens = ModeLens.GetRect(LevelBarHeight, BarInset, BarInset);
 		Piece->LensLift = ModeLens.Lift.Value;
 		Piece->LensTint = TldmColors::Brass();
 		Piece->Glow = ModeLens.Glow;
@@ -569,7 +562,7 @@ void UTldmARScreen::RebuildTools()
 	UButton* Button = MakeButton(MakeLabel(bToolsOpen ? TEXT("close") : TEXT("tools"), FString(), 0.f, bToolsOpen ? TldmColors::Navy() : TldmColors::White(), Dp(26.f)),
 		TldmColors::Clear(), 999.f, FMargin(0.f), [this]() { SetToolsOpen(!bToolsOpen); });
 	UWidget* Disc = MakeLiquidGlass(Button, 999.f, FMargin(0.f), ETldmGlassKind::Control, true, bToolsOpen ? TldmColors::White() : TldmColors::Clear());
-	AddToOverlay(ToolsButton, MakeSizeBox(MakeLiquid(Disc, Button), BarHeight, BarHeight), HAlign_Fill, VAlign_Fill);
+	AddToOverlay(ToolsButton, MakeSizeBox(MakeLiquid(Disc, Button), LevelBarHeight, LevelBarHeight), HAlign_Fill, VAlign_Fill);
 
 	if (!bToolsOpen)
 	{
@@ -596,7 +589,7 @@ void UTldmARScreen::RebuildTools()
 			}
 		}
 	}
-	AddToOverlay(ToolsColumn, MakeLiquidGlass(Column, BarHeight * 0.5f, FMargin(BarInset), ETldmGlassKind::Panel, true), HAlign_Fill, VAlign_Fill);
+	AddToOverlay(ToolsColumn, MakeLiquidGlass(Column, LevelBarHeight * 0.5f, FMargin(BarInset), ETldmGlassKind::Panel, true), HAlign_Fill, VAlign_Fill);
 }
 
 bool UTldmARScreen::CloseTopPanel()
@@ -854,7 +847,7 @@ void UTldmARScreen::RefreshTip()
 	{
 		Tip = PC->GetDiscoverTip();
 	}
-	TipSlot->SetOffsets(FMargin(Side, Dp(IsRunning() ? 100.f : 58.f), Side, 0.f));
+	TipSlot->SetOffsets(FMargin(ScreenEdge, Dp(IsRunning() ? 100.f : 58.f), ScreenEdge, 0.f));
 	if (Tip != LastTip)
 	{
 		LastTip = Tip;
@@ -875,15 +868,15 @@ void UTldmARScreen::RefreshFoot(ESheet Sheet)
 		ESlateVisibility::SelfHitTestInvisible);
 
 	const bool bCommand = PC->GetMode() == ETldmARMode::Operate && PC->HasPlacedExhibit() && Sheet == ESheet::None && !bToolsOpen;
-	CommandSlot->SetOffsets(FMargin(Side, -(bRunning ? Dp(16.f) : AboveBar), Side, 0.f));
+	CommandSlot->SetOffsets(FMargin(ScreenEdge, -(bRunning ? Dp(16.f) : AboveBar), ScreenEdge, 0.f));
 	ShowPanel(CommandRow, bCommand, ESlateVisibility::SelfHitTestInvisible);
 	if (!bCommand)
 	{
 		bHelmHeld = false;
 	}
 
-	CardSlot->SetOffsets(FMargin(Side, -(PC->GetMode() == ETldmARMode::Discover ? Side : AboveBar), Side, 0.f));
-	SheetSlot->SetOffsets(FMargin(Side, -(bFoot ? AboveBar : Side), Side, 0.f));
+	CardSlot->SetOffsets(FMargin(ScreenEdge, -(PC->GetMode() == ETldmARMode::Discover ? ScreenEdge : AboveBar), ScreenEdge, 0.f));
+	SheetSlot->SetOffsets(FMargin(ScreenEdge, -(bFoot ? AboveBar : ScreenEdge), ScreenEdge, 0.f));
 }
 
 // ---------------------------------------------------------------------------
@@ -984,7 +977,7 @@ void UTldmARScreen::RefreshSheet(ESheet Sheet)
 		}
 	};
 	auto Act = [this, Body](UWidget* Buttons) { AddV(Body, Buttons, FMargin(0.f, Dp(12.f), 0.f, 0.f)); };
-	auto Stats = [this, Body](const TArray<TPair<FString, FString>>& Values) { AddV(Body, MakeStats(Values), FMargin(0.f, Dp(10.f), 0.f, Dp(2.f))); };
+	auto Stats = [this, Body](const TArray<FStat>& Values) { AddV(Body, MakeStats(Values), FMargin(0.f, Dp(10.f), 0.f, Dp(2.f))); };
 	auto Prize = [this, Body]()
 	{
 		if (UWidget* Row = MakePrize())
@@ -1359,11 +1352,11 @@ void UTldmARScreen::TickPins(ESheet Sheet)
 		const FGeometry& Geometry = Widget->GetCachedGeometry();
 		return static_cast<float>(FVector2D(Page.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D(Geometry.GetLocalSize()) * Share))).Y);
 	};
-	float Lowest = Height - Side;
+	float Lowest = Height - ScreenEdge;
 	if (bCardOpen && Card->IsVisible()) { Lowest = EdgeOf(Card, 0.f); }
 	else if (SheetArea->IsVisible()) { Lowest = EdgeOf(SheetArea, 0.f); }
 	else if (ModeStack->IsVisible()) { Lowest = EdgeOf(ModeStack, 0.f); }
-	PinLayer->Covered = FMargin(Side, EdgeOf(TopArea, 1.f), Side, FMath::Max(Height - Lowest, 0.f));
+	PinLayer->Covered = FMargin(ScreenEdge, EdgeOf(TopArea, 1.f), ScreenEdge, FMath::Max(Height - Lowest, 0.f));
 }
 
 // ---------------------------------------------------------------------------

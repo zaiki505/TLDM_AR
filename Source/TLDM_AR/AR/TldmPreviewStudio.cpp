@@ -1,9 +1,11 @@
 #include "AR/TldmPreviewStudio.h"
 #include "AR/TldmExhibitActor.h"
 #include "AR/TldmColors.h"
+#include "Core/TldmGameInstance.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -11,10 +13,8 @@
 
 namespace
 {
-	constexpr int32 RenderSize = 640;
+	constexpr int32 RenderSize = 896;
 	constexpr float AutoRotateSpeed = 14.f; // deg/s
-	/** Unlit, so one even colour. It shows as about (83, 114, 154) on screen. */
-	const FLinearColor BackdropColor(0.062f, 0.0885f, 0.15f);
 }
 
 ATldmPreviewStudio::ATldmPreviewStudio()
@@ -31,7 +31,7 @@ ATldmPreviewStudio::ATldmPreviewStudio()
 	Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 	Capture->bCaptureEveryFrame = false;
 	Capture->bCaptureOnMovement = false;
-	// The engine darkens the corners by default. The backdrop must stay one even colour up to the edge of the card.
+	// The engine darkens the corners by default. The picture must run into the page without an edge.
 	Capture->PostProcessSettings.bOverride_VignetteIntensity = true;
 	Capture->PostProcessSettings.VignetteIntensity = 0.f;
 
@@ -57,14 +57,22 @@ void ATldmPreviewStudio::PostInitializeComponents()
 	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Materials/M_TldmBackdrop.M_TldmBackdrop")))
 	{
 		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
-		M->SetVectorParameterValue(TEXT("Color"), BackdropColor);
 		Backdrop->SetMaterial(0, M);
+		BackdropMaterial = M;
 	}
 	Capture->ShowOnlyComponents.Add(Backdrop.Get());
 }
 
 void ATldmPreviewStudio::ShowExhibit(const FTldmExhibit& Exhibit, const FTldmSkin* Skin)
 {
+	// Sky and pennant number in the colours of the current theme. The number is drawn into the picture.
+	UTldmGameInstance* GI = GetWorld()->GetGameInstance<UTldmGameInstance>();
+	UTexture2D* Picture = GI ? GI->GetIcon(FString::Printf(TEXT("hero/%s_%s"), *Exhibit.Id, TldmColors::IsDark() ? TEXT("dark") : TEXT("light"))) : nullptr;
+	if (BackdropMaterial && Picture)
+	{
+		BackdropMaterial->SetTextureParameterValue(TEXT("Picture"), Picture);
+	}
+
 	const FString Key = Exhibit.Id + TEXT("|") + (Skin ? Skin->Id : FString());
 	if (Model && CurrentId == Key)
 	{
@@ -94,10 +102,10 @@ void ATldmPreviewStudio::ShowExhibit(const FTldmExhibit& Exhibit, const FTldmSki
 
 void ATldmPreviewStudio::FrameCamera(ETldmModelKind Kind)
 {
-	// Three-quarter view from slightly above. Longer or wider models need the camera further back.
+	// Three-quarter view from slightly above, aimed over the vehicle so that it stands in the lower half of the picture. Longer or wider models need the camera further back.
 	const bool bShip = Kind == ETldmModelKind::Ship;
 	const bool bPlane = Kind == ETldmModelKind::Plane;
-	const FVector Target(0.f, 0.f, bShip ? 9.f : (bPlane ? 9.f : 10.f));
+	const FVector Target(0.f, 0.f, bShip ? 15.f : (bPlane ? 15.f : 16.f));
 	const float Distance = bShip ? 148.f : (bPlane ? 160.f : 142.f);
 	const FVector ViewDir = FVector(-1.f, 0.f, 0.42f).GetSafeNormal();
 	const FVector CameraLocation = Target + ViewDir * Distance;

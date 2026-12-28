@@ -387,10 +387,10 @@
 		},
 		{
 			"id": "twin-pioneer-fm1064",
-			"name": "Scottish Aviation Twin Pioneer CC Mk1",
+			"name": "Twin Pioneer CC Mk1",
 			"shortName": "Twin Pioneer",
 			"category": "Aviation",
-			"era": "RMAF (TUDM) FM1064 Lang Rajawali, delivered 1962",
+			"era": "Short take-off transport",
 			"role": "Short take-off and landing (STOL) transport for troops, cargo and casualty evacuation",
 			"summary": "The Twin Pioneer is a British STOL transport built by Scottish Aviation at Prestwick. A large high-lift wing with leading-edge slats and Fowler flaps let it operate from short, rough jungle airstrips. FM1064, named Lang Rajawali, was delivered to the Royal Malaysian Air Force on 18 January 1962 and was one of the air force's earliest aircraft. It is preserved on display in Melaka.",
 			"modelKind": "Plane",

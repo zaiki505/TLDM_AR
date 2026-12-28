@@ -7,13 +7,14 @@
 
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 class ATldmExhibitActor;
 
 /**
  * Offscreen turntable studio, parked one kilometre below the AR scene.
- * A scene capture renders only the preview model into a texture, which the
- * Home hero card and the Exhibit Detail page show in a UMG Image.
+ * A scene capture renders only the preview model, in front of a sky picture, into a texture
+ * that the exhibit page shows in a UMG Image.
  */
 UCLASS()
 class TLDM_AR_API ATldmPreviewStudio : public AActor
@@ -30,8 +31,8 @@ public:
 	/** Rebuilds the turntable model when the exhibit or its skin changes. */
 	void ShowExhibit(const FTldmExhibit& Exhibit, const FTldmSkin* Skin = nullptr);
 	void SetCaptureEnabled(bool bEnabled);
-	/** How much wider the camera sees than the model needs, so only plain backdrop reaches the picture's edge. */
-	static constexpr float ViewMargin = 1.4f;
+	/** How much wider the camera sees than the model needs. */
+	static constexpr float ViewMargin = 1.12f;
 	UTextureRenderTarget2D* GetRenderTarget() const { return RenderTarget; }
 
 	void AddYaw(float Delta);
@@ -44,6 +45,7 @@ private:
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
 	UPROPERTY() TObjectPtr<USceneCaptureComponent2D> Capture;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Backdrop;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BackdropMaterial;
 	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> RenderTarget;
 	UPROPERTY() TObjectPtr<ATldmExhibitActor> Model;
 

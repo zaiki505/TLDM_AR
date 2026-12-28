@@ -56,6 +56,14 @@ TSharedRef<SWidget> UTldmTextField::RebuildWidget()
 		+ SOverlay::Slot().VAlign(VAlign_Center)[MyText.ToSharedRef()];
 }
 
+void UTldmTextField::Clear()
+{
+	if (MyText.IsValid())
+	{
+		MyText->SetText(FText::GetEmpty());
+	}
+}
+
 void UTldmTextField::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);

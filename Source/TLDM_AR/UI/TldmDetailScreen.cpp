@@ -1,5 +1,6 @@
 #include "UI/TldmDetailScreen.h"
 #include "UI/TldmTouchPad.h"
+#include "UI/TldmTurnScale.h"
 #include "AR/TldmColors.h"
 #include "AR/TldmPreviewStudio.h"
 #include "Core/TldmPlayerController.h"
@@ -11,6 +12,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
+#include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -19,58 +21,78 @@
 namespace
 {
 	constexpr float ResumeAutoRotateSeconds = 4.f;
+	constexpr float HeroHeight = 372.f;          // dp
+	constexpr float NameScrolledAway = Dp(370.f);
+	constexpr float DragSlop = 12.f;             // movement before a drag counts as turning or scrolling
 }
 
 void UTldmDetailScreen::BuildUI(UCanvasPanel* Root)
 {
 	ATldmPlayerController* PC = GetAppController();
 	const FTldmExhibit* Exhibit = PC ? PC->GetSelectedExhibit() : nullptr;
-
-	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Bone());
-
-	// ---- Header ----------------------------------------------------------------
-	UHorizontalBox* Header = MakeHBox();
-	AddH(Header, MakeGlassButton(MakeIconButton(TEXT("back"), TEXT("Back"), 24, 36.f, TldmColors::Clear(), TldmColors::Heading(), FMargin(24.f, 14.f), 999.f,
-		[PC]() { if (PC) { PC->ShowScreen(ETldmScreen::Collection); } }), 999.f, TldmColors::Bone()));
-	AddV(Column, Header, FMargin(40.f, 24.f, 40.f, 8.f));
-
-	UVerticalBox* Content = MakeScrollContent(Column, FMargin(40.f, 16.f, 40.f, 24.f));
-	if (!Exhibit)
+	const UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr;
+	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Page(), true);
+	if (!Exhibit || !Progress)
 	{
-		AddV(Content, MakeText(TEXT("Exhibit not found."), 28, TldmColors::Ink()));
 		return;
 	}
-
+	UVerticalBox* Content = MakeScrollContent(Column, FMargin(0.f, 0.f, 0.f, Dp(28.f)));
+	Scroll = Cast<UScrollBox>(Content->GetParent());
 	AddV(Content, MakeTurntable());
 
-	// ---- Name ------------------------------------------------------------------------
-	AddV(Content, MakeText(Exhibit->Name, 44, TldmColors::Heading(), true), FMargin(0.f, 28.f, 0.f, 0.f));
-	AddV(Content, MakeText(FString::Printf(TEXT("%s  \u00B7  %s"), *Exhibit->Category, *Exhibit->Era), 22, TldmColors::BrassDark(), true),
-		FMargin(0.f, 6.f, 0.f, 0.f));
+	UVerticalBox* Page = MakeVBox();
+	AddV(Content, Page, FMargin(Dp(20.f), Dp(6.f), Dp(20.f), 0.f));
+	AddV(Page, MakeText(Exhibit->Name, 28.f, TldmColors::Ink(), ETldmFont::Title));
+	AddV(Page, MakeText(FString::Printf(TEXT("%s. Drag the %s to turn it."), *Exhibit->Era, Exhibit->GetWord()), 16.f, TldmColors::Mute()), FMargin(0.f, Dp(2.f), 0.f, Dp(8.f)));
 
-	// ---- Progress and skins (this vehicle only) -----------------------------------------
-	AddV(Content, MakeProgressCard(*Exhibit), FMargin(0.f, 28.f, 0.f, 0.f));
-	AddV(Content, MakeSkinsCard(*Exhibit), FMargin(0.f, 16.f, 0.f, 0.f));
+	// ---- Levels -----------------------------------------------------------------------------
+	const int32 Parts = Exhibit->Hotspots.Num();
+	const int32 Read = FMath::Min(Progress->GetReadCount(Exhibit->Id), Parts);
+	const int32 Correct = Progress->GetCorrectCount(*Exhibit);
+	const int32 Best = Progress->GetBestMissionScore(Exhibit->Id);
+	const int32 MaxScore = FMath::Max(Exhibit->Mission.GetMaxScore(), 1);
+	AddV(Page, MakeLevelRow(ETldmARMode::Explore, TEXT("Explore"),
+		Read >= Parts ? FString::Printf(TEXT("All %d parts read"), Parts) : Read > 0 ? FString::Printf(TEXT("%d of %d parts read"), Read, Parts) : FString(TEXT("Not started yet")),
+		Read, Parts));
+	AddV(Page, MakeLine());
+	AddV(Page, MakeLevelRow(ETldmARMode::Discover, TEXT("Discover"),
+		Progress->GetAnsweredCount(*Exhibit) > 0 ? FString::Printf(TEXT("%d of %d right"), Correct, Parts) : FString(TEXT("Not played yet")), Correct, Parts));
+	AddV(Page, MakeLine());
+	AddV(Page, MakeLevelRow(ETldmARMode::Operate, TEXT("Command"),
+		!Exhibit->Mission.IsValid() ? FString(TEXT("Free drive")) : Best > 0 ? FString::Printf(TEXT("Best %d of %d"), Best, MaxScore) : FString(TEXT("Not played yet")),
+		Best > 0 ? FMath::Clamp(FMath::FloorToInt(5.f * Best / MaxScore), 1, 5) : 0, 5));
 
-	// ---- About this vehicle: role, service record and the parts the app covers -----------
-	AddV(Content, MakeText(TEXT("About"), 30, TldmColors::Heading(), true), FMargin(0.f, 32.f, 0.f, 10.f));
-	AddV(Content, MakeText(Exhibit->Role, 24, TldmColors::Ink(), true));
-	AddV(Content, MakeText(Exhibit->Summary, 23, TldmColors::Muted()), FMargin(0.f, 10.f, 0.f, 0.f));
-	TArray<FString> PartNames;
-	for (const FTldmHotspot& Spot : Exhibit->Hotspots)
-	{
-		PartNames.Add(Spot.Title);
-	}
-	if (PartNames.Num() > 0)
-	{
-		AddV(Content, MakeText(FString::Printf(TEXT("Parts to discover in AR: %s."), *FString::Join(PartNames, TEXT(", "))), 21, TldmColors::Muted()),
-			FMargin(0.f, 12.f, 0.f, 0.f));
-	}
+	// ---- Skins --------------------------------------------------------------------------------
+	UHorizontalBox* SkinHead = MakeHBox();
+	AddH(SkinHead, MakeText(TEXT("Skins"), 24.f, TldmColors::Ink(), ETldmFont::Title, false), FMargin(0.f), true, VAlign_Bottom);
+	AddH(SkinHead, MakeText(FString::Printf(TEXT("%s pts"), *FText::AsNumber(Progress->GetExhibitPoints(Exhibit->Id)).ToString()), 22.f, TldmColors::Accent(), ETldmFont::Title, false),
+		FMargin(0.f), false, VAlign_Bottom);
+	AddV(Page, SkinHead, FMargin(0.f, Dp(26.f), 0.f, 0.f));
+	AddV(Page, MakeText(FString::Printf(TEXT("Points from this %s unlock its skins."), Exhibit->GetWord()), 16.f, TldmColors::Mute()), FMargin(0.f, Dp(2.f), 0.f, Dp(14.f)));
+	SkinArea = MakeVBox();
+	AddV(Page, SkinArea);
+	RebuildSkins();
 
-	// ---- Sticky action -------------------------------------------------------------
-	AddV(Column, MakeBox(TldmColors::Bone(), 0.f, FMargin(40.f, 16.f, 40.f, 24.f),
-		MakeSizeBox(MakeGlassButton(MakeIconButton(TEXT("ar"), TEXT("Explore in AR"), 30, 48.f, TldmColors::Clear(), TldmColors::White(), FMargin(0.f), 28.f,
-			[PC]() { if (PC) { PC->LaunchAR(); } }), 28.f, TldmColors::Bone(), BrassGlass()), 0.f, 112.f)));
+	// ---- Story ----------------------------------------------------------------------------------
+	AddV(Page, MakeText(FString::Printf(TEXT("About this %s"), Exhibit->GetWord()), 24.f, TldmColors::Ink(), ETldmFont::Title), FMargin(0.f, Dp(26.f), 0.f, Dp(6.f)));
+	AddV(Page, MakeText(Exhibit->Summary, 17.f, TldmColors::Ink()));
+
+	// ---- Always in reach ---------------------------------------------------------------------------
+	AddV(Column, MakeLine());
+	AddV(Column, MakeBox(TldmColors::Page(), 0.f, FMargin(Dp(20.f), Dp(12.f), Dp(20.f), Dp(18.f)),
+		MakeSafe(MakeMainButton(TEXT("ar"), TEXT("Start in AR"), [PC]() { PC->LaunchAR(); }), false, true)));
+
+	UOverlay* TitleRow = MakeOverlay();
+	AddToOverlay(TitleRow, MakeText(Exhibit->GetShortName(), 20.f, TldmColors::Ink(), ETldmFont::Title, false), HAlign_Left, VAlign_Center, FMargin(Dp(76.f), 0.f, Dp(20.f), 0.f));
+	SmallTitle = MakeBox(TldmColors::Page(), 0.f, FMargin(0.f), MakeSafe(MakeSizeBox(TitleRow, 0.f, Dp(64.f)), true, false));
+	SmallTitle->SetVisibility(ESlateVisibility::HitTestInvisible);
+	SmallTitle->SetRenderOpacity(0.f);
+	AddToCanvas(Root, SmallTitle, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(0.f), FVector2D::ZeroVector, true);
+
+	UOverlay* Corner = MakeOverlay();
+	Corner->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	AddToOverlay(Corner, MakeBackButton(TldmColors::SkyA(), [PC]() { PC->GoBack(); }), HAlign_Left, VAlign_Top, FMargin(Dp(16.f), Dp(8.f), 0.f, 0.f));
+	AddToCanvas(Root, MakeSafe(Corner, true, false), FAnchors(0.f, 0.f), FMargin(0.f), FVector2D::ZeroVector, true);
 }
 
 UWidget* UTldmDetailScreen::MakeTurntable()
@@ -78,34 +100,58 @@ UWidget* UTldmDetailScreen::MakeTurntable()
 	ATldmPlayerController* PC = GetAppController();
 	ATldmPreviewStudio* Studio = PC ? PC->GetStudio() : nullptr;
 
-	UOverlay* Stage = MakeOverlay();
-	AddToOverlay(Stage, MakeBox(TldmColors::Navy(), 32.f, FMargin(0.f)), HAlign_Fill, VAlign_Fill);
-
+	UCanvasPanel* Stage = MakeScenery();
 	if (Studio && Studio->GetRenderTarget())
 	{
-		UImage* Preview = MakeCardPicture(Studio->GetRenderTarget(), 560.f, 600.f * ATldmPreviewStudio::ViewMargin, 244.f, 32.f);
-		AddToOverlay(Stage, Preview, HAlign_Fill, VAlign_Fill);
+		// The studio's picture already holds the sky and the large number behind the vehicle.
+		UImage* Preview = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+		FSlateBrush Brush;
+		Brush.SetResourceObject(Studio->GetRenderTarget());
+		Brush.ImageSize = FVector2D(Dp(HeroHeight), Dp(HeroHeight));
+		Preview->SetBrush(Brush);
+		AddToCanvas(Stage, Preview, FAnchors(0.5f, 0.f), FMargin(0.f, 0.f, Dp(HeroHeight), Dp(HeroHeight)), FVector2D(0.5f, 0.f));
 	}
-
-	AddToOverlay(Stage, MakeText(TEXT("Drag to turn"), 20, TldmColors::White(0.8f), false, false), HAlign_Center, VAlign_Bottom, FMargin(24.f));
+	TurnScale = CreateWidget<UTldmTurnScale>(this, UTldmTurnScale::StaticClass());
+	AddToCanvas(Stage, TurnScale, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(0.f, Dp(320.f), 0.f, Dp(50.f)));
 
 	UTldmTouchPad* Pad = MakeTouchPad();
-	Pad->OnPad = [this, Studio](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
+	TWeakObjectPtr<UTldmTouchPad> WeakPad(Pad);
+	Pad->OnPad = [this, Studio, WeakPad](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
 	{
-		if (!Studio)
+		if (!Studio || !Scroll || !WeakPad.IsValid())
 		{
 			return;
 		}
+		// Measured on the screen, because the turntable itself moves along when the page scrolls.
+		const FGeometry& Geometry = WeakPad->GetCachedGeometry();
+		const FVector2D Finger = FVector2D(Geometry.LocalToAbsolute(Local)) / FMath::Max(static_cast<float>(Geometry.GetAccumulatedLayoutTransform().GetScale()), 0.01f);
+		const FVector2D Travel = Finger - DragStart;
 		switch (Event)
 		{
 		case ETldmPadEvent::Pressed:
 			bDragging = true;
-			LastDragX = static_cast<float>(Local.X);
+			bTurning = false;
+			bScrolling = false;
+			DragStart = Finger;
+			DragScroll = Scroll->GetScrollOffset();
 			Studio->SetAutoRotate(false);
 			break;
 		case ETldmPadEvent::Moved:
-			Studio->AddYaw(-(static_cast<float>(Local.X) - LastDragX) / FMath::Max(1.f, static_cast<float>(Size.X)) * 360.f);
-			LastDragX = static_cast<float>(Local.X);
+			if (!bTurning && !bScrolling && Travel.Size() > DragSlop)
+			{
+				bTurning = FMath::Abs(Travel.X) >= FMath::Abs(Travel.Y);
+				bScrolling = !bTurning;
+				LastDragX = static_cast<float>(Finger.X);
+			}
+			if (bTurning)
+			{
+				Studio->AddYaw(-(static_cast<float>(Finger.X) - LastDragX) / FMath::Max(1.f, static_cast<float>(Size.X)) * 180.f);
+				LastDragX = static_cast<float>(Finger.X);
+			}
+			else if (bScrolling)
+			{
+				Scroll->SetScrollOffset(FMath::Clamp(DragScroll - static_cast<float>(Travel.Y), 0.f, FMath::Max(Scroll->GetScrollOffsetOfEnd(), 0.f)));
+			}
 			break;
 		case ETldmPadEvent::Released:
 			bDragging = false;
@@ -113,129 +159,84 @@ UWidget* UTldmDetailScreen::MakeTurntable()
 			break;
 		}
 	};
-	AddToOverlay(Stage, Pad, HAlign_Fill, VAlign_Fill);
-
-	return MakeSizeBox(Stage, 0.f, 560.f);
+	AddToCanvas(Stage, Pad, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+	return MakeSizeBox(Stage, 0.f, Dp(HeroHeight));
 }
 
-UWidget* UTldmDetailScreen::MakeProgressCard(const FTldmExhibit& Exhibit)
+UWidget* UTldmDetailScreen::MakeLevelRow(ETldmARMode Level, const FString& Title, const FString& Status, int32 Done, int32 Total)
 {
 	ATldmPlayerController* PC = GetAppController();
-	const UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr;
-	UVerticalBox* Box = MakeVBox();
-	if (!Progress)
+	UHorizontalBox* Line = MakeHBox();
+	AddH(Line, MakeText(Title, 16.5f, TldmColors::Ink(), ETldmFont::TextBold, false), FMargin(0.f), true);
+	AddH(Line, MakeText(Status, 15.f, TldmColors::Mute(), ETldmFont::Text, false));
+	UVerticalBox* Words = MakeVBox();
+	AddV(Words, Line);
+	AddV(Words, MakeTicks(Done, Total, TldmColors::Accent(), TldmColors::Line()), FMargin(0.f, Dp(5.f), 0.f, 0.f));
+
+	UHorizontalBox* Row = MakeHBox();
+	AddH(Row, MakeSizeBox(MakeText(FString::FromInt(static_cast<int32>(Level) + 1), 28.f, TldmColors::Accent(), ETldmFont::Title, false), Dp(18.f), 0.f));
+	AddH(Row, Words, FMargin(Dp(14.f), 0.f, Dp(10.f), 0.f), true);
+	if (UImage* Arrow = MakeIcon(TEXT("next"), Dp(26.f), TldmColors::Mute()))
 	{
-		return Box;
+		AddH(Row, Arrow, FMargin(0.f, 0.f, Dp(-6.f), 0.f));
 	}
-
-	// Title row: this vehicle's own points. Each vehicle has its own pool.
-	UHorizontalBox* Title = MakeHBox();
-	AddH(Title, MakeText(TEXT("Your progress"), 26, TldmColors::Heading(), true, false), FMargin(0.f), true);
-	AddH(Title, MakeChip(FString::Printf(TEXT("%d PTS"), Progress->GetExhibitPoints(Exhibit.Id)), TldmColors::Brass(), TldmColors::White()));
-	AddV(Box, Title, FMargin(0.f, 0.f, 0.f, 16.f));
-
-	// One small column per level.
-	auto AddStat = [this](UHorizontalBox* Row, const FString& Level, const FString& Value, bool bDone)
-	{
-		UVerticalBox* Cell = MakeVBox();
-		AddV(Cell, MakeText(Level, 18, TldmColors::Muted(), true, false));
-		AddV(Cell, MakeText(Value, 22, bDone ? TldmColors::BrassDark() : TldmColors::Heading(), true, false), FMargin(0.f, 4.f, 0.f, 0.f));
-		AddH(Row, Cell, FMargin(0.f, 0.f, 12.f, 0.f), true, VAlign_Top);
-	};
-
-	const int32 Parts = Exhibit.Hotspots.Num();
-	const int32 Read = Progress->GetReadCount(Exhibit.Id);
-	const int32 Correct = Progress->GetCorrectCount(Exhibit);
-	const int32 Best = Progress->GetBestMissionScore(Exhibit.Id);
-
-	UHorizontalBox* Stats = MakeHBox();
-	AddStat(Stats, TEXT("1 EXPLORE"), FString::Printf(TEXT("%d / %d read"), Read, Parts), Progress->IsExploreDone(Exhibit.Id));
-	AddStat(Stats, TEXT("2 DISCOVER"), FString::Printf(TEXT("%d / %d right"), Correct, Parts), Parts > 0 && Correct >= Parts);
-	AddStat(Stats, TEXT("3 COMMAND"), Exhibit.Mission.IsValid() ? (Best > 0 ? FString::Printf(TEXT("Best %d"), Best) : FString(TEXT("Not played")))
-		: FString(TEXT("Free drive")), Best > 0);
-	AddV(Box, Stats);
-	return MakeBox(TldmColors::Paper(), 22.f, FMargin(28.f, 24.f), Box);
+	return MakeSizeBox(MakeButton(Row, TldmColors::Clear(), 0.f, FMargin(0.f), [PC, Level]() { PC->LaunchAR(Level); }), 0.f, Dp(64.f));
 }
 
-UWidget* UTldmDetailScreen::MakeSkinsCard(const FTldmExhibit& Exhibit)
+void UTldmDetailScreen::RebuildSkins()
 {
 	ATldmPlayerController* PC = GetAppController();
-	const UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr;
-	UVerticalBox* Box = MakeVBox();
-	if (!Progress || Progress->GetSkins().Num() == 0)
+	const FTldmExhibit* Exhibit = PC->GetSelectedExhibit();
+	const UTldmProgressSubsystem* Progress = PC->GetProgress();
+	const FTldmSkin* Selected = Progress->GetSelectedSkin(Exhibit->Id);
+	const TArray<FTldmSkin>& Skins = Progress->GetSkins();
+	SkinArea->ClearChildren();
+	UHorizontalBox* Row = nullptr;
+	for (int32 i = 0; i < Skins.Num(); ++i)
 	{
-		AddV(Box, MakeText(TEXT("No skins listed in Exhibits.json."), 21, TldmColors::Muted()));
-		return MakeBox(TldmColors::Paper(), 22.f, FMargin(28.f, 24.f), Box);
-	}
-
-	const FTldmSkin* Selected = Progress->GetSelectedSkin(Exhibit.Id);
-	const int32 Points = Progress->GetExhibitPoints(Exhibit.Id);
-	AddV(Box, MakeText(TEXT("Skins"), 26, TldmColors::Heading(), true, false));
-	AddV(Box, MakeText(FString::Printf(TEXT("Unlocked with %s points from Discover and Command. You can also switch skins in AR."), *Exhibit.ShortName),
-		19, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 16.f));
-
-	for (const FTldmSkin& Skin : Progress->GetSkins())
-	{
-		const bool bUnlocked = Progress->IsSkinUnlocked(Exhibit.Id, Skin);
+		const FTldmSkin& Skin = Skins[i];
+		const bool bUnlocked = Progress->IsSkinUnlocked(Exhibit->Id, Skin);
 		const bool bChosen = Selected && Selected->Id == Skin.Id;
-
-		FLinearColor Primary = TldmColors::Line();
-		FLinearColor Secondary = TldmColors::Line();
-		Skin.GetPrimary(Primary);
-		Skin.GetSecondary(Secondary);
-		if (!bUnlocked)
+		if (i % 2 == 0)
 		{
-			// Locked skins are greyed out: the swatch loses its colour and the whole row fades.
-			const float PrimaryGrey = Primary.GetLuminance();
-			const float SecondaryGrey = Secondary.GetLuminance();
-			Primary = FLinearColor(PrimaryGrey, PrimaryGrey, PrimaryGrey, 1.f);
-			Secondary = FLinearColor(SecondaryGrey, SecondaryGrey, SecondaryGrey, 1.f);
+			Row = MakeHBox();
+			AddV(SkinArea, Row, FMargin(0.f, i > 0 ? Dp(12.f) : 0.f, 0.f, 0.f));
 		}
-		UHorizontalBox* Swatch = MakeHBox();
-		AddH(Swatch, MakeSizeBox(MakeBox(Primary, 10.f, FMargin(0.f)), 34.f, 52.f));
-		AddH(Swatch, MakeSizeBox(MakeBox(Secondary, 10.f, FMargin(0.f)), 18.f, 52.f), FMargin(4.f, 0.f, 0.f, 0.f));
 
-		UVerticalBox* Text = MakeVBox();
-		AddV(Text, MakeText(Skin.Name, 24, bUnlocked ? TldmColors::Heading() : TldmColors::Muted(), true, false));
-		const FString Status = bChosen ? FString(TEXT("In use"))
-			: (bUnlocked ? FString(TEXT("Tap to use")) : FString::Printf(TEXT("Locked  \u00B7  %d more points"), Skin.Points - Points));
-		AddV(Text, MakeText(Status, 19, bChosen ? TldmColors::BrassDark() : TldmColors::Muted(), bChosen, false));
-
-		UHorizontalBox* Row = MakeHBox();
-		AddH(Row, Swatch);
-		AddH(Row, Text, FMargin(20.f, 0.f, 0.f, 0.f), true);
-
-		UWidget* Item = MakeOutlineBox(bChosen ? TldmColors::BrassTint() : TldmColors::Clear(), bChosen ? TldmColors::Brass() : TldmColors::Line(),
-			18.f, FMargin(18.f, 14.f), Row);
-		if (!bUnlocked)
+		UCanvasPanel* Card = MakeScenery();
+		AddToCanvas(Card, MakeOutlineBox(TldmColors::Plate(), bChosen ? TldmColors::Brass() : TldmColors::Line(), Dp(16.f), FMargin(0.f), nullptr, Dp(bChosen ? 3.f : 1.5f)),
+			FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+		if (UImage* Picture = MakePicture(FString::Printf(TEXT("vehicles/%s_%s_above"), *Exhibit->Id, *Skin.Id), Dp(172.f),
+			bUnlocked ? FLinearColor::White : FLinearColor(0.6f, 0.65f, 0.7f, 0.45f)))
 		{
-			Item->SetRenderOpacity(0.45f);
+			Place(Card, Picture, -10.f, -8.f);
 		}
+		UVerticalBox* Words = MakeVBox();
+		AddV(Words, MakeText(Skin.Name, 15.f, TldmColors::Ink(), ETldmFont::TextBold, false));
+		AddV(Words, MakeText(bChosen ? FString(TEXT("In use")) : bUnlocked ? FString(TEXT("Tap to use"))
+			: FString::Printf(TEXT("%d points to go"), Skin.Points - Progress->GetExhibitPoints(Exhibit->Id)), 13.5f, TldmColors::Mute(), ETldmFont::Text, false));
+		AddToCanvas(Card, Words, FAnchors(0.f, 1.f), FMargin(Dp(12.f), Dp(-8.f), 0.f, 0.f), FVector2D(0.f, 1.f), true);
+
+		UWidget* Item = MakeSizeBox(Card, 0.f, Dp(124.f));
 		if (bUnlocked && !bChosen)
 		{
 			const FString SkinId = Skin.Id;
-			Item = MakeButton(Item, TldmColors::Clear(), 18.f, FMargin(0.f),
-				[PC, SkinId]()
-				{
-					if (PC)
-					{
-						PC->SelectSkin(SkinId);
-						PC->ShowScreen(ETldmScreen::Detail, ETldmTransition::None); // redraw the selection
-					}
-				});
+			Item = MakeButton(Item, TldmColors::Clear(), Dp(16.f), FMargin(0.f), [this, PC, SkinId]()
+			{
+				PC->SelectSkin(SkinId);
+				RebuildSkins();
+			});
 		}
-		AddV(Box, Item, FMargin(0.f, 0.f, 0.f, 12.f));
+		AddH(Row, Item, FMargin(i % 2 ? Dp(12.f) : 0.f, 0.f, 0.f, 0.f), true);
 	}
-	return MakeBox(TldmColors::Paper(), 22.f, FMargin(28.f, 24.f), Box);
 }
 
 void UTldmDetailScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-
-	ATldmPlayerController* PC = GetAppController();
+	const ATldmPlayerController* PC = GetAppController();
 	ATldmPreviewStudio* Studio = PC ? PC->GetStudio() : nullptr;
-	if (!Studio)
+	if (!Studio || !Scroll)
 	{
 		return;
 	}
@@ -248,4 +249,6 @@ void UTldmDetailScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 			Studio->SetAutoRotate(true);
 		}
 	}
+	TurnScale->Yaw = Studio->GetYaw();
+	SmallTitle->SetRenderOpacity(FMath::FInterpTo(SmallTitle->GetRenderOpacity(), Scroll->GetScrollOffset() > NameScrolledAway ? 1.f : 0.f, InDeltaTime, 14.f));
 }

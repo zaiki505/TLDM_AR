@@ -5,9 +5,8 @@
 #include "TldmHomeScreen.generated.h"
 
 /**
- * Museum Welcome page.
- * Order follows what a visitor needs first: where am I (header), what can I do (hero + one primary action),
- * what is here (fleet strip), how does it work (three short steps).
+ * First page: one vehicle on its waterline (or its deck), and below it everything the thumb needs.
+ * Start in AR is the main action. The three pictures at the bottom choose another vehicle without leaving the page.
  */
 UCLASS()
 class TLDM_AR_API UTldmHomeScreen : public UTldmScreen
@@ -19,14 +18,13 @@ protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
-	/** Shows the "update available" card when the GitHub check finds a newer release. */
-	void RefreshUpdateBanner();
+	/** Draws the page for the chosen vehicle. bArriving lets the vehicle slide in. */
+	void Rebuild(bool bArriving);
+	UWidget* MakeUpdateBar();
+	UWidget* MakePicker();
+	bool IsUpdateWaiting() const;
 
-	UWidget* MakeHeader();
-	UWidget* MakeHeroCard(int32 FeaturedIndex);
-	UWidget* MakeFleetStrip();
-	UWidget* MakeFleetCard(int32 Index, const FTldmExhibit& Exhibit);
-
-	UPROPERTY() TObjectPtr<UVerticalBox> BannerSlot;
+	UPROPERTY() TObjectPtr<UCanvasPanel> Scenery;     // the whole screen
+	UPROPERTY() TObjectPtr<UCanvasPanel> Front;       // inside the safe area
 	int32 SeenUpdateRevision = -1;
 };

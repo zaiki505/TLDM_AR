@@ -14,7 +14,7 @@ Each vehicle has its own points pool. Points from Level 2 and Level 3 on a vehic
 
 ## Level 1: Explore
 
-Brass pins are visible on the model. Tapping a pin opens the interpretive card, plays the part animation and counts the hotspot as read. The arrows on the card step through every hotspot. A checklist on the HUD ticks off four steps: place the model, pinch to resize (12 % change or more), rotate (30 degrees or more in total) and read all five hotspots. In the virtual scene the model is placed automatically, so that step is already ticked. When all four are done the cue plays and the panel suggests Discover. Nothing is locked or unlocked, and the visitor cannot fail this level. Read hotspots are saved, so a returning visitor keeps them.
+Gold pins stand on stalks over the parts. Tapping a pin opens the interpretive card, plays the part animation and counts the hotspot as read. The arrows on the card step through every hotspot. The line at the top counts the parts read. When all five are read the cue plays and a panel suggests Discover. Nothing is locked or unlocked, and the visitor cannot fail this level. Read hotspots are saved, so a returning visitor keeps them.
 
 ### Moving the model (Explore and Discover)
 
@@ -26,10 +26,10 @@ Brass pins are visible on the model. Tapping a pin opens the interpretive card, 
 
 ## Level 2: Discover
 
-The pins are hidden. Each round asks for every hotspot once, in a random order. The panel names one part, for example "Tap the Radar Mast". The visitor turns the model as needed and taps that part from memory. The nearest part within 16 % of the screen width counts as the tap.
+The pins are hidden, and a round starts when the visitor taps **Start**. Each round asks for every hotspot once, in a random order. The line at the top names one part, for example "Tap the Radar Mast". The visitor turns the model as needed and taps that part from memory. The nearest part within 16 % of the screen width counts as the tap.
 
 - Found on the first tap: +50 points (`findPoints` in the quiz, default 50). The part animation plays and the card opens with the part's question.
-- A wrong tap costs nothing. The panel names the part that was tapped and gives a tip. The first tip gives the general area (towards the bow or nose, the middle, the stern or tail, or high up). The second tip gives the direction from the tapped part. After the third miss the brass pin of the right part appears. A find after a miss earns no find points but the question still counts in full.
+- A wrong tap costs nothing. A ring marks it, and a line names the part that was tapped and gives a tip. The first tip gives the general area (towards the bow or nose, the middle, the stern or tail, or high up). The second tip gives the direction from the tapped part. After the third miss the gold pin of the right part appears. A find after a miss earns no find points but the question still counts in full.
 - **Skip** moves to the next part. Closing the card also moves on.
 - The card text stays hidden until the question is answered, since it would give the answer away.
 
@@ -55,11 +55,11 @@ Only one part animation runs at a time, to protect the 30 FPS target.
 
 ## Level 3: Command
 
-Command is the v1.2.0 Operate mode with a mission card on top. **Start mission** re-centres the vehicle, shows the markers and starts the timer. The active marker turns cyan. Finished markers disappear. **Free drive** hides the card for normal driving.
+Command opens with a briefing: the goal, the time limit, the points and the best score so far. **Start mission** re-centres the vehicle, shows the markers and starts the timer. The active marker is gold. Finished markers disappear. **Drive freely** leaves the mission aside, and **Start mission** then stays at the top of the screen.
 
 **Driving area.** The vehicle may drive anywhere in view. About 10% of the screen width past any screen edge, it turns back towards the start point, or towards the middle of the screen when the start point is out of view. It cannot go further out than 18% of the screen width past an edge, or 3 m from the start; the turn back starts at about 2.5 m. Without a camera view (the exhibit page preview) the old 110 cm circle applies.
 
-**Mission zoom.** When a mission starts, the view zooms out until the start point and every marker sit in the clear part of the screen, between the mission card and the throttle and helm. With the camera on, the model shrinks around its base, down to 0.25x at most. If even that is not enough, a message asks the visitor to aim the camera at the model. With the camera off, the virtual camera moves back along its line of sight instead, so the deck, runway and sea stay in proportion. When the mission ends or is stopped, or the visitor leaves Command, the size or camera position from before the mission comes back, and the vehicle drives itself back to its start point so it is in view, in 2 seconds at most. The view waits until it arrives, then zooms back in. Leaving Command after free driving does the same. Touching the throttle or helm on the way takes back control.
+**Mission zoom.** When a mission starts, the view zooms out until the start point and every marker sit in the clear part of the screen, between the mission line and the throttle and helm. With the camera on, the model shrinks around its base, down to 0.25x at most. If even that is not enough, a message asks the visitor to aim the camera at the model. With the camera off, the virtual camera moves back along its line of sight instead, so the deck, runway and sea stay in proportion. When the mission ends or is stopped, or the visitor leaves Command, the size or camera position from before the mission comes back, and the vehicle drives itself back to its start point so it is in view, in 2 seconds at most. The view waits until it arrives, then zooms back in. Leaving Command after free driving does the same. Touching the throttle or helm on the way takes back control.
 
 Score = `points` + `timeBonus` x (time left / time limit). The best score per exhibit is kept.
 
@@ -95,11 +95,11 @@ Skins are listed once in `Exhibits.json` under `skins` and offered on every exhi
 - `primary` recolours the hull or body, `secondary` the superstructure, torpedo or cheatline. Markings, glass, tyres and engines keep their own colours.
 - `camouflage` (0 to 1) mixes both colours in a camouflage pattern. `metallic` (0 to 1) makes the paint look like metal.
 - `materials` can name a different material for one exhibit id. It then replaces the vehicle's own material for that skin.
-- Visitors choose a skin on the exhibit page, which also previews it on the turntable, or tap the Skin button in AR to switch to the next unlocked skin on the placed model.
+- Visitors choose a skin on the exhibit page, which also previews it on the turntable, or open **Tools > Skin** in AR.
 
 ## Saved progress
 
-Progress is saved on the phone (save slot `TldmProgress`) with `UTldmProgressSubsystem` in `Source/TLDM_AR/Core/TldmProgress.cpp`. The app stays offline. The AR Reset button never clears progress. **About > Settings > Reset progress** (two taps) clears it, for example between museum demo sessions.
+Progress is saved on the phone (save slot `TldmProgress`) with `UTldmProgressSubsystem` in `Source/TLDM_AR/Core/TldmProgress.cpp`. The app stays offline. The AR Reset button never clears progress. **About > Settings > Clear all progress** (two taps) clears it, for example between museum demo sessions.
 
 ## Code map
 
@@ -108,9 +108,10 @@ Progress is saved on the phone (save slot `TldmProgress`) with `UTldmProgressSub
 | `Core/TldmTypes.h` | Level enum, quiz, mission and skin data |
 | `Core/TldmProgress.*` | Level manager: read hotspots, finds, answers, points, skins, save file |
 | `Core/TldmMission.*` | Runs a timed mission and scores it |
-| `Core/TldmPlayerController.cpp` | Level switching, turning, drift prompt, Level 1 checklist, Level 2 rounds and tips, quiz answers, mission events and sounds |
+| `Core/TldmPlayerController.cpp` | Level switching, turning, drift prompt, Level 2 rounds and tips, quiz answers, mission events and sounds |
 | `AR/TldmExhibitActor.cpp` | Hidden pins, part animations, mission markers, skin colours |
-| `UI/TldmARScreen.cpp` | Level tabs, checklist, part prompt and tips, quiz card, drift card, mission card, points chip |
-| `UI/TldmDetailScreen.cpp` | This vehicle's progress, points and skin picker on the exhibit page |
-| `UI/TldmAboutScreen.cpp` | About main page and its sub pages: Your profile, How to play, Settings, Team and course |
+| `UI/TldmARScreen.cpp` | Everything on the AR page: top line, part card and question, bottom panels, throttle and helm, level switch, tools |
+| `UI/TldmPinLayer.cpp` | The gold pins, drawn on the screen so they keep a finger's width between them |
+| `UI/TldmDetailScreen.cpp` | Exhibit page: turntable, the three levels, skins |
+| `UI/TldmAboutScreen.cpp` | About main page and its sub pages: Your progress, How to play, Settings, Team and course |
 | `Core/TldmGameInstance.cpp` | Sound cues and music (see [AUDIO.md](AUDIO.md)) |

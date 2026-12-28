@@ -25,6 +25,9 @@ public:
 	void Setup(const FText& InHint, float InPx, const FLinearColor& InTextColor, const FLinearColor& InHintColor,
 		const FLinearColor& InCaretColor, const FLinearColor& InSelectionColor);
 
+	/** Empties the field. OnChanged is called, as if the visitor had deleted the text. */
+	void Clear();
+
 	TFunction<void(const FText&)> OnChanged;
 
 protected:

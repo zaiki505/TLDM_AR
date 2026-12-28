@@ -58,6 +58,13 @@ private:
 		None, Scan, Ready, Unsupported, Drift, Skins, ExploreDone, DiscoverStart, RoundDone, Briefing, Won, Lost
 	};
 
+	/** A value on a sheet with a small label under it. */
+	struct FStat
+	{
+		FString Value;
+		FString Label;
+	};
+
 	/** Live buttons for the vehicle's actions, in the tools or beside the helm. */
 	struct FActionButton
 	{
@@ -96,7 +103,7 @@ private:
 	UWidget* MakeSheetTitle(const FString& Title);
 	UWidget* MakeSheetText(const FString& Text);
 	/** A row of values with a small label under each. */
-	UWidget* MakeStats(const TArray<TPair<FString, FString>>& Stats);
+	UWidget* MakeStats(const TArray<FStat>& Stats);
 	/** "Camouflage skin unlocked" with its picture. Null if no skin was unlocked. */
 	UWidget* MakePrize();
 	/** One of the vehicle's actions, or a tool: icon above a small label. Lit while it is on. */

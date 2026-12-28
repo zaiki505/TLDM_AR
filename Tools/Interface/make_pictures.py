@@ -6,7 +6,7 @@
   ui/shadow     soft round shadow under an aircraft
   ui/ring       the helm's ring
   ui/arc        seven degrees of the same ring, at the top. The helm shows one turned copy per six degrees.
-  ui/miss       thin ring where a wrong tap landed
+  ui/name       TLDM AR in large letters, for the launch page
   tools         icon of the Tools button
   hero/*        sky and pennant number behind the turntable, light and dark, one per vehicle
 
@@ -56,7 +56,12 @@ def ring(radius, width, start=0, end=360):
     return m.resize((312, 312), Image.LANCZOS)
 save(white(ring(58, 12)), "ui/ring")
 save(white(ring(58, 12, -90 - 3.5, -90 + 3.5)), "ui/arc")
-save(white(ring(70, 9).resize((156, 156), Image.LANCZOS)), "ui/miss")
+
+# 360 x 300 dp at 3 pixels per dp. Two lines of 150 dp, 14 dp from the left.
+m = Image.new("L", (1080, 900), 0)
+for i, word in enumerate(("TLDM", "AR")):
+    ImageDraw.Draw(m).text((14 * 3, (150 * i + 150 * .87) * 3), word, font=ImageFont.truetype(NUMBER, 450), fill=255, anchor="ls")
+save(white(m), "ui/name")
 
 # Two lines with a knob each.
 m = Image.new("L", (96 * S, 96 * S), 0)

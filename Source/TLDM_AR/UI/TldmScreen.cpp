@@ -1065,6 +1065,15 @@ UHorizontalBoxSlot* UTldmScreen::AddH(UHorizontalBox* Box, UWidget* Child, const
 	return NewSlot;
 }
 
+UHorizontalBoxSlot* UTldmScreen::AddShare(UHorizontalBox* Box, UWidget* Child, float Share, const FMargin& InPadding)
+{
+	UHorizontalBoxSlot* NewSlot = AddH(Box, Child, InPadding, true);
+	FSlateChildSize Size(ESlateSizeRule::Fill);
+	Size.Value = Share;
+	NewSlot->SetSize(Size);
+	return NewSlot;
+}
+
 UCanvasPanelSlot* UTldmScreen::AddToCanvas(UCanvasPanel* Canvas, UWidget* Child, const FAnchors& Anchors, const FMargin& Offsets,
 	const FVector2D& Alignment, bool bAutoSize)
 {
@@ -1098,11 +1107,18 @@ void UTldmScreen::AddToOverlay(UOverlay* Overlay, UWidget* Child, EHorizontalAli
 // Page scaffolding
 // ---------------------------------------------------------------------------
 
-UVerticalBox* UTldmScreen::MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background)
+UVerticalBox* UTldmScreen::MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background, bool bFullScreen)
 {
 	PageColor = Background;
 	UBorder* BackgroundBox = MakeBox(Background, 0.f, FMargin(0.f));
 	AddToCanvas(Root, BackgroundBox, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+
+	if (bFullScreen)
+	{
+		UVerticalBox* Full = MakeVBox();
+		AddToCanvas(Root, Full, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+		return Full;
+	}
 
 	// Safe zone keeps content clear of notches, punch-hole cameras and gesture bars.
 	USafeZone* Safe = WidgetTree->ConstructWidget<USafeZone>(USafeZone::StaticClass());
@@ -1111,6 +1127,22 @@ UVerticalBox* UTldmScreen::MakePageColumn(UCanvasPanel* Root, const FLinearColor
 	UVerticalBox* Column = MakeVBox();
 	Safe->AddChild(Column);
 	return Column;
+}
+
+UWidget* UTldmScreen::MakeSafe(UWidget* Content, bool bTop, bool bBottom)
+{
+	USafeZone* Safe = WidgetTree->ConstructWidget<USafeZone>(USafeZone::StaticClass());
+	Safe->SetSidesToPad(false, false, bTop, bBottom);
+	Safe->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	Safe->AddChild(Content);
+	return Safe;
+}
+
+UCanvasPanel* UTldmScreen::MakeScenery()
+{
+	UCanvasPanel* Canvas = MakeCanvas();
+	Canvas->SetClipping(EWidgetClipping::ClipToBounds);
+	return Canvas;
 }
 
 UVerticalBox* UTldmScreen::MakeScrollContent(UVerticalBox* Column, const FMargin& InPadding)

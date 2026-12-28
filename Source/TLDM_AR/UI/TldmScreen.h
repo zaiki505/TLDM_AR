@@ -219,6 +219,8 @@ protected:
 		EHorizontalAlignment HAlign = HAlign_Fill, bool bFill = false);
 	UHorizontalBoxSlot* AddH(UHorizontalBox* Box, UWidget* Child, const FMargin& InPadding = FMargin(0.f),
 		bool bFill = false, EVerticalAlignment VAlign = VAlign_Center);
+	/** Adds a child that takes a share of the free width. */
+	UHorizontalBoxSlot* AddShare(UHorizontalBox* Box, UWidget* Child, float Share, const FMargin& InPadding = FMargin(0.f));
 	UCanvasPanelSlot* AddToCanvas(UCanvasPanel* Canvas, UWidget* Child, const FAnchors& Anchors, const FMargin& Offsets,
 		const FVector2D& Alignment = FVector2D::ZeroVector, bool bAutoSize = false);
 	/** Puts a widget on a canvas by its place on the design sheet, in dp. Without a size it takes its own. */
@@ -228,8 +230,12 @@ protected:
 		const FMargin& InPadding = FMargin(0.f));
 
 	// ---- Page scaffolding ----------------------------------------------
-	/** Full-screen background plus a safe-area column. Returns the column. */
-	UVerticalBox* MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background);
+	/** Full-screen background plus a safe-area column. Returns the column. With bFullScreen it also runs under the status bar. */
+	UVerticalBox* MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background, bool bFullScreen = false);
+	/** Keeps the content clear of the status bar (top) or the gesture bar (bottom). */
+	UWidget* MakeSafe(UWidget* Content, bool bTop, bool bBottom);
+	/** Canvas that cuts off what sticks out of it, for scenery with vehicles wider than the screen. */
+	UCanvasPanel* MakeScenery();
 	/** Scroll area that fills the column. Returns the inner column for content. */
 	UVerticalBox* MakeScrollContent(UVerticalBox* Column, const FMargin& InPadding);
 	/** Scroll box without a bar and without the engine's dark shadow lines at its ends. */
