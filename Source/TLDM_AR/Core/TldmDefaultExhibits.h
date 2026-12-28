@@ -260,7 +260,7 @@ R"TLDMJSON({
 					"offset": {
 						"x": 4,
 						"y": 0,
-						"z": 23
+						"z": 22
 					},
 					"animation": "Rotor",
 					"quiz": {
@@ -409,7 +409,7 @@ R"TLDMJSON(		{
 			"meshOffset": {
 				"x": 2,
 				"y": 0,
-				"z": 0.3
+				"z": 0.1
 			},
 			"meshRotation": {
 				"pitch": 0,
