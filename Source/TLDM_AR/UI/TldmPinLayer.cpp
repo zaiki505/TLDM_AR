@@ -110,7 +110,8 @@ void UTldmPinLayer::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		FVector2D Away = (Pins[i].Part - Middle).GetSafeNormal();
 		Away.Y -= 0.7;
-		Dots[i] = Pins[i].Part + Away.GetSafeNormal(UE_SMALL_NUMBER, FVector2D(0.0, -1.0)) * StalkLength;
+		// Straight up when the two cancel out.
+		Dots[i] = Pins[i].Part + (Away.IsNearlyZero() ? FVector2D(0.0, -1.0) : Away.GetSafeNormal()) * StalkLength;
 	}
 	const FVector2D Low(Covered.Left + Dp(20.f), Covered.Top + Dp(20.f));
 	const FVector2D High(FMath::Max(Page.X - Covered.Right - Dp(20.f), Low.X), FMath::Max(Page.Y - Covered.Bottom - Dp(20.f), Low.Y));
