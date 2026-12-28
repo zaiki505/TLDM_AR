@@ -79,7 +79,26 @@ def build(name, source, params):
     unreal.log("TLDM UI material saved: " + path)
 
 
-BACKDROP = """
+def build_backdrop(name):
+    """Unlit colour for the wall behind the preview model. Lights would shade it."""
+    path = FOLDER + "/" + name
+    material = assets.load_asset(path) if assets.does_asset_exist(path) else None
+    if material:
+        lib.delete_all_material_expressions(material)
+    else:
+        material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    must(material, "could not create " + path)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    color = lib.create_material_expression(material, unreal.MaterialExpressionVectorParameter, -400, 0)
+    color.set_editor_property("parameter_name", "Color")
+    must(lib.connect_material_property(color, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR), "backdrop colour")
+    lib.recompile_material(material)
+    must(assets.save_asset(path, only_if_is_dirty=False), "could not save " + path)
+    unreal.log("TLDM UI material saved: " + path)
+
+
+SKY = """
 // The picture as it should look on screen, turned round through the filmic curve the renderer puts on it
 // (Narkowicz' fit of ACES). Gain.x is the brightness measured on the finished picture.
 float3 Y = min(Texture2DSample(Tex, TexSampler, UV).rgb, 0.98);
@@ -90,7 +109,7 @@ return (-B - sqrt(max(B * B - 4.0 * A * C, 0.0))) / (2.0 * A) * Gain;
 """
 
 
-def build_backdrop(name):
+def build_sky(name):
     """Unlit picture for the wall behind the preview model, fixed to the frame. Lights would shade it."""
     path = FOLDER + "/" + name
     material = assets.load_asset(path) if assets.does_asset_exist(path) else None
@@ -111,20 +130,20 @@ def build_backdrop(name):
     custom.set_editor_property("inputs", inputs)
     custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     custom.set_editor_property("description", name)
-    custom.set_editor_property("code", BACKDROP)
+    custom.set_editor_property("code", SKY)
 
     screen = lib.create_material_expression(material, unreal.MaterialExpressionScreenPosition, -700, -200)
-    must(lib.connect_material_expressions(screen, "ViewportUV", custom, "UV"), "backdrop UV")
+    must(lib.connect_material_expressions(screen, "ViewportUV", custom, "UV"), "sky UV")
     tex = lib.create_material_expression(material, unreal.MaterialExpressionTextureObjectParameter, -700, 0)
     tex.set_editor_property("parameter_name", "Picture")
     tex.set_editor_property("texture", unreal.load_object(None, "/Engine/EngineResources/DefaultTexture.DefaultTexture"))
     tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
-    must(lib.connect_material_expressions(tex, "", custom, "Tex"), "backdrop picture")
+    must(lib.connect_material_expressions(tex, "", custom, "Tex"), "sky picture")
     gain = lib.create_material_expression(material, unreal.MaterialExpressionScalarParameter, -700, 200)
     gain.set_editor_property("parameter_name", "Gain")
     gain.set_editor_property("default_value", 0.72)
-    must(lib.connect_material_expressions(gain, "", custom, "Gain"), "backdrop gain")
-    must(lib.connect_material_property(custom, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR), "backdrop output")
+    must(lib.connect_material_expressions(gain, "", custom, "Gain"), "sky gain")
+    must(lib.connect_material_property(custom, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR), "sky output")
     lib.recompile_material(material)
     must(assets.save_asset(path, only_if_is_dirty=False), "could not save " + path)
     unreal.log("TLDM UI material saved: " + path)
@@ -148,3 +167,4 @@ build("M_TldmGlass", "TldmGlass.hlsl", {
 })
 build("M_TldmEdge", "TldmEdge.hlsl", {"Edge": (1, 64, 1, 1), "Flat": (0.95, 0.93, 0.89, 1)})
 build_backdrop("M_TldmBackdrop")
+build_sky("M_TldmSky")
