@@ -58,7 +58,8 @@ Use Package Project rather than Launch. Launch streams files through the Android
 ### Startup screen and icon
 
 The Unreal splash is replaced by the app's own launch image:
-- `Build/Android/res/drawable/splashscreen_portrait.png` (1080 x 1920) and `splashscreen_landscape.png`.
+- `Build/Android/res/drawable*/splashscreen_portrait.png`, one file for each screen density. Android enlarges a picture that is only in plain `drawable` (3x on most phones), so do not put a single full-size picture there. To change the look, edit `Tools/LaunchImage/make_launch_image.py` and run it again. It copies the layout of `UI/TldmSplashScreen`.
+- `Build/Android/res/drawable/splashscreen_landscape.png`, not used while the app is portrait only.
 - App icons in `Build/Android/res/drawable-*/icon.png`.
 - `bShowLaunchImage=True` in `Config/DefaultEngine.ini`.
 
