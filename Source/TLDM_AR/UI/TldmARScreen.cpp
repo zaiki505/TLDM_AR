@@ -16,6 +16,7 @@
 #include "Components/Overlay.h"
 #include "Components/SafeZone.h"
 #include "Components/SizeBox.h"
+#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
@@ -61,7 +62,7 @@ namespace
 	FLinearColor BrassUnderWords() { return FLinearColor(FColor(134, 103, 58)).CopyWithNewOpacity(0.9f); }
 
 	/** Dark backing for a label that has no panel of its own. It keeps the words readable over grass, deck and paint. */
-	FLinearColor LabelBacking() { return FLinearColor(FColor(10, 20, 32)).CopyWithNewOpacity(0.68f); }
+	FLinearColor LabelBacking() { return FLinearColor(FColor(10, 20, 32)).CopyWithNewOpacity(0.78f); }
 	const FMargin LabelPadding(9.f, 3.f);
 	constexpr float LabelRadius = 12.f;
 	UWidget* LetTouchesThrough(UWidget* Widget)
@@ -208,7 +209,8 @@ void UTldmARScreen::BuildFloatingButtons(UCanvasPanel* Canvas)
 	// Right edge, vertically centred: clear of both the Explore and the Operate controls.
 	FloatingColumn = MakeVBox();
 	FloatingColumn->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	AddToCanvas(Canvas, FloatingColumn, FAnchors(1.f, 0.42f), FMargin(-24.f, 0.f, 0.f, 0.f), FVector2D(1.f, 0.5f), true);
+	// Hung from its top edge, so a skin name of two lines grows downward and the buttons stay put.
+	AddToCanvas(Canvas, FloatingColumn, FAnchors(1.f, 0.42f), FMargin(-24.f, -221.f, 0.f, 0.f), FVector2D(1.f, 0.f), true);
 }
 
 void UTldmARScreen::BuildExplorePanel(UCanvasPanel* Canvas)
@@ -655,7 +657,7 @@ void UTldmARScreen::RebuildFloatingButtons()
 		return;
 	}
 	FloatingColumn->ClearChildren();
-	AddV(FloatingColumn, LetTouchesThrough(MakeSpacer(126.f, 0.f))); // one width for every label, so the buttons stay put
+	AddV(FloatingColumn, LetTouchesThrough(MakeSpacer(150.f, 0.f))); // wider than any label, so the buttons stay put
 	ATldmPlayerController* PC = GetAppController();
 	const bool bCameraOn = PC && PC->IsCameraOn();
 
@@ -710,9 +712,11 @@ void UTldmARScreen::RebuildActions(UPanelWidget* Container, bool bVertical, bool
 	}
 	// Three buttons in one row need to be more compact to fit a phone's width.
 	const bool bCompact = !bVertical && Actions.Num() > 2;
-	const int32 FontSize = bCompact ? 19 : 21;
-	const float IconSize = bCompact ? 30.f : 36.f;
-	const FMargin ButtonPadding = bCompact ? FMargin(16.f, 16.f) : FMargin(24.f, 18.f);
+	// The column in Command has a fixed width, so its words are smaller too: "Start engines" has to fit.
+	const bool bSmall = bCompact || bVertical;
+	const int32 FontSize = bSmall ? 19 : 21;
+	const float IconSize = bSmall ? 30.f : 36.f;
+	const FMargin ButtonPadding = bVertical ? FMargin(12.f, 21.f) : (bCompact ? FMargin(16.f, 16.f) : FMargin(24.f, 18.f));
 
 	for (const ETldmAction Action : Actions)
 	{
@@ -885,8 +889,8 @@ void UTldmARScreen::UpdateStatus(float DeltaTime)
 		if (!bCameraOn)
 		{
 			const ETldmModelKind Kind = Selected ? Selected->GetKind() : ETldmModelKind::Helicopter;
-			Label = Kind == ETldmModelKind::Ship ? TEXT("Virtual scene: open sea")
-				: (Kind == ETldmModelKind::Plane ? TEXT("Virtual scene: airfield") : TEXT("Virtual scene: flight deck"));
+			Label = Kind == ETldmModelKind::Ship ? TEXT("Virtual scene: naval harbour")
+				: (Kind == ETldmModelKind::Plane ? TEXT("Virtual scene: jungle airstrip") : TEXT("Virtual scene: flight deck"));
 			DotColor = TldmColors::Brass();
 		}
 		else

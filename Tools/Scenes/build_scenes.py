@@ -395,6 +395,8 @@ def build(name, out, size, samples):
             weights(ob, mod.foam_of(co))
     props = [layers[k] for k in ("Props", "Super") if k in layers]
     for ob in props:
+        if "Super" in layers:  # it folds away in the app, so it must not leave its shadow on the deck and hull
+            layers["Super"].hide_render = ob is not layers["Super"]
         t = time.time()
         unwrap(ob, size)
         print("unwrapped", ob.name, round(time.time() - t, 1), flush=True)

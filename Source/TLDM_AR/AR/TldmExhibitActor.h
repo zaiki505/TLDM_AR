@@ -137,6 +137,8 @@ private:
 	FVector2D GetViewHome() const;
 	/** True when the vehicle should turn back: past the soft edge of the view, or past the safety range. */
 	bool IsPastSoftBoundary(const FVector2D& Pos, float Z) const;
+	/** The ship in the virtual scene: it has to stay on the water between the quay and the breakwater. */
+	bool IsInHarbour() const { return bLiftWithScene && IsShip(); }
 	/** Undoes this tick's move when it carries the vehicle further out past the hard edge. */
 	void ApplyHardBoundary(const FVector2D& OldPos, float Z, const FVector2D& Home);
 	void TickReturnToStart(float DeltaSeconds);
