@@ -1,0 +1,73 @@
+{
+ "scale": 0.0222,
+ "Ground": {
+  "mesh": "SM_Harbour_Ground",
+  "triangles": 4,
+  "min": [
+   -521.7,
+   133.2,
+   10.0
+  ],
+  "max": [
+   521.7,
+   521.7,
+   10.0
+  ]
+ },
+ "Far": {
+  "mesh": "SM_Harbour_Far",
+  "triangles": 15198,
+  "min": [
+   -4284.6,
+   -3628.4,
+   -15.3
+  ],
+  "max": [
+   4284.6,
+   4283.9,
+   256.2
+  ]
+ },
+ "Props": {
+  "mesh": "SM_Harbour_Props",
+  "triangles": 19792,
+  "min": [
+   -522.3,
+   -307.7,
+   -2.5
+  ],
+  "max": [
+   522.3,
+   521.7,
+   69.1
+  ]
+ },
+ "Trees": {
+  "mesh": "SM_Harbour_Trees",
+  "triangles": 29708,
+  "min": [
+   -463.2,
+   197.3,
+   8.1
+  ],
+  "max": [
+   501.6,
+   454.2,
+   48.3
+  ]
+ },
+ "Sea": {
+  "mesh": "SM_Harbour_Sea",
+  "triangles": 240,
+  "min": [
+   -4440.0,
+   -4440.0,
+   4.2
+  ],
+  "max": [
+   4440.0,
+   199.8,
+   4.2
+  ]
+ }
+}

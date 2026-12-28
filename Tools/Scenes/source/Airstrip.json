@@ -1,0 +1,59 @@
+{
+ "scale": 0.039,
+ "Ground": {
+  "mesh": "SM_Airstrip_Ground",
+  "triangles": 70,
+  "min": [
+   -585.0,
+   -585.0,
+   0.0
+  ],
+  "max": [
+   585.0,
+   585.0,
+   0.0
+  ]
+ },
+ "Far": {
+  "mesh": "SM_Airstrip_Far",
+  "triangles": 13500,
+  "min": [
+   -4407.0,
+   -4406.0,
+   -11.7
+  ],
+  "max": [
+   4407.0,
+   4406.0,
+   333.4
+  ]
+ },
+ "Props": {
+  "mesh": "SM_Airstrip_Props",
+  "triangles": 5793,
+  "min": [
+   -436.8,
+   -239.5,
+   0.0
+  ],
+  "max": [
+   569.4,
+   323.7,
+   54.6
+  ]
+ },
+ "Trees": {
+  "mesh": "SM_Airstrip_Trees",
+  "triangles": 65886,
+  "min": [
+   -592.1,
+   -352.3,
+   -3.4
+  ],
+  "max": [
+   641.0,
+   440.5,
+   66.5
+  ]
+ }
+}
