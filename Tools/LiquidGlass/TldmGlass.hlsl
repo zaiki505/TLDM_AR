@@ -8,8 +8,9 @@
 //   Quad      image width, image height, screen pixels per layout unit, theme (0 light, 1 dark, +2 inset)
 //   Shape     glass centre x, y, half width, half height
 //   Look      corner radius, layout units per design point, extra tint for text panels 0..1, selected pill strength
-//   Tint      colour of the glass, alpha is the strength
+//   Tint      colour of the glass, alpha is the strength. At 1 it is plain paint in exactly this colour.
 //   Lens      centre x, centre y, half width, half height (half width 0 means no lens)
+//   LensMore  corner radius of the lens (0 means fully round), rest unused
 //   LensTint  colour of the selected pill, alpha is the strength
 //   State     lens lift 0..1, touch glow 0..1, touch x, touch y
 //   Drop      second blob that flows into the glass: centre x, y, radius (0 means none), how softly it joins
@@ -40,7 +41,7 @@ struct FGlass
 	// A colour that keeps the light and dark of what is under it, so it reads as tinted glass and not as paint.
 	float3 Colour(float3 Under, float3 C, float Amount)
 	{
-		return lerp(Under, C * (0.62 + 0.75 * Luma(Under)), Amount);
+		return lerp(Under, C * lerp(0.62 + 0.75 * Luma(Under), 1.0, smoothstep(0.9, 1.0, Amount)), Amount);
 	}
 	// Dims a colour to a limit without changing its hue. A limit per channel turns blue water green.
 	float3 Hold(float3 C, float Limit)
@@ -96,7 +97,12 @@ float2 LN = float2(0.0, 1.0);
 float LD = 1e4;
 if (Lens.z > 0.5)
 {
-	LD = G.Box(P - Lens.xy, Lens.zw, min(Lens.z, Lens.w), LN);
+	float LensRound = min(Lens.z, Lens.w);
+	if (LensMore.x > 0.5)
+	{
+		LensRound = lerp(min(LensMore.x, LensRound), LensRound, saturate(State.x) * 0.5); // rounder while it is lifted
+	}
+	LD = G.Box(P - Lens.xy, Lens.zw, LensRound, LN);
 }
 
 // Far outside: nothing to draw. This keeps the large image of the hotspot card cheap.
@@ -150,7 +156,7 @@ Page = Flat.a > 0.5 ? Flat.rgb : Page / max(Weight, 1e-4);
 //    Text panels go further in the same direction.
 float3 LightFace = lerp(lerp(0.5, 1.03, G.Saturate(Page, 1.2)), 1.0, lerp(0.25, 0.6, Dense));
 float3 DarkFace = G.Hold(lerp(0.09, 0.85, G.Saturate(Page, 1.3)), 0.36);
-DarkFace = G.Hold(lerp(DarkFace, float3(0.047, 0.071, 0.110), 0.45 * Dense), lerp(0.36, 0.27, Dense));
+DarkFace = G.Hold(lerp(DarkFace, float3(0.051, 0.114, 0.212), lerp(0.45, 0.72, Dense)), lerp(0.36, 0.30, Dense)); // the app's navy
 float3 Face = lerp(min(LightFace, 0.96), DarkFace, Dark);
 Face = G.Colour(Face, Tint.rgb, Tint.a);
 

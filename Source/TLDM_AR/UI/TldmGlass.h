@@ -47,6 +47,7 @@ struct FTldmGlassPiece
 	// Selected pill or lens (tab bars only)
 	FVector4 Lens = FVector4(0.f, 0.f, 0.f, 0.f);          // centre x, y, half width, half height
 	float LensLift = 0.f;
+	float LensCorner = 0.f;                                // corner radius of the pill, 0 means fully round
 	float LensRest = 0.f;                                  // strength of the pill at rest
 	FLinearColor LensTint = FLinearColor(0.f, 0.f, 0.f, 0.f);
 

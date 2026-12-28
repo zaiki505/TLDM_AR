@@ -19,8 +19,8 @@ def must(ok, what):
         raise RuntimeError("TLDM UI material: " + what)
 
 
-def build(name, source, params, picture=None):
-    """params: vector parameters and their defaults. picture: name of a texture parameter; without it, Tex is the Slate buffer."""
+def build(name, source, params):
+    """params: vector parameters and their defaults. Tex is the Slate buffer."""
     path = FOLDER + "/" + name
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), source), encoding="utf-8") as f:
         code = f.read()
@@ -49,13 +49,8 @@ def build(name, source, params, picture=None):
     uv = lib.create_material_expression(material, unreal.MaterialExpressionTextureCoordinate, -900, -200)
     must(lib.connect_material_expressions(uv, "", custom, "UV"), "UV")
 
-    if picture:
-        tex = lib.create_material_expression(material, unreal.MaterialExpressionTextureObjectParameter, -900, -50)
-        tex.set_editor_property("parameter_name", picture)
-        texture_path, sampler = "/Engine/EngineResources/DefaultTexture", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
-    else:
-        tex = lib.create_material_expression(material, unreal.MaterialExpressionTextureObject, -900, -50)
-        texture_path, sampler = BUFFER, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
+    tex = lib.create_material_expression(material, unreal.MaterialExpressionTextureObject, -900, -50)
+    texture_path, sampler = BUFFER, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
     texture = unreal.load_object(None, texture_path + "." + texture_path.rsplit("/", 1)[1])
     must(texture, "missing " + texture_path)
     tex.set_editor_property("texture", texture)
@@ -84,8 +79,19 @@ def build(name, source, params, picture=None):
     unreal.log("TLDM UI material saved: " + path)
 
 
+BACKDROP = """
+// The picture as it should look on screen, turned round through the filmic curve the renderer puts on it
+// (Narkowicz' fit of ACES). Gain.x is the brightness measured on the finished picture.
+float3 Y = min(Texture2DSample(Tex, TexSampler, UV).rgb, 0.98);
+float3 A = 2.43 * Y - 2.51;
+float3 B = 0.59 * Y - 0.03;
+float3 C = 0.14 * Y;
+return (-B - sqrt(max(B * B - 4.0 * A * C, 0.0))) / (2.0 * A) * Gain;
+"""
+
+
 def build_backdrop(name):
-    """Unlit colour for the wall behind the preview model. Lights would shade it."""
+    """Unlit picture for the wall behind the preview model, fixed to the frame. Lights would shade it."""
     path = FOLDER + "/" + name
     material = assets.load_asset(path) if assets.does_asset_exist(path) else None
     if material:
@@ -95,9 +101,30 @@ def build_backdrop(name):
             name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
     must(material, "could not create " + path)
     material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
-    color = lib.create_material_expression(material, unreal.MaterialExpressionVectorParameter, -400, 0)
-    color.set_editor_property("parameter_name", "Color")
-    must(lib.connect_material_property(color, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR), "backdrop colour")
+
+    custom = lib.create_material_expression(material, unreal.MaterialExpressionCustom, -300, 0)
+    inputs = []
+    for n in ("UV", "Tex", "Gain"):
+        entry = unreal.CustomInput()
+        entry.set_editor_property("input_name", n)
+        inputs.append(entry)
+    custom.set_editor_property("inputs", inputs)
+    custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    custom.set_editor_property("description", name)
+    custom.set_editor_property("code", BACKDROP)
+
+    screen = lib.create_material_expression(material, unreal.MaterialExpressionScreenPosition, -700, -200)
+    must(lib.connect_material_expressions(screen, "ViewportUV", custom, "UV"), "backdrop UV")
+    tex = lib.create_material_expression(material, unreal.MaterialExpressionTextureObjectParameter, -700, 0)
+    tex.set_editor_property("parameter_name", "Picture")
+    tex.set_editor_property("texture", unreal.load_object(None, "/Engine/EngineResources/DefaultTexture.DefaultTexture"))
+    tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    must(lib.connect_material_expressions(tex, "", custom, "Tex"), "backdrop picture")
+    gain = lib.create_material_expression(material, unreal.MaterialExpressionScalarParameter, -700, 200)
+    gain.set_editor_property("parameter_name", "Gain")
+    gain.set_editor_property("default_value", 0.72)
+    must(lib.connect_material_expressions(gain, "", custom, "Gain"), "backdrop gain")
+    must(lib.connect_material_property(custom, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR), "backdrop output")
     lib.recompile_material(material)
     must(assets.save_asset(path, only_if_is_dirty=False), "could not save " + path)
     unreal.log("TLDM UI material saved: " + path)
@@ -113,11 +140,11 @@ build("M_TldmGlass", "TldmGlass.hlsl", {
     "Look": (66, 2.13, 0, 0),
     "Tint": NONE,
     "Lens": NONE,
+    "LensMore": NONE,
     "LensTint": NONE,
     "State": NONE,
     "Drop": NONE,
     "Flat": NONE,
 })
 build("M_TldmEdge", "TldmEdge.hlsl", {"Edge": (1, 64, 1, 1), "Flat": (0.95, 0.93, 0.89, 1)})
-build("M_TldmCardPicture", "TldmCardPicture.hlsl", {"Place": (1.1, 0.5, 0.055, 0)}, picture="Picture")
 build_backdrop("M_TldmBackdrop")
