@@ -34,6 +34,15 @@ namespace
 	constexpr float EngineFullVolume = 0.45f;
 	constexpr float EngineReadingShare = 0.45f; // softer outside Command, where the visitor reads
 	const FName KeepColorTag(TEXT("TldmKeepColor"));
+	const FName MarkerShadeTag(TEXT("TldmMarkerShade")); // a darker part of a marker, so its shape shows without light
+	constexpr float MarkerShade = 0.6f;
+
+	/** Value an unlit material needs so that the screen shows X. The same curve as Tools/Scenes/SceneTone.hlsl. */
+	float ScreenToUnlit(float X)
+	{
+		X = FMath::Clamp(X, 0.f, 0.93f);
+		return 1.06f * X * (0.353f + 0.0277f / (X + 0.0158f) + 0.4906f * X * X * X + 1.5409f * FMath::Pow(X, 8.f));
+	}
 
 	// Twin Pioneer (STOL). Lift-off speed as a fraction of MaxSpeed: flaps cut it sharply,
 	// which is what let the real aircraft use short jungle strips.
@@ -298,6 +307,27 @@ UMaterialInstanceDynamic* ATldmExhibitActor::GetColorMaterial(const FLinearColor
 	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(BaseMaterial, this);
 	M->SetVectorParameterValue(TEXT("Color"), Color);
 	MaterialCache.Add(Key, M);
+	return M;
+}
+
+UMaterialInstanceDynamic* ATldmExhibitActor::GetMarkerMaterial(const FLinearColor& Color)
+{
+	if (!MarkerMaterial)
+	{
+		MarkerMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Materials/M_TldmBackdrop.M_TldmBackdrop"));
+		if (!MarkerMaterial)
+		{
+			return GetColorMaterial(Color);
+		}
+	}
+	const uint32 Key = Color.ToFColor(true).ToPackedARGB();
+	if (TObjectPtr<UMaterialInstanceDynamic>* Found = MarkerMaterialCache.Find(Key))
+	{
+		return *Found;
+	}
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(MarkerMaterial, this);
+	M->SetVectorParameterValue(TEXT("Color"), FLinearColor(ScreenToUnlit(Color.R), ScreenToUnlit(Color.G), ScreenToUnlit(Color.B)));
+	MarkerMaterialCache.Add(Key, M);
 	return M;
 }
 
@@ -889,6 +919,7 @@ UStaticMeshComponent* ATldmExhibitActor::AddMarkerPart(USceneComponent* Parent, 
 	UStaticMeshComponent* Part = AddPart(Parent, Mesh, Location, Scale, Rotation, Color);
 	Parts.Remove(Part); // markers have their own life cycle, separate from the model
 	MarkerParts.Add(Part);
+	Part->SetMaterial(0, GetMarkerMaterial(Color));
 	return Part;
 }
 
@@ -902,7 +933,7 @@ void ATldmExhibitActor::ShowMissionMarkers(const FTldmMission& Mission)
 	const FLinearColor Buoy = C(232, 116, 40);
 	const FLinearColor Aerial = TldmColors::GlassMute(); // gold is for the next step
 	const FLinearColor Pad = C(220, 224, 228);
-	const FLinearColor Target = C(96, 104, 112);
+	const FLinearColor Target = C(196, 204, 212);
 
 	FVector2D Previous = FVector2D::ZeroVector;
 	for (const FTldmMissionStep& Step : Mission.Steps)
@@ -930,22 +961,22 @@ void ATldmExhibitActor::ShowMissionMarkers(const FTldmMission& Mission)
 			for (int32 i = 0; i < 12; ++i)
 			{
 				const float A = 2.f * PI * i / 12.f;
-				AddMarkerPart(Hoop, SphereMesh, FVector(0.f, R * FMath::Cos(A), R * FMath::Sin(A)), FVector(0.022f), Color);
+				AddMarkerPart(Hoop, SphereMesh, FVector(0.f, R * FMath::Cos(A), R * FMath::Sin(A)), FVector(0.034f), Color);
 			}
-			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, (Z - R) * 0.5f), FVector(0.006f, 0.006f, FMath::Max(0.01f, (Z - R) / 100.f)), Color);
+			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, (Z - R) * 0.5f), FVector(0.009f, 0.009f, FMath::Max(0.01f, (Z - R) / 100.f)), Color)->ComponentTags.Add(MarkerShadeTag);
 		}
 		else if (Step.Type.Equals(TEXT("Reach"), ESearchCase::IgnoreCase))
 		{
 			// Channel buoy.
 			Color = Buoy;
-			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, 5.f), FVector(0.05f, 0.05f, 0.10f), Color);
+			AddMarkerPart(Root, CylinderMesh, FVector(0.f, 0.f, 5.f), FVector(0.05f, 0.05f, 0.10f), Color)->ComponentTags.Add(MarkerShadeTag);
 			AddMarkerPart(Root, SphereMesh, FVector(0.f, 0.f, 11.f), FVector(0.045f), Color);
 		}
 		else if (Step.Type.Equals(TEXT("Radar"), ESearchCase::IgnoreCase))
 		{
 			// Target ship to find on radar.
 			Color = Target;
-			AddMarkerPart(Root, CubeMesh, FVector(0.f, 0.f, 3.f), FVector(0.26f, 0.07f, 0.06f), Color);
+			AddMarkerPart(Root, CubeMesh, FVector(0.f, 0.f, 3.f), FVector(0.26f, 0.07f, 0.06f), Color)->ComponentTags.Add(MarkerShadeTag);
 			AddMarkerPart(Root, CubeMesh, FVector(-3.f, 0.f, 8.f), FVector(0.08f, 0.05f, 0.05f), Color);
 		}
 		else if (Step.Type.Equals(TEXT("Hover"), ESearchCase::IgnoreCase) || Step.Type.Equals(TEXT("Land"), ESearchCase::IgnoreCase))
@@ -980,17 +1011,16 @@ void ATldmExhibitActor::SetMissionStep(int32 ActiveStep)
 		Root->SetVisibility(!bDone, true);
 		TArray<USceneComponent*> MarkerChildren;
 		Root->GetChildrenComponents(true, MarkerChildren);
-		const FLinearColor Color = bActive ? TldmColors::Brass() : (MarkerColors.IsValidIndex(StepIndex) ? MarkerColors[StepIndex] : TldmColors::Brass());
-		if (UMaterialInstanceDynamic* M = GetColorMaterial(Color))
+		const FLinearColor Color = bActive ? C(250, 196, 72) : (MarkerColors.IsValidIndex(StepIndex) ? MarkerColors[StepIndex] : TldmColors::Brass());
+		UMaterialInstanceDynamic* Bright = GetMarkerMaterial(Color);
+		UMaterialInstanceDynamic* Dark = GetMarkerMaterial(FLinearColor(Color.R * MarkerShade, Color.G * MarkerShade, Color.B * MarkerShade));
+		for (USceneComponent* Child : MarkerChildren)
 		{
-			for (USceneComponent* Child : MarkerChildren)
+			// Keep the dark centre spot of pads; recolour everything else.
+			UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
+			if (Mesh && !Mesh->ComponentHasTag(KeepColorTag))
 			{
-				// Keep the dark centre spot of pads; recolour everything else.
-				UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
-				if (Mesh && !Mesh->ComponentHasTag(KeepColorTag))
-				{
-					Mesh->SetMaterial(0, M);
-				}
+				Mesh->SetMaterial(0, Mesh->ComponentHasTag(MarkerShadeTag) ? Dark : Bright);
 			}
 		}
 		++StepIndex;

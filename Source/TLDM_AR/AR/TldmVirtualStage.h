@@ -12,19 +12,20 @@ class UMaterialInstanceDynamic;
 
 /**
  * Themed scene used when the camera is off.
- *   Ship:       open sea and a sky backdrop. The sea sits at the waterline, so the hull floats.
- *   Helicopter: a frigate's flight deck with helipad markings, over the sea.
- *   Plane:      a grass airstrip with a short runway, like the jungle strips the Twin Pioneer used.
+ *   Ship:       a naval harbour. The sea sits at the waterline, so the hull floats.
+ *   Helicopter: a frigate's flight deck with its hangar, at sea.
+ *   Plane:      a jungle airstrip with hangars, like the strips the Twin Pioneer used.
  *
- * Built from engine shapes, like the placeholder vehicles, so it costs no assets and
- * stays cheap enough for mobile.
+ * The scenes are Blender models in /Game/Scenes (see Tools/Scenes). Their light is baked into the
+ * pictures and nothing is lit at runtime, so a scene is about six cheap draw calls on the phone.
+ * If a model is missing, the same scene is built from engine shapes instead.
  *
  * Everything on the ground sits on a turntable that follows the visitor's turn, so the vehicle and
  * its surroundings turn as one. The camera in this mode never turns, so a single plain sky backdrop
  * square to the view is enough to read as a horizon, and it stays still.
  *
  * The one directional light leaves every face that points away from it black, so the sky and all
- * upright faces use an unlit colour. Only the flat ground is lit.
+ * upright faces of the engine shapes use an unlit colour. Only their flat ground is lit.
  */
 UCLASS()
 class TLDM_AR_API ATldmVirtualStage : public AActor
@@ -60,6 +61,9 @@ private:
 		const FLinearColor& SideColor, const FLinearColor& EndColor, const FLinearColor& TopColor);
 	/** Marks a block as tall, so SetTurn folds it down. Blocks of one prop share an anchor and fold together. */
 	void AddProp(UStaticMeshComponent* Block, const FVector& Anchor);
+	/** Places the Blender scene. ModelYaw as in Build. Returns false, with nothing placed, if a part is missing. */
+	bool BuildModels(ETldmModelKind Kind, float ModelYaw);
+	void BuildShapes(ETldmModelKind Kind, float ModelYaw);
 	void Clear();
 
 	struct FProp
