@@ -129,8 +129,10 @@ void ATldmVirtualStage::Build(ETldmModelKind Kind, float ModelYaw)
 		for (int32 i = 0; i < 24; ++i)
 		{
 			// An even spread out from the ship: each streak is a golden angle on from the last.
+			// Flat, because the unlit side of a box shows as a flickering black line beside the streak.
+			// Wide enough, and wider farther out, so a far streak does not break up into dots.
 			const FVector Spot = FRotator(0.f, 137.5f * i, 0.f).RotateVector(FVector(70.f * FMath::Sqrt(i + 1.f), 0.f, 4.35f));
-			AddBlock(CubeMesh, Spot, FVector(0.14f + 0.05f * (i % 4), 0.008f, 0.002f), Wave, FRotator(0.f, 60.f + 6.f * (i % 3), 0.f));
+			AddBlock(PlaneMesh, Spot, FVector(0.14f + 0.05f * (i % 4), 0.016f + 0.001f * i, 1.f), Wave, FRotator(0.f, 60.f + 6.f * (i % 3), 0.f));
 		}
 		const FLinearColor Island = StageColor(96, 132, 128);
 		const float IslandYaws[] = { 35.f, 88.f, 160.f, 232.f, 305.f };
