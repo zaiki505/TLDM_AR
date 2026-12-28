@@ -1354,16 +1354,17 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 		EffThrottle = 0.f; // engines still spooling up
 	}
 
+	const float LiftOff = bFlapsDown ? PlaneLiftOffFlaps : PlaneLiftOffClean;
 	float TargetSpeed = EffThrottle * MaxSpeed;
 	if (bAirborne && !bOnGround)
 	{
-		TargetSpeed = FMath::Max(TargetSpeed, PlaneMinAirSpeed * MaxSpeed);
+		// Never slower than it can fly with these flaps, so it stays up until the visitor lands it.
+		TargetSpeed = FMath::Max(TargetSpeed, FMath::Max(PlaneMinAirSpeed, LiftOff + 0.05f) * MaxSpeed);
 	}
 	Speed = FMath::FInterpTo(Speed, TargetSpeed, DeltaSeconds, bOnGround ? 0.9f : 1.5f);
 	const float SpeedFactor = FMath::Clamp(Speed / MaxSpeed, 0.f, 1.f);
 
 	// Wheels leave the ground automatically once there is enough speed.
-	const float LiftOff = bFlapsDown ? PlaneLiftOffFlaps : PlaneLiftOffClean;
 	if (!bAirborne && bOnGround && SpeedFactor >= LiftOff && EffThrottle > 0.5f)
 	{
 		bAirborne = true;
