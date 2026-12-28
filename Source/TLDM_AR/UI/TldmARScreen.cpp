@@ -62,7 +62,7 @@ namespace
 	FLinearColor BrassUnderWords() { return FLinearColor(FColor(134, 103, 58)).CopyWithNewOpacity(0.9f); }
 
 	/** Dark backing for a label that has no panel of its own. It keeps the words readable over grass, deck and paint. */
-	FLinearColor LabelBacking() { return FLinearColor(FColor(10, 20, 32)).CopyWithNewOpacity(0.68f); }
+	FLinearColor LabelBacking() { return FLinearColor(FColor(10, 20, 32)).CopyWithNewOpacity(0.78f); }
 	const FMargin LabelPadding(9.f, 3.f);
 	constexpr float LabelRadius = 12.f;
 	UWidget* LetTouchesThrough(UWidget* Widget)
@@ -889,8 +889,8 @@ void UTldmARScreen::UpdateStatus(float DeltaTime)
 		if (!bCameraOn)
 		{
 			const ETldmModelKind Kind = Selected ? Selected->GetKind() : ETldmModelKind::Helicopter;
-			Label = Kind == ETldmModelKind::Ship ? TEXT("Virtual scene: open sea")
-				: (Kind == ETldmModelKind::Plane ? TEXT("Virtual scene: airfield") : TEXT("Virtual scene: flight deck"));
+			Label = Kind == ETldmModelKind::Ship ? TEXT("Virtual scene: naval harbour")
+				: (Kind == ETldmModelKind::Plane ? TEXT("Virtual scene: jungle airstrip") : TEXT("Virtual scene: flight deck"));
 			DotColor = TldmColors::Brass();
 		}
 		else
