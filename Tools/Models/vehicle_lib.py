@@ -38,6 +38,10 @@ PAINTS = {
     "yellow":       ("F2B51D", 0.50, 0.0, 0, 0),
     "red":          ("C8191F", 0.50, 0.0, 0, 0),
     "blue":         ("16246B", 0.50, 0.0, 0, 0),
+    "flag_red":     ("CC0000", 0.50, 0.0, 0, 0),
+    "flag_white":   ("FFFFFF", 0.50, 0.0, 0, 0),
+    "flag_blue":    ("000066", 0.50, 0.0, 0, 0),
+    "flag_yellow":  ("FFCC00", 0.50, 0.0, 0, 0),
     "skyblue":      ("4C9BD6", 0.50, 0.0, 0, 0),
     "orange":       ("E2601B", 0.60, 0.0, 0, 0),
     "olive":        ("4E5B3C", 0.60, 0.0, 0, 0),
@@ -350,6 +354,27 @@ def fan(pts, centre):
     """Triangles around a centre, for outlines that are not convex."""
     n = len(pts)
     return list(pts) + [centre], [(i, (i + 1) % n, n) for i in range(n)]
+
+
+def malaysian_flag():
+    """The Jalur Gemilang in its official shape: 2 wide, 1 high, from the top left corner, y upwards.
+
+    Returns (paint, points, faces, layer). Fourteen stripes with red on top, a canton over the upper eight,
+    and a crescent that opens towards the fourteen-pointed star beside it.
+    """
+    out = []
+    for i in range(14):
+        a, n = (1.0, 8) if i < 8 else (0.0, 16)
+        xs = np.linspace(a, 2, n + 1)
+        out.append(("flag_red" if i % 2 == 0 else "flag_white", [(x, -y / 14) for x in xs for y in (i + 1, i)],
+                    [(2 * j, 2 * j + 2, 2 * j + 3, 2 * j + 1) for j in range(n)], 0))
+    out.append(("flag_blue", [(x, -y / 14) for x in np.linspace(0, 1, 9) for y in (8, 0)],
+                [(2 * j, 2 * j + 2, 2 * j + 3, 2 * j + 1) for j in range(8)], 1))
+    n, y = 32, -2 / 7
+    arc = lambda x, r, a: [(x + r * math.cos(t), y + r * math.sin(t)) for t in np.linspace(math.radians(a), math.radians(360 - a), n)]
+    out.append(("flag_yellow", arc(.411, .2145, 54.7) + arc(.4585, .1905, 66.4), [(j, j + 1, n + j + 1, n + j) for j in range(n - 1)], 2))
+    out.append(("flag_yellow", *fan(star(.625, y, .1785, .0714), (.625, y)), 2))
+    return out
 
 
 def grow(pts, d):

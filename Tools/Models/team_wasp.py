@@ -74,7 +74,7 @@ def build():
         o = lambda x, z: (x, sg * 5, z)
         patch("Navy", tree, flat_text("TLDM", .30, .006), o(-.85, 1.27), u, v, "white", .013, .08)
         patch("Serial", tree, flat_text("M499-07", .22, .004), o(-3.05, 1.57), u, v, "white", .013, .08)
-        flash(tree, sg, o(-1.86, 1.42), u, v, f)
+        flash(tree, o(-1.86, 1.42), u, v, .28)
     on_sides(side)
 
     # tail pylon in the second colour

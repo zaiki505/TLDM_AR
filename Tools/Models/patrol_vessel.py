@@ -318,7 +318,7 @@ def build():
     # Ensign staff and the Malaysian flag
     sx = -14.95
     tube("Ensign", [(sx, 0, 1.75), (sx - .55, 0, 4.4)], [.035, .02], "offwhite", seg=8)
-    flag(Vector((sx - .5, 0, 4.25)), 1.7, .95)
+    flag(Vector((sx - .5, 0, 4.25)), 1.9, .95)
 
 
 def flag(corner, w, h, part="Body"):
@@ -327,28 +327,12 @@ def flag(corner, w, h, part="Body"):
         x = corner.x - u * w + .2 * (v - 1) * 0
         y = corner.y + .09 * math.sin(u * 7) * u + side * .004
         return (x, y, corner.z - (1 - v) * h - .12 * u * u)
-    cols = 14
     for side in (1, -1):
-        def poly(pts2, faces, paint, lift):
-            vs = [Vector(at(u, v, side)) + Vector((0, side * lift, 0)) for u, v in pts2]
+        for paint, pts, faces, layer in malaysian_flag():
+            vs = [Vector(at(x / 2, 1 + y, side)) + Vector((0, side * .004 * layer, 0)) for x, y in pts]
             ob = make("Flag", vs, faces, paint, part, 60, False)
             if sum(p.normal.y * p.area for p in ob.data.polygons) * side < 0:
                 ob.data.flip_normals()
-        for i in range(14):
-            v0, v1 = 1 - (i + 1) / 14, 1 - i / 14
-            u0 = .5 if i < 8 else 0
-            us = np.linspace(u0, 1, cols if u0 == 0 else cols // 2 + 1)
-            poly([(u, v) for u in us for v in (v0, v1)], [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(len(us) - 1)],
-                 "red" if i % 2 == 0 else "white", 0)
-        us = np.linspace(0, .5, 8)
-        poly([(u, v) for u in us for v in (1 - 8 / 14, 1)], [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(len(us) - 1)], "blue", 0)
-        cu, cv, a = .2, 1 - 4 / 14, h / w
-        R, r, off, N = .24, .205, .06, 18
-        outer = [(cu + R * a * math.cos(t), cv + R * math.sin(t)) for t in np.linspace(.62, 2 * math.pi - .62, N)]
-        inner = [(cu + off * a + r * a * math.cos(t), cv + r * math.sin(t)) for t in np.linspace(.78, 2 * math.pi - .78, N)]
-        poly(outer + inner, [(j, j + 1, N + j + 1, N + j) for j in range(N - 1)], "yellow", .006)
-        st = star(0, 0, .17, .085)
-        poly([(cu + .09 * a, cv)] + [(cu + .09 * a + p[0] * a, cv + p[1]) for p in st], [(0, 1 + j, 1 + (j + 1) % 28) for j in range(28)], "yellow", .008)
 
 
 if __name__ == "__main__":

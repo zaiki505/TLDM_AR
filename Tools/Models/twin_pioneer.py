@@ -194,7 +194,7 @@ def sun(tree, o, u, v, s):
 
 
 def flash(tree, o, frame, f, s):
-    for i, c in enumerate(("blue", "skyblue", "yellow")):
+    for i, c in enumerate(("skyblue", "blue", "yellow")):
         a = (-.24 + .16 * i) * s
         x0, x1 = sorted((-f * a, -f * (a + .16 * s)))
         patch("Flash", tree, [(x0, -.24 * s), (x1, -.24 * s), (x1, .24 * s), (x0, .24 * s)], o, *frame, c, .014, .1)

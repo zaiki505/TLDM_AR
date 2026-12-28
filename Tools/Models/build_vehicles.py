@@ -186,6 +186,17 @@ def unwrap(parts, size):
     bpy.ops.uv.smart_project(angle_limit=math.radians(58), island_margin=0, area_weight=.5, scale_to_bounds=False)
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.average_islands_scale()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for ob in parts.values():  # the narrow stripes of a flag need more texture, or their colours mix at a distance
+        flag = {i for i, m in enumerate(ob.data.materials) if m and m.name.startswith("flag_")}
+        uv = ob.data.uv_layers["UVMap"].data
+        for p in ob.data.polygons:
+            if p.material_index in flag:
+                for k in p.loop_indices:
+                    uv[k].uv = uv[k].uv * 3
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=2.5 / size, shape_method="AABB")
     bpy.ops.object.mode_set(mode="OBJECT")
 
