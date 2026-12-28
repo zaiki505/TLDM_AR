@@ -200,7 +200,7 @@ void ATldmVirtualStage::Build(ETldmModelKind Kind, float ModelYaw)
 		{
 			const FVector Spot = FRotator(0.f, IslandYaws[i], 0.f).RotateVector(FVector(2200.f, 0.f, 0.f));
 			const float Size = 1.f + 0.25f * (i % 3);
-			AddBlock(SphereMesh, Spot, FVector(3.f, 5.5f * Size, 2.2f * Size), PlainColors::Island, FRotator(0.f, IslandYaws[i], 0.f));
+			AddPlain(SphereMesh, Spot, FVector(3.f, 5.5f * Size, 2.2f * Size), PlainColors::Island, FRotator(0.f, IslandYaws[i], 0.f));
 		}
 		Viewpoint = FTransform((FVector(0.f, 0.f, 34.f) - FVector(-195.f, -55.f, 82.f)).Rotation(), FVector(-195.f, -55.f, 82.f));
 	}
