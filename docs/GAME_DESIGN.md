@@ -19,6 +19,7 @@ Brass pins are visible on the model. Tapping a pin opens the interpretive card, 
 ### Moving the model (Explore and Discover)
 
 - One-finger sideways drag turns the model left and right. The model always stays upright on its surface.
+- With the camera off, the whole virtual scene turns with the model, so the vehicle keeps its place on the sea, deck or runway. A hangar or windsock that comes round to the front folds down into the ground, so it never hides the vehicle. In Command the scene keeps the turn the visitor left it at, and driving moves only the vehicle.
 - Two-finger twist also turns it left and right. Pinch resizes it (0.25x to 4x), and moving two fingers up or down lifts it (0 to 60 cm).
 - Placing works as before: aim at a surface and tap. Reset also works as before.
 - With the camera on, a card asks "Model drifted. Reset?" when the model's anchor stays more than 30 cm from every tracked floor or table for 2 seconds, when ARCore stops tracking the anchor, or when the anchor leaves the camera view. **Reset** clears the placement, as the Reset button does. **Keep** hides the card for 15 seconds. The card also hides by itself once the model is back in place. The app never resets on its own.
