@@ -46,6 +46,9 @@ PAINTS = {
     "redlamp":      ("D01818", 0.20, 0.0, 0, 0),
 }
 
+# paints that bring their own textures: name -> (tone picture, normal map), read through the UV map called "src"
+SOURCE_TEXTURES = {}
+
 
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)

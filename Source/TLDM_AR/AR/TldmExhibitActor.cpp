@@ -43,7 +43,6 @@ namespace
 	constexpr float PlaneLiftOffFlaps = 0.40f;
 	constexpr float PlaneMinAirSpeed = 0.45f;   // below this a real aircraft would stall
 	constexpr float PlaneAltitude = 32.f;
-	constexpr float PlaneGroundPitch = 4.f;     // tailwheel aircraft sit nose-up
 	constexpr float FlapDownAngle = 35.f;
 
 	FLinearColor C(uint8 R, uint8 G, uint8 B) { return FLinearColor(FColor(R, G, B)); }
@@ -1384,13 +1383,16 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 	// banked in turns once flying.
 	const float AirBlend = FMath::Clamp(Altitude / 6.f, 0.f, 1.f);
 	const float TailUp = FMath::Clamp(SpeedFactor / FMath::Max(LiftOff, 0.01f), 0.f, 1.f);
-	float Pitch = FMath::Lerp(PlaneGroundPitch * (1.f - TailUp), 0.f, AirBlend);
+	const float GroundPitch = Data.GroundPitch * (1.f - TailUp) * (1.f - AirBlend);
+	float Pitch = GroundPitch;
 	Pitch += FMath::Clamp(ClimbRate * 0.6f, -6.f, 8.f) * AirBlend;
 	const float Roll = 22.f * EffRudder * SpeedFactor * AirBlend;
 	const float Z = Altitude + AirBlend * 0.8f * FMath::Sin(Time * 1.3f);
 
 	LastSimZ = Z + GetModelLift();
-	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ), FRotator(Pitch, Heading, Roll));
+	// The model turns around its middle, so lower it to keep the main wheels on the ground while the tail is down.
+	const float WheelLift = Data.GroundWheelX * FMath::Sin(FMath::DegreesToRadians(GroundPitch));
+	SimRoot->SetRelativeLocationAndRotation(FVector(SimPosition.X, SimPosition.Y, LastSimZ - WheelLift), FRotator(Pitch, Heading, Roll));
 }
 
 // ---------------------------------------------------------------------------
