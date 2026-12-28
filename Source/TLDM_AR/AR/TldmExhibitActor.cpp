@@ -96,13 +96,14 @@ ATldmExhibitActor::ATldmExhibitActor()
 	SimRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SimRoot"));
 	SimRoot->SetupAttachment(ModelPivot);
 
-	// Dark display base. Doubles as a cheap contact shadow so the model does not look like it floats.
-	BaseDisc = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BaseDisc"));
-	BaseDisc->SetupAttachment(ModelPivot);
-	BaseDisc->SetStaticMesh(CylinderMesh);
-	BaseDisc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	BaseDisc->SetCastShadow(false);
-	BaseDisc->SetRelativeLocation(FVector(0.f, 0.f, -0.1f)); // top at z = 0.1, so wheels stand on it
+	// Soft contact shadow, so the model does not look like it floats over the table.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ShadowFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	Shadow = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Shadow"));
+	Shadow->SetupAttachment(ModelPivot);
+	Shadow->SetStaticMesh(ShadowFinder.Object);
+	Shadow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Shadow->SetCastShadow(false);
+	Shadow->SetRelativeLocation(FVector(0.f, 0.f, 0.1f));
 }
 
 // ---------------------------------------------------------------------------
@@ -141,12 +142,11 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 		SonarRing->SetVisibility(false);
 	}
 
-	const float BaseSize = Data.IsShip() ? 0.85f : (Data.IsPlane() ? 0.95f : 0.62f);
-	BaseDisc->SetRelativeScale3D(FVector(BaseSize, BaseSize, 0.004f));
-	if (UMaterialInstanceDynamic* M = GetColorMaterial(C(24, 29, 38)))
-	{
-		BaseDisc->SetMaterial(0, M);
-	}
+	// The shadow fades out towards its edge, so it is larger than the vehicle's footprint. X is the nose.
+	Shadow->SetRelativeScale3D(Data.IsShip() ? FVector(1.f, 0.4f, 1.f) : (Data.IsPlane() ? FVector(0.95f, 1.1f, 1.f) : FVector(0.8f, 0.5f, 1.f)));
+	UMaterialInterface* ShadowMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Materials/M_TldmShadow.M_TldmShadow"));
+	Shadow->SetMaterial(0, ShadowMaterial);
+	Shadow->SetVisibility(ShadowMaterial != nullptr);
 
 	if (!bPreview)
 	{
@@ -599,9 +599,9 @@ void ATldmExhibitActor::ResetView()
 	CenterVehicle();
 }
 
-void ATldmExhibitActor::SetBaseVisible(bool bVisible)
+void ATldmExhibitActor::SetShadowVisible(bool bVisible)
 {
-	BaseDisc->SetVisibility(bVisible);
+	Shadow->SetVisibility(bVisible);
 }
 
 void ATldmExhibitActor::SetUserYaw(float InYaw)

@@ -152,6 +152,36 @@ def build_sky(name):
     unreal.log("TLDM UI material saved: " + path)
 
 
+def build_shadow(name):
+    """Soft dark ellipse on the table under a vehicle in the camera view. The plane's edge is clear."""
+    path = FOLDER + "/" + name
+    material = assets.load_asset(path) if assets.does_asset_exist(path) else None
+    if material:
+        lib.delete_all_material_expressions(material)
+    else:
+        material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    must(material, "could not create " + path)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    color = lib.create_material_expression(material, unreal.MaterialExpressionConstant3Vector, -400, -200)
+    color.set_editor_property("constant", unreal.LinearColor(0.004, 0.006, 0.01, 1))
+    must(lib.connect_material_property(color, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR), "shadow colour")
+    uv = lib.create_material_expression(material, unreal.MaterialExpressionTextureCoordinate, -700, 100)
+    custom = lib.create_material_expression(material, unreal.MaterialExpressionCustom, -400, 100)
+    entry = unreal.CustomInput()
+    entry.set_editor_property("input_name", "UV")
+    custom.set_editor_property("inputs", [entry])
+    custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+    custom.set_editor_property("description", name)
+    custom.set_editor_property("code", "float R = saturate(1.0 - length(UV - 0.5) * 2.0); return 0.6 * R * R * (3.0 - 2.0 * R);")
+    must(lib.connect_material_expressions(uv, "", custom, "UV"), "shadow UV")
+    must(lib.connect_material_property(custom, "", unreal.MaterialProperty.MP_OPACITY), "shadow opacity")
+    lib.recompile_material(material)
+    must(assets.save_asset(path, only_if_is_dirty=False), "could not save " + path)
+    unreal.log("TLDM UI material saved: " + path)
+
+
 # A command-line run has not scanned the content folders yet.
 unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([FOLDER], True)
 
@@ -171,3 +201,4 @@ build("M_TldmGlass", "TldmGlass.hlsl", {
 build("M_TldmEdge", "TldmEdge.hlsl", {"Edge": (1, 64, 1, 1), "Flat": (0.95, 0.93, 0.89, 1)})
 build_backdrop("M_TldmBackdrop")
 build_sky("M_TldmSky")
+build_shadow("M_TldmShadow")

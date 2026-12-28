@@ -63,8 +63,8 @@ public:
 	float GetModelLift() const { return bLiftWithScene ? 0.f : UserLift; }
 	/** Back to scale 1, original facing, no lift, vehicle centred. */
 	void ResetView();
-	/** The dark display base is hidden in the virtual scene, where the deck or sea replaces it. */
-	void SetBaseVisible(bool bVisible);
+	/** The soft shadow on the table is only for the camera view. The virtual scene has its own ground and the turntable has none. */
+	void SetShadowVisible(bool bVisible);
 
 	// Hotspots
 	/** Nearest pin within MaxDistancePx of the tap. bIncludeHidden also finds pins not revealed yet (Discover). */
@@ -182,7 +182,7 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<USceneComponent> AnchorRoot;
 	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<USceneComponent> ModelPivot;
 	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<USceneComponent> SimRoot;
-	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<UStaticMeshComponent> BaseDisc;
+	UPROPERTY(VisibleAnywhere, Category = "Exhibit") TObjectPtr<UStaticMeshComponent> Shadow;
 
 	/** Engine loop for this kind of vehicle. Null in the exhibit page preview, or when the sound file is missing. */
 	UPROPERTY() TObjectPtr<UAudioComponent> EngineAudio;

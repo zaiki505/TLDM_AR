@@ -34,7 +34,8 @@ void UTldmSplashScreen::BuildUI(UCanvasPanel* Root)
 	UCanvasPanel* Sea = MakeScenery();
 	AddToCanvas(Sea, MakeBox(TldmColors::Navy(), 0.f, FMargin(0.f)), FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
 	AddToCanvas(Sea, MakeGradient(TldmColors::SeaTop(), TldmColors::Navy()), FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(0.f, 0.f, 0.f, Dp(210.f)));
-	if (UImage* Mirror = MakePicture(Ship, Dp(430.f), TldmColors::White(0.13f)))
+	// The small picture, enlarged: soft, like a reflection.
+	if (UImage* Mirror = MakePicture(TEXT("vehicles/patrol-vessel_navy-grey_small"), Dp(430.f), TldmColors::White(0.1f)))
 	{
 		Mirror->SetRenderScale(FVector2D(1.f, -1.f));
 		AddToCanvas(Sea, Mirror, FAnchors(0.5f, 0.f), FMargin(Dp(-216.f), Dp(-76.f), 0.f, 0.f), FVector2D::ZeroVector, true);

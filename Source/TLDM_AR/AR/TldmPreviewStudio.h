@@ -50,6 +50,6 @@ private:
 	UPROPERTY() TObjectPtr<ATldmExhibitActor> Model;
 
 	FString CurrentId;
-	float Yaw = 35.f;
+	float Yaw = 115.f; // side view, nose to the right and a little towards the visitor
 	bool bAutoRotate = true;
 };

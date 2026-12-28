@@ -87,7 +87,8 @@ void UTldmHomeScreen::Rebuild(bool bArriving)
 		FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(0.f, 0.f, 0.f, Dp(210.f)));
 	if (bShip)
 	{
-		if (UImage* Mirror = MakePicture(PictureName, Dp(Spot.Width), TldmColors::White(0.13f)))
+		// The small picture, enlarged: soft, like a reflection.
+		if (UImage* Mirror = MakePicture(PictureName.Replace(TEXT("_side"), TEXT("_small")), Dp(Spot.Width), TldmColors::White(0.1f)))
 		{
 			Mirror->SetRenderScale(FVector2D(1.f, -1.f));
 			Place(Floor, Mirror, Spot.Left, -76.f);

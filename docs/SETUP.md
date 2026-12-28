@@ -72,7 +72,7 @@ The interface reads PNG files from `Content/UI/Icons` and fonts from `Content/UI
 - `Tools/Interface/make_pictures.py` draws the small parts and the sky behind the turntable (`ui`, `hero`, `tools.png`).
 - `Tools/Interface/make_fonts.py` cuts the font files.
 - `vehicles` holds one Blender render of each vehicle in each skin, in three views. Render them again when a model or a skin changes. `guide` holds the three pictures of How to play.
-- `Tools/LiquidGlass/make_glass_material.py` builds the glass, scroll edge and turntable backdrop materials. Run it in the editor after a change there.
+- `Tools/LiquidGlass/make_glass_material.py` builds the glass, scroll edge, turntable sky and table shadow materials. Run it in the editor after a change there.
 
 ## 5. Virtual scenes and vehicle models
 

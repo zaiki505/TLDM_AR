@@ -65,7 +65,7 @@ namespace
 	/** The scene behind each vehicle when the camera is off. */
 	const TCHAR* SceneName(const FTldmExhibit* Exhibit)
 	{
-		return !Exhibit || Exhibit->IsShip() ? TEXT("sea") : Exhibit->IsPlane() ? TEXT("airfield") : TEXT("deck");
+		return !Exhibit || Exhibit->IsShip() ? TEXT("harbour") : Exhibit->IsPlane() ? TEXT("airstrip") : TEXT("deck");
 	}
 
 	FString FirstSentence(const FString& Text)
@@ -832,7 +832,7 @@ void UTldmARScreen::RefreshTop(ESheet Sheet)
 		AddH(Words, TaskText, FMargin(0.f), true);
 		if (Total > 0)
 		{
-			AddH(Words, MakeSizeBox(MakeTicks(Done, Total, TldmColors::Brass(), TldmColors::White(0.28f)), Dp(48.f), 0.f), FMargin(Dp(8.f), 0.f, 0.f, 0.f));
+			AddH(Words, MakeSizeBox(MakeTicks(Done, Total, TldmColors::Brass(), TldmColors::White(0.28f)), Dp(Task.Len() > 14 ? 48.f : 84.f), 0.f), FMargin(Dp(8.f), 0.f, 0.f, 0.f));
 		}
 		AddPill(Words, true);
 		if (bPoints)
@@ -1361,6 +1361,12 @@ void UTldmARScreen::TickPins(ESheet Sheet)
 	else if (SheetArea->IsVisible()) { Lowest = EdgeOf(SheetArea, 0.f); }
 	else if (ModeStack->IsVisible()) { Lowest = EdgeOf(ModeStack, 0.f); }
 	PinLayer->Covered = FMargin(ScreenEdge, EdgeOf(TopArea, 1.f), ScreenEdge, FMath::Max(Height - Lowest, 0.f));
+
+	if (Height > 0.f)
+	{
+		if (CommandRow->IsVisible()) { Lowest = FMath::Min(Lowest, EdgeOf(CommandRow, 0.f)); }
+		GetAppController()->SetCoveredView(PinLayer->Covered.Top / Height, FMath::Clamp((Height - Lowest) / Height, 0.f, 0.6f));
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -46,7 +46,10 @@ namespace
 	constexpr float CameraPullSpeed = 220.f;        // cm/s, virtual camera moving back for a mission
 	constexpr float MaxCameraPullBack = 1200.f;     // cm behind the stage viewpoint
 	constexpr float ModelMaxLift = 60.f;            // the exhibit's own lift limit (SetUserLift), model-space cm
-	constexpr float VirtualLiftReach = 0.8f;        // full lift at normal size: the base rises most of the way to the middle
+	constexpr float VirtualLiftReach = 0.95f;       // full lift at normal size: the base rises almost to the middle
+	constexpr float VirtualLiftRest = 0.7f;         // without any lift: the vehicle stands around the middle, clear of the controls
+	constexpr float VehicleRestY = 0.47f;           // where that puts the middle of the vehicle, as a share of the screen height
+	constexpr float MaxViewTilt = 6.f;              // degrees; more would lose the horizon
 	constexpr float DefaultMarkerAltitude = 32.f;          // default height of an aerial marker, as in the exhibit actor
 	const FVector StudioLocation(0.f, 0.f, -100000.f);
 }
@@ -627,6 +630,28 @@ void ATldmPlayerController::ClearMissionView()
 
 void ATldmPlayerController::TickMissionView(float DeltaTime)
 {
+	// A panel at the bottom pushes the vehicle up: the camera looks down until it is in the middle of what is left.
+	float TiltTarget = 0.f;
+	if (!bCameraOn)
+	{
+		int32 SizeX = 0;
+		int32 SizeY = 0;
+		GetViewportSize(SizeX, SizeY);
+		const float Rise = VehicleRestY - 0.5f * (CoveredTop + 1.f - CoveredBottom);
+		if (Rise > 0.f && SizeX > 0 && SizeY > 0)
+		{
+			// The projection gives the height of the picture, whichever side the field of view is measured on.
+			FVector Up;
+			FVector Down;
+			FVector Unused;
+			DeprojectScreenPositionToWorld(SizeX * 0.5f, 0.f, Unused, Up);
+			DeprojectScreenPositionToWorld(SizeX * 0.5f, static_cast<float>(SizeY), Unused, Down);
+			const float FullAngle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(static_cast<float>(FVector::DotProduct(Up, Down)), -1.f, 1.f)));
+			TiltTarget = FMath::Min(Rise * FullAngle, MaxViewTilt);
+		}
+	}
+	ViewTilt = FMath::IsNearlyEqual(ViewTilt, TiltTarget, 0.02f) ? TiltTarget : FMath::FInterpTo(ViewTilt, TiltTarget, DeltaTime, 6.f);
+
 	// After a mission the vehicle first drives back to its start point in the wider view,
 	// so it stays visible; only then does the view return.
 	const bool bWaitForVehicle = PlacedExhibit && PlacedExhibit->IsReturningToStart() && !bCameraFitting;
@@ -638,7 +663,7 @@ void ATldmPlayerController::TickMissionView(float DeltaTime)
 		bScaleAnimating = !bDone;
 	}
 
-	if (bCameraFitting)
+	if (bCameraFitting && FMath::IsNearlyEqual(ViewTilt, TiltTarget, 0.1f)) // the tilt moves the markers too, so it settles first
 	{
 		if (!PlacedExhibit || CameraPullBack >= MaxCameraPullBack || PlacedExhibit->ArePointsOnScreen(MissionFitPoints, GetMissionClearRect()))
 		{
@@ -672,12 +697,13 @@ void ATldmPlayerController::ApplyVirtualView()
 	const float Lift = PlacedExhibit ? PlacedExhibit->GetUserLift() : 0.f;
 	const float Yaw = PlacedExhibit ? PlacedExhibit->GetUserYaw() : 0.f;
 	const FVector Key(Scale, Lift, CameraPullBack);
-	if (Key.Equals(LastVirtualView, 0.001f) && FMath::IsNearlyEqual(Yaw, LastVirtualYaw, 0.001f))
+	if (Key.Equals(LastVirtualView, 0.001f) && FMath::IsNearlyEqual(Yaw, LastVirtualYaw, 0.001f) && ViewTilt == LastViewTilt)
 	{
 		return;
 	}
 	LastVirtualView = Key;
 	LastVirtualYaw = Yaw;
+	LastViewTilt = ViewTilt;
 
 	// The stage was built around the model's base at the origin, so scaling and turning it keeps the two in step.
 	VirtualStage->SetActorScale3D(FVector(Scale));
@@ -688,8 +714,8 @@ void ATldmPlayerController::ApplyVirtualView()
 		const FTransform View = VirtualStage->GetViewpoint();
 		FVector Location = View.GetLocation() - View.GetRotation().GetForwardVector() * CameraPullBack;
 		// Lift: lowering the camera makes the model and its ground rise together on screen.
-		// The full lift brings the model's base most of the way up to the middle of the screen, where the
-		// line of sight passes above the start point, so the model does not rise behind the top panels.
+		// It starts partly lifted, so the vehicle stands clear of the controls. The full lift brings its base almost to the
+		// middle of the screen, where the line of sight passes above the start point, so it does not rise behind the top panels.
 		const FVector Forward = View.GetRotation().GetForwardVector();
 		const FVector2D FlatForward(Forward.X, Forward.Y);
 		const double FlatLength = FlatForward.SizeSquared();
@@ -697,8 +723,10 @@ void ATldmPlayerController::ApplyVirtualView()
 		const float SightHeight = FMath::Max(0.f, static_cast<float>(Location.Z + Forward.Z * T)); // height of the sight line above the start
 		const float LiftShare = PlacedExhibit ? FMath::Clamp(PlacedExhibit->GetUserLift() / ModelMaxLift, 0.f, 1.f) : 0.f;
 		// A bigger model is taller on screen, so it rises less, keeping its top below the panels.
-		Location.Z -= LiftShare * SightHeight * VirtualLiftReach / FMath::Max(1.f, Scale);
-		ViewPawn->SetActorLocation(Location);
+		Location.Z -= SightHeight * FMath::Lerp(VirtualLiftRest, VirtualLiftReach, LiftShare) / FMath::Max(1.f, Scale);
+		FRotator Look = View.Rotator();
+		Look.Pitch -= ViewTilt;
+		ViewPawn->SetActorLocationAndRotation(Location, Look);
 	}
 }
 
@@ -981,7 +1009,7 @@ void ATldmPlayerController::EnterVirtualScene()
 	PlacedExhibit = SpawnExhibit(FTransform(FRotator(0.f, VirtualModelYaw, 0.f), FVector::ZeroVector));
 	if (PlacedExhibit)
 	{
-		PlacedExhibit->SetBaseVisible(false);
+		PlacedExhibit->SetShadowVisible(false);
 		PlacedExhibit->SetLiftWithScene(true); // the scene rises with the model, so it stays on the ground
 	}
 	NotifyARScreen();
