@@ -82,6 +82,8 @@ H = 1024
 DP = H / 372
 NUMBERS = {"patrol-vessel": ("3143", 158), "westland-wasp": ("M499-07", 104), "twin-pioneer-fm1064": ("FM1064", 118)}
 THEMES = {"light": ("C3D2DD", "E6ECF0", "DDE4E9"), "dark": ("1B3354", "3C5878", "0A1424")}
+# Dark number on the light sky, light number on the dark sky.
+NUMBER_INK = {"light": ("10213D", .82), "dark": ("FFFFFF", .4)}
 for theme, stops in THEMES.items():
     top, low, page = map(rgb, stops)
     sky = Image.new("RGB", (1, H))
@@ -94,5 +96,6 @@ for theme, stops in THEMES.items():
         mask = Image.new("L", (H, H), 0)
         font = ImageFont.truetype(NUMBER, round(size * DP))
         ImageDraw.Draw(mask).text((H - (16 + 6) * DP, (52 + 158 * .87) * DP), text, font=font, fill=255, anchor="rs")
-        mask = mask.point(lambda v, a=.55 if theme == "light" else .4: round(v * a))
-        save(Image.composite(Image.new("RGB", (H, H), (255, 255, 255)), sky, mask), f"hero/{vehicle}_{theme}")
+        ink, strength = NUMBER_INK[theme]
+        mask = mask.point(lambda v, a=strength: round(v * a))
+        save(Image.composite(Image.new("RGB", (H, H), rgb(ink)), sky, mask), f"hero/{vehicle}_{theme}")
