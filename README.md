@@ -4,8 +4,6 @@ An augmented reality museum guide for Android, built in Unreal Engine 5.8. Visit
 
 This is the prototype for the BITM3113 Interactive Media Project Management proposal by **JEVENGERS** (Section 1, Group 6), Universiti Teknikal Malaysia Melaka (UTeM).
 
-> Screenshots: add phone captures to `docs/images/` and link them here.
-
 ---
 
 ## Features
@@ -19,7 +17,6 @@ This is the prototype for the BITM3113 Interactive Media Project Management prop
 - **Three exhibits.** RMN Patrol Vessel, Westland Wasp HAS.1, and Scottish Aviation Twin Pioneer CC Mk1 (FM1064, *Lang Rajawali*).
 - **Museum pages.** Home with a live 3D preview, a searchable Collection, Exhibit Detail with a turntable, and an About page with four sub pages: Your profile (what you learned, points and next steps), How to play, Settings, and Team and course.
 - **Light and dark themes,** and liquid glass throughout: a tab bar, buttons and AR controls that bend the picture behind them, elastic buttons that stretch with the finger, tab pages that slide side by side, and content that blurs away at the edge of a scroll.
-- **Own startup screen** in place of the Unreal splash.
 - **Update check.** The app compares its version with the latest GitHub release and offers the new APK.
 
 ## Tech stack
