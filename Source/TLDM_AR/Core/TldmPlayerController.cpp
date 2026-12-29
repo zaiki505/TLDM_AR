@@ -1390,12 +1390,32 @@ void ATldmPlayerController::OnGestureTap(const FVector2D& ViewportPixels)
 
 void ATldmPlayerController::TurnModel(float YawDegrees)
 {
-	if (!PlacedExhibit || !IsInspectMode())
+	if (!PlacedExhibit)
 	{
 		return;
 	}
+	auto IsVehicleOnScreen = [this]()
+	{
+		int32 SizeX = 0;
+		int32 SizeY = 0;
+		GetViewportSize(SizeX, SizeY);
+		FVector2D At;
+		return ProjectWorldLocationToScreen(PlacedExhibit->GetModelTransform().GetLocation(), At)
+			&& At.X > 0.0 && At.Y > 0.0 && At.X < SizeX && At.Y < SizeY;
+	};
 	// Left and right only (Zaiki, 14 Dec): the model stays upright on its surface.
-	PlacedExhibit->SetUserYaw(PlacedExhibit->GetUserYaw() + YawDegrees);
+	// In Command the whole course turns around the start point, with the vehicle and the markers on it (Zaiki, 29 Dec).
+	const float OldYaw = PlacedExhibit->GetUserYaw();
+	const bool bHold = Mode == ETldmARMode::Operate && bCameraOn && IsVehicleOnScreen();
+	PlacedExhibit->SetUserYaw(OldYaw + YawDegrees);
+	if (bHold && !IsVehicleOnScreen())
+	{
+		PlacedExhibit->SetUserYaw(OldYaw); // nothing follows the vehicle in the camera view, so a turn must not throw it off the screen
+	}
+	if (MissionRun.IsRunning() && !bCameraOn)
+	{
+		bCameraFitting = true; // from this side the markers may need a wider view
+	}
 	ApplyVirtualView(); // the scene turns in the same frame, so the vehicle never slides against it
 }
 
@@ -1408,7 +1428,10 @@ void ATldmPlayerController::OnGestureDrag(float DeltaX, float DeltaY)
 void ATldmPlayerController::OnGesturePinchStart()
 {
 	PinchLastAngle = 0.f;
-	bScaleAnimating = false; // the visitor takes over the size
+	if (IsInspectMode())
+	{
+		bScaleAnimating = false; // the visitor takes over the size
+	}
 	if (PlacedExhibit)
 	{
 		PinchStartScale = PlacedExhibit->GetUserScale();
@@ -1422,6 +1445,9 @@ void ATldmPlayerController::OnGesturePinch(float ScaleRatio, float AngleDeltaDeg
 	{
 		PlacedExhibit->SetUserScale(PinchStartScale * ScaleRatio);
 		PlacedExhibit->SetUserLift(PinchStartLift + LiftFraction * LiftPerScreen);
+	}
+	if (PlacedExhibit)
+	{
 		// The twist also turns the model left and right. The layer reports the total since the pinch
 		// started, so apply only the change since the last update.
 		const float Twist = FMath::FindDeltaAngleDegrees(PinchLastAngle, AngleDeltaDegrees);
