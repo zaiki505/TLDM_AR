@@ -53,6 +53,7 @@ namespace
 	constexpr float ReturnCmPerSecond = 150.f; // model-space cm; long trips are capped by ReturnMaxSeconds
 	constexpr float HoverAltitude = 28.f;
 	constexpr float SonarDuration = 1.8f;
+	constexpr int32 SonarDashCount = 48;
 	constexpr float PartAnimSeconds = 4.f;    // how long a Discover part animation runs
 	constexpr float MarkerAltitude = 32.f;    // default height of an aerial marker
 	// Engine loops are quiet enough to leave the cues and the text cards in front.
@@ -147,9 +148,13 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 
 	if (Data.IsShip())
 	{
-		// Sonar ring is shared by placeholder and custom ships. Flat disc that expands from the bow, just above the waterline.
-		SonarRing = AddPart(SimRoot, CylinderMesh, FVector(25.f, 0.f, 4.8f), FVector(0.1f, 0.1f, 0.004f), FRotator::ZeroRotator, TldmColors::White());
-		SonarRing->SetVisibility(false);
+		// Sonar ring is shared by placeholder and custom ships. A thin circle that expands from the bow, just above the waterline, so the sea stays visible inside it.
+		SonarRing = AddPivot(SimRoot, FVector(25.f, 0.f, 4.8f));
+		for (int32 i = 0; i < SonarDashCount; ++i)
+		{
+			SonarDashes.Add(AddPart(SonarRing, CubeMesh, FVector::ZeroVector, FVector(0.001f), FRotator(0.f, 360.f / SonarDashCount * i, 0.f), TldmColors::White()));
+		}
+		SonarRing->SetVisibility(false, true);
 	}
 
 	// The shadow fades out towards its edge, so it is larger than the vehicle's footprint. X is the nose.
@@ -361,6 +366,7 @@ void ATldmExhibitActor::ClearModel()
 	TailRotorPivot = nullptr;
 	RadarPivot = nullptr;
 	SonarRing = nullptr;
+	SonarDashes.Reset();
 	PropPivots.Reset();
 	FlapPivot = nullptr;
 	GunPivot = nullptr;
@@ -915,7 +921,7 @@ void ATldmExhibitActor::TriggerAction(ETldmAction Action)
 		if (SonarRing)
 		{
 			SonarTime = 0.f;
-			SonarRing->SetVisibility(true);
+			SonarRing->SetVisibility(true, true);
 			if (UTldmGameInstance* GI = GetGameInstance<UTldmGameInstance>())
 			{
 				GI->PlaySound(ETldmSound::Sonar);
@@ -1269,12 +1275,19 @@ void ATldmExhibitActor::TickAnimations(float DeltaSeconds)
 		if (Alpha >= 1.f)
 		{
 			SonarTime = -1.f;
-			SonarRing->SetVisibility(false);
+			SonarRing->SetVisibility(false, true);
 		}
 		else
 		{
-			const float Size = FMath::Lerp(0.1f, 2.2f, FMath::Sqrt(Alpha));
-			SonarRing->SetRelativeScale3D(FVector(Size, Size, 0.004f));
+			// The circle gets thinner on its way out, until it is gone.
+			const float Radius = FMath::Lerp(5.f, 110.f, FMath::Sqrt(Alpha));
+			const float Width = 1.6f * (1.f - Alpha);
+			const float Length = 2.f * (Radius + Width * 0.5f) * FMath::Tan(UE_PI / SonarDashCount);
+			for (UStaticMeshComponent* Dash : SonarDashes)
+			{
+				Dash->SetRelativeLocation(Dash->GetRelativeRotation().Vector() * Radius);
+				Dash->SetRelativeScale3D(FVector(Width, Length, 0.2f) / 100.f);
+			}
 		}
 	}
 }

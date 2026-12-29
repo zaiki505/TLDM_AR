@@ -202,7 +202,8 @@ private:
 	UPROPERTY() TObjectPtr<USceneComponent> RotorPivot;
 	UPROPERTY() TObjectPtr<USceneComponent> TailRotorPivot;
 	UPROPERTY() TObjectPtr<USceneComponent> RadarPivot;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> SonarRing;
+	UPROPERTY() TObjectPtr<USceneComponent> SonarRing;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> SonarDashes; // the ring is a circle of short bars
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> PropPivots;
 	UPROPERTY() TObjectPtr<USceneComponent> FlapPivot;
 	UPROPERTY() TObjectPtr<USceneComponent> GunPivot;
