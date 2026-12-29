@@ -66,6 +66,11 @@ struct FTldmGlassPiece
 	FVector4 Shape = FVector4(0.f, 0.f, 0.f, 0.f);         // centre x, y, half width, half height
 	FVector4 Drop = FVector4(0.f, 0.f, 0.f, 0.f);          // second blob: centre x, y, radius, how softly it joins
 
+	// Several shapes that flow into each other (the AR tools): centre x, y, half width, half height. Shape is then the box around them.
+	static constexpr int32 MaxBlobs = 6;
+	TArray<FVector4> Blobs;
+	float BlobSoft = 0.f;                                  // how far apart they still reach for each other
+
 	FVector2D FirstSize = FVector2D::ZeroVector;           // its size in the first frame, before Slate has laid it out
 
 	/** ScreenScale is the scale of the screen's layout, for a piece that has only its FirstSize yet. */

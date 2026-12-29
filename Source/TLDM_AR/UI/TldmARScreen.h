@@ -102,6 +102,15 @@ private:
 		bool bTookOver = false;            // it started as another panel, so it must not fade in
 	};
 
+	/** One button of the Tools menu: a drop of glass of its own that leaves the Tools button and runs back into it. */
+	struct FToolDrop
+	{
+		TWeakObjectPtr<UWidget> Holder;    // icon and label, carried by the drop
+		TWeakObjectPtr<UButton> Button;    // gives way under the finger, and the drop with it
+		FTldmGlassSpring X, Y, Size;       // from the middle of the page; Size 1 is full size
+		bool bGone = false;                // the skin picker grew out of this one
+	};
+
 	// ---- What belongs on the screen now ----
 	ESheet GetSheet() const;
 	bool IsRunning() const;
@@ -140,6 +149,8 @@ private:
 	/** One of the vehicle's actions, or a tool: icon above a small label. Lit while it is on. */
 	UWidget* MakeTool(const FString& Icon, const FString& Label, const FVector2D& Size, float Radius, bool bOn, bool bInMenu,
 		TFunction<void()> OnClick, FActionButton* Out = nullptr);
+	/** Adds a tool to the open menu. */
+	void AddTool(UVerticalBox* Column, UWidget* Tool);
 	/** Dark glass, or light glass while the thing is on. */
 	void SetLit(UWidget* Glass, UButton* Button, bool bOn);
 	UWidget* MakeAction(ETldmAction Action, const FVector2D& Size, float Radius, bool bInMenu);
@@ -149,7 +160,14 @@ private:
 	void HandleModePad(ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size);
 	void TickModeSwitch(float DeltaTime);
 	/** Full-page glass layer for a panel, behind all controls. */
-	UWidget* AddMorphGlass(UCanvasPanel* Root, FMorph& Morph, float Radius);
+	UWidget* AddMorphGlass(UCanvasPanel* Root, float Radius, ETldmGlassKind Kind = ETldmGlassKind::Panel);
+	void SetUpMorph(FMorph& Morph, UWidget* Glass);
+	void SetToolsShown(bool bShow);
+	void TickTools(float DeltaTime);
+	/** Where a tool rests in the open menu, from the middle of the page. */
+	FVector2D FindToolRest(int32 Index);
+	/** Top edge of the open Tools menu, on this page. */
+	float GetToolsTop();
 	void SetMorphOpen(FMorph& Morph, bool bOpen);
 	void TickMorph(FMorph& Morph, float DeltaTime);
 	void TickFinger();
@@ -232,7 +250,11 @@ private:
 	FTldmGlassLens ModeLens;
 	UPROPERTY() TObjectPtr<UOverlay> ToolsButton;
 	UPROPERTY() TObjectPtr<UOverlay> ToolsColumn;
-	FMorph ToolsMorph;
+	TWeakObjectPtr<UWidget> ToolsGlass;                  // full-page layer that draws the drops; null when frosted
+	TArray<FToolDrop> ToolDrops;                         // from the top down
+	TWeakObjectPtr<UButton> LastToolButton;              // made by MakeTool for the menu
+	float ToolsAge = 0.f;
+	bool bToolsShown = false;
 	FVector2D ToolsHome = FVector2D::ZeroVector;
 	UPROPERTY() TObjectPtr<UOverlay> SkinsPanel;
 	FMorph SkinsMorph;

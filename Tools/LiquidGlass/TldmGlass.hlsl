@@ -11,11 +11,14 @@
 //   Tint      colour of the glass, alpha is the strength. At 1 it is plain paint in exactly this colour.
 //   Lens      centre x, centre y, half width, half height (half width 0 means no lens)
 //   LensMore  corner radius of the lens (0 means fully round), magnification of the lens 0..1,
-//             what to draw: 0 glass and lens, 1 only the lens, 2 only the glass with its resting pill. rest unused.
+//             what to draw: 0 glass and lens, 1 only the lens, 2 only the glass with its resting pill; softness of the blobs.
 //             A lens that is drawn alone lies above the words and bends them too (see UTldmScreen::MakeLensTop).
 //   LensTint  colour of the selected pill, alpha is the strength
 //   State     lens lift 0..1, touch glow 0..1, touch x, touch y
 //   Drop      second blob that flows into the glass: centre x, y, radius (0 means none), how softly it joins
+//   Blob0..5  several rounded shapes that flow into each other (the AR tools): centre x, y, half width, half height.
+//             Used when Blob0 has a width. Shape is then the box around all of them, and LensMore.w how softly they join.
+//             A blob without a width is left out.
 //   Flat      colour of the page behind the glass; alpha 1 uses it instead of the captured picture.
 //             For glass on a plain page: blurring and bending one colour gives that colour back.
 // Output: linear colour, alpha.
@@ -31,6 +34,29 @@ struct FGlass
 		float L = length(Out);
 		N = Side * (L > 1e-4 ? Out / max(L, 1e-4) : (Q.x > Q.y ? float2(1.0, 0.0) : float2(0.0, 1.0)));
 		return L + min(max(Q.x, Q.y), 0.0) - R;
+	}
+	// Joins two shapes in one outline with a smooth neck. K is how far apart they still reach for each other.
+	void Join(inout float D, inout float2 N, float D2, float2 N2, float K)
+	{
+		float H = max(K - abs(D - D2), 0.0) / K;
+		float Share = saturate(0.5 + 0.5 * (D - D2) / K);
+		N = normalize(lerp(N, N2, Share) + 1e-5);
+		D = min(D, D2) - H * H * K * 0.25;
+	}
+	float Blobs(float2 P, float4 B[6], float K, out float2 N)
+	{
+		float D = 1e4;
+		N = float2(0.0, 1.0);
+		for (int i = 0; i < 6; ++i)
+		{
+			if (B[i].z > 0.5)
+			{
+				float2 BN;
+				float BD = Box(P - B[i].xy, B[i].zw, min(B[i].z, B[i].w), BN);
+				Join(D, N, BD, BN, max(K, 0.01));
+			}
+		}
+		return D;
 	}
 	float Luma(float3 C)
 	{
@@ -84,16 +110,21 @@ float2 Here = Parameters.SvPosition.xy;
 
 float2 N;
 float D = G.Box(P - Shape.xy, Shape.zw, Look.x, N);
+bool Many = Blob0.z > 0.5;
+float4 B[6] = { Blob0, Blob1, Blob2, Blob3, Blob4, Blob5 };
+if (Many)
+{
+	if (D > 30.0 * Point + LensMore.w)
+	{
+		return float4(0.0, 0.0, 0.0, 0.0);
+	}
+	D = G.Blobs(P, B, LensMore.w, N);
+}
 if (Drop.z > 0.5)
 {
 	// Two blobs in one outline, joined by a smooth neck.
 	float2 ToDrop = P - Drop.xy;
-	float DropD = length(ToDrop) - Drop.z;
-	float K = max(Drop.w, 0.01);
-	float H = max(K - abs(D - DropD), 0.0) / K;
-	float Share = saturate(0.5 + 0.5 * (D - DropD) / K);
-	N = normalize(lerp(N, ToDrop / max(length(ToDrop), 1e-4), Share) + 1e-5);
-	D = min(D, DropD) - H * H * K * 0.25;
+	G.Join(D, N, length(ToDrop) - Drop.z, ToDrop / max(length(ToDrop), 1e-4), max(Drop.w, 0.01));
 }
 
 float2 LN = float2(0.0, 1.0);
@@ -209,7 +240,8 @@ if (Lift > 0.001 && Lens.z > 0.5 && LensMore.z < 1.5)
 
 // 6. Put together. Shadow only outside, because it would look like dirt through the glass.
 float2 SN;
-float SD = G.Box(P - Shape.xy - float2(0.0, 4.0 * Point), Shape.zw, Look.x, SN);
+float SD = Many ? G.Blobs(P - float2(0.0, 4.0 * Point), B, LensMore.w, SN)
+	: G.Box(P - Shape.xy - float2(0.0, 4.0 * Point), Shape.zw, Look.x, SN);
 if (Alone > 0.5)
 {
 	SD = G.Box(P - Lens.xy - float2(0.0, 4.0 * Point), Lens.zw, min(Lens.z, Lens.w), SN);

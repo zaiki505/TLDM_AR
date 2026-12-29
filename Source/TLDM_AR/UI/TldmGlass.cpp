@@ -131,10 +131,18 @@ void FTldmGlassPiece::PushToMaterial(float ScreenScale)
 	Glass->SetVectorParameterValue(TEXT("Look"), FLinearColor(Corner, TldmGlass::UnitsPerPoint, Kind == ETldmGlassKind::Panel ? 1.f : 0.f, LensRest));
 	Glass->SetVectorParameterValue(TEXT("Tint"), TldmGlass::ToDisplay(Tint));
 	Glass->SetVectorParameterValue(TEXT("Lens"), ToParam(Lens));
-	Glass->SetVectorParameterValue(TEXT("LensMore"), FLinearColor(LensCorner, LensZoom, static_cast<float>(LensPart), 0.f));
+	Glass->SetVectorParameterValue(TEXT("LensMore"), FLinearColor(LensCorner, LensZoom, static_cast<float>(LensPart), BlobSoft));
 	Glass->SetVectorParameterValue(TEXT("LensTint"), TldmGlass::ToDisplay(LensTint));
 	Glass->SetVectorParameterValue(TEXT("State"), FLinearColor(FMath::Clamp(LensLift, 0.f, 1.f), FMath::Max(Glow.Value, 0.f), Touch.X, Touch.Y));
 	Glass->SetVectorParameterValue(TEXT("Drop"), ToParam(Drop));
+	if (Blobs.Num() > 0)
+	{
+		static const FName Names[MaxBlobs] = { TEXT("Blob0"), TEXT("Blob1"), TEXT("Blob2"), TEXT("Blob3"), TEXT("Blob4"), TEXT("Blob5") };
+		for (int32 i = 0; i < MaxBlobs; ++i)
+		{
+			Glass->SetVectorParameterValue(Names[i], Blobs.IsValidIndex(i) ? ToParam(Blobs[i]) : FLinearColor(0.f, 0.f, 0.f, 0.f));
+		}
+	}
 	Glass->SetVectorParameterValue(TEXT("Flat"), TldmGlass::ToDisplay(Page));
 }
 

@@ -196,6 +196,12 @@ build("M_TldmGlass", "TldmGlass.hlsl", {
     "LensTint": NONE,
     "State": NONE,
     "Drop": NONE,
+    "Blob0": NONE,
+    "Blob1": NONE,
+    "Blob2": NONE,
+    "Blob3": NONE,
+    "Blob4": NONE,
+    "Blob5": NONE,
     "Flat": NONE,
 })
 build("M_TldmEdge", "TldmEdge.hlsl", {"Edge": (1, 64, 1, 1), "Flat": (0.95, 0.93, 0.89, 1)})

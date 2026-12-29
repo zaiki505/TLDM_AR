@@ -31,6 +31,10 @@ namespace
 	constexpr float AboveBar = Dp(84.f);        // bottom edge of a panel that stands above the level switch
 	constexpr float LowGap = Dp(40.f);          // below a panel that has the bottom of the screen to itself, so it stands clear of the edge
 	constexpr float BarInset = Dp(5.f);
+	constexpr float ToolsLift = Dp(80.f);       // bottom edge of the open Tools menu
+	constexpr float ToolCell = Dp(56.f);        // height of one tool in it, with the gap to the next
+	constexpr float ToolHalf = Dp(25.f);        // half of the round glass in that cell
+	constexpr int32 SkinTool = 1;               // place of the Skin button in the menu
 	constexpr float CardRadius = Dp(22.f);
 	constexpr float CardSeed = Dp(10.f);        // size of the drop the card grows from, about the size of a pin
 
@@ -106,18 +110,15 @@ void UTldmARScreen::BuildUI(UCanvasPanel* Root)
 
 	if (TldmGlass::CanBend())
 	{
-		CardGlass = AddMorphGlass(Root, CardMorph, CardRadius);
-		AddMorphGlass(Root, ToolsMorph, LevelBarHeight * 0.5f);
-		AddMorphGlass(Root, SkinsMorph, CardRadius);
+		CardGlass = AddMorphGlass(Root, CardRadius);
+		SetUpMorph(CardMorph, CardGlass);
+		ToolsGlass = AddMorphGlass(Root, 999.f, ETldmGlassKind::Control);
+		SetUpMorph(SkinsMorph, AddMorphGlass(Root, CardRadius));
 	}
 	CardMorph.HomeHalf = CardSeed;
-	for (FMorph* Morph : { &ToolsMorph, &SkinsMorph })
-	{
-		// The second drop is the size of the button, so the menu hangs on to it by a neck before it comes loose.
-		Morph->HomeHalf = LevelBarHeight * 0.5f;
-		Morph->DropShare = 0.96f;
-		Morph->DropSeconds = 0.34f;
-	}
+	SkinsMorph.HomeHalf = LevelBarHeight * 0.5f;
+	SkinsMorph.DropShare = 0.96f;
+	SkinsMorph.DropSeconds = 0.34f;
 
 	USafeZone* Safe = WidgetTree->ConstructWidget<USafeZone>(USafeZone::StaticClass());
 	Safe->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -150,9 +151,8 @@ void UTldmARScreen::BuildUI(UCanvasPanel* Root)
 	SheetSlot = Cast<UCanvasPanelSlot>(SheetArea->Slot);
 
 	BuildModeSwitch(Canvas);
-	ToolsColumn = AddArea(Corner, FMargin(-ScreenEdge, -Dp(80.f), 0.f, 0.f), FVector2D(1.f, 1.f));
+	ToolsColumn = AddArea(Corner, FMargin(-ScreenEdge, -ToolsLift, 0.f, 0.f), FVector2D(1.f, 1.f));
 	ToolsColumn->SetVisibility(ESlateVisibility::Collapsed);
-	ToolsMorph.Panel = ToolsColumn;
 	SkinsPanel = AddArea(Bottom, FMargin(ScreenEdge, -LowGap, ScreenEdge, 0.f), FVector2D(0.f, 1.f));
 	SkinsPanel->SetVisibility(ESlateVisibility::Collapsed);
 	SkinsMorph.Panel = SkinsPanel;
@@ -260,8 +260,13 @@ UWidget* UTldmARScreen::MakeTool(const FString& Icon, const FString& Label, cons
 	// White, and tinted by state, so it can change without being rebuilt.
 	UButton* Button = MakeButton(MakeStackedLabel(Icon, Label, 12.f, Dp(bInMenu ? 22.f : 20.f), Color, &IconImage, &Text),
 		TldmColors::White(), Radius, FMargin(0.f), MoveTemp(OnClick));
-	UWidget* Glass = MakeLiquidGlass(Button, Radius, FMargin(0.f), ETldmGlassKind::Control, true);
+	// In the menu one layer draws the glass of all tools, so they can flow out of the Tools button (see TickTools).
+	UWidget* Glass = bInMenu && ToolsGlass.IsValid() ? nullptr : MakeLiquidGlass(Button, Radius, FMargin(0.f), ETldmGlassKind::Control, true);
 	SetLit(Glass, Button, bOn);
+	if (bInMenu)
+	{
+		LastToolButton = Button;
+	}
 	if (Out)
 	{
 		Out->Glass = Glass;
@@ -269,8 +274,20 @@ UWidget* UTldmARScreen::MakeTool(const FString& Icon, const FString& Label, cons
 		Out->Icon = IconImage;
 		Out->Label = Text;
 	}
-	// In the tools menu the buttons lie close together, so each leaves a little room around its glass.
-	return MakeSizeBox(MakeLiquid(Glass, Button, FMargin(bInMenu ? Dp(1.5f) : 0.f)), static_cast<float>(Size.X), static_cast<float>(Size.Y));
+	const FMargin Room = bInMenu ? FMargin(static_cast<float>(Size.X) * 0.5f - ToolHalf, static_cast<float>(Size.Y) * 0.5f - ToolHalf) : FMargin(0.f);
+	return MakeSizeBox(MakeLiquid(Glass ? Glass : Button, Button, Room), static_cast<float>(Size.X), static_cast<float>(Size.Y));
+}
+
+void UTldmARScreen::AddTool(UVerticalBox* Column, UWidget* Tool)
+{
+	AddV(Column, Tool);
+	FToolDrop& Drop = ToolDrops.AddDefaulted_GetRef();
+	Drop.Holder = Tool;
+	Drop.Button = LastToolButton;
+	if (ToolsGlass.IsValid())
+	{
+		Tool->SetRenderOpacity(0.f); // shown by TickTools
+	}
 }
 
 void UTldmARScreen::SetLit(UWidget* Glass, UButton* Button, bool bOn)
@@ -624,13 +641,15 @@ void UTldmARScreen::RebuildTools()
 		return; // the column keeps its buttons while it is hidden
 	}
 	ToolsColumn->ClearChildren();
-	const FVector2D Cell(Dp(48.f), Dp(52.f));
+	const FVector2D Cell(LevelBarHeight, ToolCell);
+	const TArray<FToolDrop> Before = MoveTemp(ToolDrops);
+	ToolDrops.Reset();
 	UVerticalBox* Column = MakeVBox();
-	AddV(Column, MakeTool(PC->IsCameraOn() ? TEXT("camera") : TEXT("camera_off"), TEXT("Camera"), Cell, Dp(24.f), PC->IsCameraOn(), true,
+	AddTool(Column, MakeTool(PC->IsCameraOn() ? TEXT("camera") : TEXT("camera_off"), TEXT("Camera"), Cell, 999.f, PC->IsCameraOn(), true,
 		[this, PC]() { SetToolsOpen(false); PC->ToggleCamera(); }));
-	AddV(Column, MakeTool(TEXT("palette"), TEXT("Skin"), Cell, Dp(24.f), false, true,
+	AddTool(Column, MakeTool(TEXT("palette"), TEXT("Skin"), Cell, 999.f, false, true,
 		[this, PC]() { SetToolsOpen(false); PC->ClearHotspot(); bSkinsOpen = true; }));
-	AddV(Column, MakeTool(TEXT("reset"), TEXT("Reset"), Cell, Dp(24.f), false, true,
+	AddTool(Column, MakeTool(TEXT("reset"), TEXT("Reset"), Cell, 999.f, false, true,
 		[this, PC]() { SetToolsOpen(false); PC->ResetView(); }));
 	const ATldmExhibitActor* Exhibit = PC->GetPlacedExhibit();
 	if (Exhibit && PC->IsInspectMode()) // in Command they stand beside the helm
@@ -640,12 +659,29 @@ void UTldmARScreen::RebuildTools()
 		{
 			if (Action != ETldmAction::Patrol) // driving, so only in Command
 			{
-				AddV(Column, MakeAction(Action, Cell, Dp(24.f), true));
+				AddTool(Column, MakeAction(Action, Cell, 999.f, true));
 			}
 		}
 	}
-	AddToOverlay(ToolsColumn, ToolsMorph.Glass.IsValid() ? MakeBox(TldmColors::Clear(), 0.f, FMargin(BarInset), Column)
-		: MakeLiquidGlass(Column, LevelBarHeight * 0.5f, FMargin(BarInset), ETldmGlassKind::Panel, true), HAlign_Fill, VAlign_Fill);
+	AddToOverlay(ToolsColumn, Column, HAlign_Fill, VAlign_Fill);
+
+	// All start inside the Tools button. If they were still running back, they turn round where they are.
+	const bool bStillOut = ToolsGlass.IsValid() && ToolsGlass->IsVisible() && Before.Num() == ToolDrops.Num();
+	const FVector2D Home = FindToolsHome();
+	for (int32 i = 0; i < ToolDrops.Num(); ++i)
+	{
+		FToolDrop& Drop = ToolDrops[i];
+		if (bStillOut && !Before[i].bGone)
+		{
+			Drop.X = Before[i].X;
+			Drop.Y = Before[i].Y;
+			Drop.Size = Before[i].Size;
+			continue;
+		}
+		Drop.X.Snap(static_cast<float>(Home.X));
+		Drop.Y.Snap(static_cast<float>(Home.Y));
+		Drop.Size.Snap(0.8f);
+	}
 }
 
 bool UTldmARScreen::CloseTopPanel()
@@ -988,7 +1024,7 @@ void UTldmARScreen::RefreshFoot(ESheet Sheet)
 	const bool bRunning = IsRunning();
 	ShowPanel(ModeStack, bFoot, ESlateVisibility::SelfHitTestInvisible);
 	ShowPanel(ToolsButton, bFoot, ESlateVisibility::SelfHitTestInvisible);
-	SetMorphOpen(ToolsMorph, bFoot && bToolsOpen);
+	SetToolsShown(bFoot && bToolsOpen);
 	ShowPanel(SkipButton, bFoot && !bToolsOpen && PC->GetMode() == ETldmARMode::Discover && PC->GetDiscoverStage() == ETldmDiscoverStage::Finding,
 		ESlateVisibility::SelfHitTestInvisible);
 
@@ -1079,17 +1115,16 @@ void UTldmARScreen::RefreshSkins(ESheet Sheet)
 	}
 	SetMorphOpen(SkinsMorph, bShow);
 
-	UWidget* ToolsGlass = ToolsMorph.Glass.Get();
-	if (bOpening && ToolsGlass && ToolsGlass->IsVisible())
+	if (bOpening && SkinsMorph.Glass.IsValid() && ToolsGlass.IsValid() && ToolsGlass->IsVisible() && ToolDrops.IsValidIndex(SkinTool))
 	{
-		// The menu itself becomes the skin picker: one piece of glass that changes its shape.
-		SkinsMorph.X = ToolsMorph.X;
-		SkinsMorph.Y = ToolsMorph.Y;
-		SkinsMorph.HalfX = ToolsMorph.HalfX;
-		SkinsMorph.HalfY = ToolsMorph.HalfY;
+		// The Skin button itself becomes the picker. The other tools run back into the Tools button.
+		FToolDrop& Drop = ToolDrops[SkinTool];
+		SkinsMorph.X.Snap(Drop.X.Value);
+		SkinsMorph.Y.Snap(Drop.Y.Value);
+		SkinsMorph.HalfX.Snap(ToolHalf * Drop.Size.Value);
+		SkinsMorph.HalfY.Snap(ToolHalf * Drop.Size.Value);
 		SkinsMorph.bTookOver = true;
-		ToolsGlass->SetVisibility(ESlateVisibility::Collapsed);
-		ToolsColumn->SetVisibility(ESlateVisibility::Collapsed);
+		Drop.bGone = true;
 	}
 }
 
@@ -1395,19 +1430,154 @@ FVector2D UTldmARScreen::FindToolsHome()
 // Liquid panels
 // ---------------------------------------------------------------------------
 
-UWidget* UTldmARScreen::AddMorphGlass(UCanvasPanel* Root, FMorph& Morph, float Radius)
+UWidget* UTldmARScreen::AddMorphGlass(UCanvasPanel* Root, float Radius, ETldmGlassKind Kind)
 {
-	UWidget* Glass = MakeLiquidGlass(nullptr, Radius, FMargin(0.f), ETldmGlassKind::Panel, true);
+	UWidget* Glass = MakeLiquidGlass(nullptr, Radius, FMargin(0.f), Kind, true);
 	if (FTldmGlassPiece* Piece = FindGlass(Glass))
 	{
 		Piece->bFreeShape = true;
 	}
 	Glass->SetVisibility(ESlateVisibility::Collapsed);
 	AddToCanvas(Root, Glass, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+	return Glass;
+}
+
+void UTldmARScreen::SetUpMorph(FMorph& Morph, UWidget* Glass)
+{
 	Morph.Glass = Glass;
 	Morph.ScaleX.Snap(1.f);
 	Morph.ScaleY.Snap(1.f);
-	return Glass;
+}
+
+FVector2D UTldmARScreen::FindToolRest(int32 Index)
+{
+	// Worked out from the button, so it is known before the menu has been laid out.
+	const float Gap = ToolsLift - BarBottom - LevelBarHeight * 0.5f;
+	return FindToolsHome() - FVector2D(0.0, Gap + ToolCell * (ToolDrops.Num() - Index - 0.5f));
+}
+
+float UTldmARScreen::GetToolsTop()
+{
+	return static_cast<float>(GetCachedGeometry().GetLocalSize().Y * 0.5 + FindToolRest(0).Y) - ToolCell * 0.5f;
+}
+
+void UTldmARScreen::SetToolsShown(bool bShow)
+{
+	if (bShow == bToolsShown)
+	{
+		return;
+	}
+	bToolsShown = bShow;
+	ToolsAge = 0.f;
+	UWidget* Glass = ToolsGlass.Get();
+	if (!Glass)
+	{
+		ShowPanel(ToolsColumn, bShow, ESlateVisibility::SelfHitTestInvisible);
+		return;
+	}
+	if (bShow)
+	{
+		ToolsColumn->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Glass->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Glass->SetRenderOpacity(1.f);
+	}
+	else if (ToolsColumn->IsVisible())
+	{
+		ToolsColumn->SetVisibility(ESlateVisibility::HitTestInvisible); // TickTools hides it when all drops are back
+	}
+}
+
+void UTldmARScreen::TickTools(float DeltaTime)
+{
+	UWidget* Glass = ToolsGlass.Get();
+	FTldmGlassPiece* Piece = FindGlass(Glass);
+	if (!Piece || !Glass->IsVisible())
+	{
+		return;
+	}
+	ToolsAge += DeltaTime;
+	const FVector2D Home = FindToolsHome();
+	const int32 Count = ToolDrops.Num();
+	float Loose = 0.f; // 0: all drops at rest, 1: at least one is on its way
+	bool bAllHome = true;
+	bool bTouched = false;
+	FBox2D Around(ForceInit);
+	Piece->Blobs.Reset();
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FToolDrop& Drop = ToolDrops[i];
+		UWidget* Holder = Drop.Holder.Get();
+		const FVector2D Rest = FindToolRest(i);
+		// The one with the longest way leads and pulls the others along. On the way back the nearest goes first.
+		if (ToolsAge >= (bToolsShown ? i : Count - 1 - i) * 0.03f)
+		{
+			const FVector2D Goal = bToolsShown ? Rest : Home;
+			Drop.X.Target = static_cast<float>(Goal.X);
+			Drop.Y.Target = static_cast<float>(Goal.Y);
+			Drop.Size.Target = bToolsShown ? 1.f : 0.8f;
+		}
+		const float Response = bToolsShown ? 0.36f : 0.28f;
+		const float Damping = bToolsShown ? 0.68f : 0.95f;
+		Drop.X.Step(Response, Damping, DeltaTime);
+		Drop.Y.Step(Response, Damping, DeltaTime);
+		Drop.Size.Step(Response, Damping, DeltaTime);
+
+		const FVector2D At(Drop.X.Value, Drop.Y.Value);
+		const float Away = static_cast<float>(FVector2D::Distance(At, Rest)) / ToolCell;
+		if (Holder)
+		{
+			// Icon and label ride on their drop and show once it is clear of its neighbours.
+			FWidgetTransform Transform;
+			Transform.Translation = At - Rest;
+			Transform.Scale = FVector2D(Drop.Size.Value, Drop.Size.Value);
+			Holder->SetRenderTransform(Transform);
+			Holder->SetRenderOpacity(Drop.bGone ? 0.f : FMath::Clamp((0.8f - Away) / 0.6f, 0.f, 1.f));
+		}
+		if (Drop.bGone)
+		{
+			continue;
+		}
+		Loose = FMath::Max(Loose, FMath::Min(Away, 1.f));
+		bAllHome &= FVector2D::Distance(At, Home) < 4.0;
+
+		// A drop that shoots out gets longer along its way and thinner across it. A held one stretches with its button.
+		const float Rush = FMath::Min(FMath::Abs(Drop.Y.Velocity) * 0.00006f, 0.22f);
+		FVector2D Half(ToolHalf * Drop.Size.Value * (1.f - Rush * 0.5f), ToolHalf * Drop.Size.Value * (1.f + Rush));
+		FVector2D Middle = At;
+		if (const UButton* Button = Drop.Button.Get())
+		{
+			const FWidgetTransform Give = Button->GetRenderTransform();
+			Half *= Give.Scale;
+			Middle += Give.Translation * Drop.Size.Value;
+		}
+		Half = FVector2D(FMath::Max(Half.X, 1.0), FMath::Max(Half.Y, 1.0));
+		if (Piece->Blobs.Num() < FTldmGlassPiece::MaxBlobs)
+		{
+			Piece->Blobs.Add(FVector4(Middle.X, Middle.Y, Half.X, Half.Y));
+			Around += FBox2D(Middle - Half, Middle + Half);
+		}
+		bTouched |= bToolsShown && bFingerDown && FMath::Abs(FingerAt.X - Rest.X) < ToolHalf && FMath::Abs(FingerAt.Y - Rest.Y) < ToolHalf;
+	}
+
+	if (Piece->Blobs.Num() == 0 || (!bToolsShown && (bAllHome || ToolsAge > 0.9f)))
+	{
+		Glass->SetVisibility(ESlateVisibility::Collapsed);
+		ToolsColumn->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+	// On the way they hang together by necks, which thin out and break as the drops come to rest.
+	Piece->BlobSoft = Dp(34.f) * Loose;
+	Piece->Drop = FVector4(Home.X, Home.Y, LevelBarHeight * 0.48f * Loose, Dp(38.f) * Loose);
+	const FVector2D Middle = Around.GetCenter();
+	const FVector2D Half = Around.GetExtent();
+	Piece->Shape = FVector4(Middle.X, Middle.Y, Half.X, Half.Y);
+	Piece->Glow.Target = bTouched ? 1.f : 0.f;
+	if (bTouched)
+	{
+		Piece->Touch = FingerAt;
+	}
+	// The drops end behind the Tools button. While that is hidden (skin picker), they fade instead.
+	Glass->SetRenderOpacity(bToolsShown || ToolsButton->IsVisible() ? 1.f : FMath::Clamp(1.f - ToolsAge / 0.18f, 0.f, 1.f));
 }
 
 void UTldmARScreen::SetMorphOpen(FMorph& Morph, bool bOpen)
@@ -1529,7 +1699,7 @@ void UTldmARScreen::TickMorph(FMorph& Morph, float DeltaTime)
 		// A second drop stays near home, trails after the panel and is taken in.
 		const float Left = FMath::Clamp(1.f - Morph.Age / Morph.DropSeconds, 0.f, 1.f);
 		const FVector2D Trail = FMath::Lerp(Morph.Home, FVector2D(Morph.X.Value, Morph.Y.Value), 0.25 * (1.0 - Left));
-		Drop = FVector4(Trail.X, Trail.Y, Morph.HomeHalf * Morph.DropShare * Left, 120.0 * Left);
+		Drop = FVector4(Trail.X, Trail.Y, Morph.bTookOver ? 0.0 : Morph.HomeHalf * Morph.DropShare * Left, 120.0 * Left);
 		// The words appear only once the glass is almost as large as they are, so none show outside it.
 		const float Filled = Morph.RestHalf.X > 0.0
 			? static_cast<float>(FMath::Min(Morph.HalfX.Value / Morph.RestHalf.X, Morph.HalfY.Value / Morph.RestHalf.Y)) : 0.f;
@@ -1659,7 +1829,7 @@ void UTldmARScreen::TickPins(ESheet Sheet)
 	else if (SkinsMorph.bOpen && SkinsPanel->IsVisible()) { Lowest = GetMorphTop(SkinsMorph); }
 	else if (SheetArea->IsVisible()) { Lowest = EdgeOf(SheetArea, 0.f); }
 	else if (ModeStack->IsVisible()) { Lowest = EdgeOf(ModeStack, 0.f); }
-	if (ToolsMorph.bOpen && ToolsColumn->IsVisible()) { Lowest = FMath::Min(Lowest, GetMorphTop(ToolsMorph)); }
+	if (bToolsShown && ToolDrops.Num() > 0) { Lowest = FMath::Min(Lowest, GetToolsTop()); }
 	float Highest = EdgeOf(TopArea, 1.f);
 	if (Prompt->IsVisible()) { Highest = EdgeOf(TipStack, 0.f) + static_cast<float>(Prompt->GetCachedGeometry().GetLocalSize().Y); } // where it settles
 	PinLayer->Covered = FMargin(ScreenEdge, Highest, ScreenEdge, FMath::Max(Height - Lowest, 0.f));
@@ -1699,7 +1869,7 @@ void UTldmARScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		TickThrottle(InDeltaTime);
 		TickFinger();
 		TickMorph(CardMorph, InDeltaTime);
-		TickMorph(ToolsMorph, InDeltaTime);
+		TickTools(InDeltaTime);
 		TickMorph(SkinsMorph, InDeltaTime);
 	}
 	Super::NativeTick(MyGeometry, InDeltaTime);
