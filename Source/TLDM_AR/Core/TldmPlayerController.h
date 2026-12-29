@@ -91,6 +91,8 @@ public:
 	void SetMode(ETldmARMode NewMode);
 	/** Explore and Discover both let the visitor move, resize and rotate the model. */
 	bool IsInspectMode() const { return Mode == ETldmARMode::Explore || Mode == ETldmARMode::Discover; }
+	/** The size is the visitor's to change, except while a mission sets its own view. */
+	bool CanResize() const { return IsInspectMode() || (Mode == ETldmARMode::Operate && !MissionRun.IsRunning() && !bMissionViewChanged); }
 	bool IsLevelUnlocked(ETldmARMode Level) const;
 
 	// ---- Game progress (CR-01) ---------------------------------------------------
@@ -284,6 +286,7 @@ private:
 	int32 LastMissionAward = 0;
 
 	// Mission zoom
+	bool bPinchResizes = false;        // this pinch may change the size
 	bool bMissionViewChanged = false;  // the view was changed for a mission and is put back afterwards
 	float PreMissionScale = 1.f;
 	bool bScaleAnimating = false;

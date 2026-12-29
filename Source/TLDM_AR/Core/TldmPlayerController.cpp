@@ -683,14 +683,15 @@ void ATldmPlayerController::TickMissionView(float DeltaTime)
 
 	if (bCameraFitting && FMath::IsNearlyEqual(ViewTilt, TiltTarget, 0.1f)) // the tilt moves the markers too, so it settles first
 	{
-		if (!PlacedExhibit || CameraPullBack >= MaxCameraPullBack || PlacedExhibit->ArePointsOnScreen(MissionFitPoints, GetMissionClearRect()))
+		const float MaxBack = MaxCameraPullBack * (PlacedExhibit ? FMath::Max(1.f, PlacedExhibit->GetUserScale()) : 1.f); // a larger scene needs more
+		if (!PlacedExhibit || CameraPullBack >= MaxBack || PlacedExhibit->ArePointsOnScreen(MissionFitPoints, GetMissionClearRect()))
 		{
 			bCameraFitting = false;
 		}
 		else
 		{
 			// Starts gently and speeds up, so short moves look smooth and long ones stay quick.
-			CameraPullBack = FMath::Min(CameraPullBack + (CameraPullSpeed + 2.f * CameraPullBack) * DeltaTime, MaxCameraPullBack);
+			CameraPullBack = FMath::Min(CameraPullBack + (CameraPullSpeed + 2.f * CameraPullBack) * DeltaTime, MaxBack);
 		}
 	}
 	else if (bCameraRestoring && !bWaitForVehicle)
@@ -730,8 +731,13 @@ void ATldmPlayerController::TickFollow(float DeltaTime, float TanX, float TanY)
 	const float HalfWidth = TanX * (bDriving ? DriveWidth : InspectWidth);
 	const float ClearTop = TanY * (1.f - 2.f * FMath::Clamp(FMath::Max(CoveredTop, CoveredTip) + DriveTopRoom, 0.f, FreeDriveCover));
 	const float ClearBottom = TanY * (1.f - 2.f * FMath::Clamp(CoveredBottom, 0.f, FreeDriveCover));
-	// A visitor who pinches the model larger than normal wants to see it closer, so the camera then stays where it is.
-	const float Zoom = bDriving ? 1.f : FMath::Max(1.f, PlacedExhibit->GetUserScale());
+	// A visitor who pinches the model larger than normal wants to see it closer, so the camera then does not make up for it.
+	// A mission sets its own view.
+	const float Scale = FMath::Max(1.f, PlacedExhibit->GetUserScale());
+	const float Zoom = bDriving && bMissionViewChanged ? 1.f : Scale;
+	const float MaxBack = MaxCameraPullBack * Scale;
+	const int32 HullPoints = Points.Num(); // the fence comes after these
+	const FVector Middle = FBox(Points).GetCenter();
 
 	// How far back and aside the camera must stand to hold all points.
 	auto Fit = [&](float& OutBack, float& OutAside)
@@ -740,9 +746,12 @@ void ATldmPlayerController::TickFollow(float DeltaTime, float TanX, float TanY)
 		OutAside = 0.f;
 		float RightMost = -MAX_flt;
 		float LeftMost = MAX_flt;
-		for (const FVector& Point : Points)
+		for (int32 i = 0; i < Points.Num(); ++i)
 		{
-			const FVector P = Camera.InverseTransformPositionNoScale(ToWorld.TransformPosition(Point) / Zoom); // X ahead, Y right, Z up
+			// While driving, the camera holds the middle of an enlarged vehicle and as much around it as at normal size.
+			const FVector World = bDriving ? ToWorld.TransformPosition(i < HullPoints ? Middle + (Points[i] - Middle) / Zoom : Points[i])
+				: ToWorld.TransformPosition(Points[i]) / Zoom;
+			const FVector P = Camera.InverseTransformPositionNoScale(World); // X ahead, Y right, Z up
 			const float Ahead = static_cast<float>(P.X);
 			const float Side = static_cast<float>(P.Y);
 			const float Height = static_cast<float>(P.Z);
@@ -767,12 +776,12 @@ void ATldmPlayerController::TickFollow(float DeltaTime, float TanX, float TanY)
 		{
 			// Far enough back for the width of the vehicle, then only as far aside as it takes to hold both ends of it.
 			OutBack = FMath::Max(OutBack, 0.5f * (RightMost - LeftMost) / (HalfWidth * Along));
-			const float Reach = HalfWidth * Along * FMath::Max(FMath::Min(OutBack, MaxCameraPullBack), CameraPullBack);
+			const float Reach = HalfWidth * Along * FMath::Max(FMath::Min(OutBack, MaxBack), CameraPullBack);
 			const float From = RightMost - Reach;
 			const float To = LeftMost + Reach;
 			OutAside = From > To ? 0.5f * (From + To) : FMath::Clamp(0.f, From, To);
 		}
-		OutBack = FMath::Min(OutBack, MaxCameraPullBack);
+		OutBack = FMath::Min(OutBack, MaxBack);
 	};
 	float Back = 0.f;
 	float Aside = 0.f;
@@ -1448,7 +1457,8 @@ void ATldmPlayerController::OnGestureDrag(float DeltaX, float DeltaY)
 void ATldmPlayerController::OnGesturePinchStart()
 {
 	PinchLastAngle = 0.f;
-	if (IsInspectMode())
+	bPinchResizes = CanResize();
+	if (bPinchResizes)
 	{
 		bScaleAnimating = false; // the visitor takes over the size
 	}
@@ -1461,9 +1471,13 @@ void ATldmPlayerController::OnGesturePinchStart()
 
 void ATldmPlayerController::OnGesturePinch(float ScaleRatio, float AngleDeltaDegrees, float LiftFraction)
 {
+	bPinchResizes = bPinchResizes && CanResize(); // a mission that starts ends it, also for after the mission
+	if (PlacedExhibit && bPinchResizes)
+	{
+		PlacedExhibit->ResizeInPlace(PinchStartScale * ScaleRatio);
+	}
 	if (PlacedExhibit && IsInspectMode())
 	{
-		PlacedExhibit->SetUserScale(PinchStartScale * ScaleRatio);
 		PlacedExhibit->SetUserLift(PinchStartLift + LiftFraction * LiftPerScreen);
 	}
 	if (PlacedExhibit)
@@ -1478,10 +1492,10 @@ void ATldmPlayerController::OnGesturePinch(float ScaleRatio, float AngleDeltaDeg
 
 void ATldmPlayerController::OnGestureWheel(float Delta)
 {
-	if (PlacedExhibit && IsInspectMode())
+	if (PlacedExhibit && CanResize())
 	{
 		bScaleAnimating = false;
-		PlacedExhibit->SetUserScale(PlacedExhibit->GetUserScale() * (Delta > 0.f ? 1.08f : 1.f / 1.08f));
+		PlacedExhibit->ResizeInPlace(PlacedExhibit->GetUserScale() * (Delta > 0.f ? 1.08f : 1.f / 1.08f));
 	}
 }
 

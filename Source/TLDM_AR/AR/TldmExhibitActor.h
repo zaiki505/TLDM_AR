@@ -40,6 +40,8 @@ public:
 
 	// User transform (Transform mode)
 	void SetUserScale(float InScale);
+	/** The same for a vehicle that may be under way. */
+	void ResizeInPlace(float InScale);
 	float GetUserScale() const { return UserScale; }
 	/** Upright model facing InYaw. Clears any tilt. */
 	void SetUserYaw(float InYaw);

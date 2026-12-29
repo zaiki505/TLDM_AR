@@ -44,6 +44,8 @@ namespace
 	constexpr int32 BarrierPostCount = 17;
 	constexpr float BarrierSpacing = 5.f;
 	constexpr float BarrierHeight = 13.f;
+	constexpr float BarrierDepth = 2.f;       // thick enough to see from the side, along the fence
+	constexpr float BarrierWidth = 2.6f;
 	constexpr float BarrierSeconds = 1.4f;
 	constexpr float BarrierRipple = 0.05f;    // seconds until the next post follows
 
@@ -710,6 +712,20 @@ void ATldmExhibitActor::SetUserScale(float InScale)
 	UserScale = FMath::Clamp(InScale, 0.25f, 4.f);
 	ModelPivot->SetRelativeScale3D(FVector(UserScale));
 	ApplyUserRotation(); // the pivot point moves with the scale
+}
+
+void ATldmExhibitActor::ResizeInPlace(float InScale)
+{
+	const float Before = UserScale;
+	SetUserScale(InScale);
+	if (!bLiftWithScene)
+	{
+		// With the camera on, a vehicle that was driven away keeps its place in the room. It would slide out of view otherwise.
+		// In a virtual scene everything grows together, and the camera follows.
+		const float Share = Before / UserScale;
+		SimPosition *= Share;
+		ReturnFrom *= Share;
+	}
 }
 
 void ATldmExhibitActor::SetUserLift(float InLift)
@@ -1796,7 +1812,7 @@ void ATldmExhibitActor::TickBarrier(float DeltaSeconds, bool bAtEdge)
 					Facing = Out.GetRotated(FMath::RadiansToDegrees(Step / Radius));
 					At = Facing * Radius;
 				}
-				BarrierPosts[i]->SetRelativeScale3D(FVector(0.008f, 0.026f, 0.f)); // grows from its foot below
+				BarrierPosts[i]->SetRelativeScale3D(FVector(BarrierDepth / 100.f, BarrierWidth / 100.f, 0.f)); // grows from its foot below
 				BarrierPosts[i]->SetRelativeLocationAndRotation(FVector(At.X, At.Y, Foot), FRotator(0.f, static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Facing.Y, Facing.X))), 0.f));
 			}
 
@@ -1842,7 +1858,7 @@ void ATldmExhibitActor::TickBarrier(float DeltaSeconds, bool bAtEdge)
 		// The mesh is centred, so the foot is kept by moving it up half its height.
 		At.Z += 0.5f * (Height - static_cast<float>(Post->GetRelativeScale3D().Z) * 100.f);
 		Post->SetRelativeLocation(At);
-		Post->SetRelativeScale3D(FVector(0.008f, 0.026f, Height / 100.f));
+		Post->SetRelativeScale3D(FVector(BarrierDepth / 100.f, BarrierWidth / 100.f, Height / 100.f));
 	}
 	if (BarrierTime >= BarrierSeconds)
 	{
