@@ -128,7 +128,14 @@ public:
 	/** True when every model-space point projects inside ScreenRect (viewport pixels) with the current view. */
 	bool ArePointsOnScreen(const TArray<FVector>& ModelPoints, const FBox2D& ScreenRect) const;
 
+	/** The outermost points of the vehicle as it stands now, tilt and height included, in model space. */
+	void GetOutline(TArray<FVector>& OutPoints) const;
+	/** Model space to world space, for the points above and for mission markers. */
+	FTransform GetModelTransform() const { return ModelPivot->GetComponentTransform(); }
+
 private:
+	/** Finds the points for GetOutline from the parts of the model. */
+	void MeasureOutline();
 	/**
 	 * How far a model-space point lies outside the screen, as a share of the screen width.
 	 * 0 when on screen, a large number when behind the camera, below 0 when there is no camera view.
@@ -140,6 +147,8 @@ private:
 	bool IsPastSoftBoundary(const FVector2D& Pos, float Z) const;
 	/** The ship in the virtual scene: it has to stay on the water between the quay and the breakwater. */
 	bool IsInHarbour() const { return bLiftWithScene && IsShip(); }
+	/** Virtual scene: how far a position is past the space the vehicle may use, in model-space cm. Room makes that space smaller. */
+	float PastSceneLimit(const FVector2D& Pos, float Room) const;
 	/** Undoes this tick's move when it carries the vehicle further out past the hard edge. */
 	void ApplyHardBoundary(const FVector2D& OldPos, float Z, const FVector2D& Home);
 	void TickReturnToStart(float DeltaSeconds);
@@ -231,6 +240,7 @@ private:
 	FQuat UserRotation = FQuat::Identity;  // ModelPivot relative rotation
 	float UserLift = 0.f;
 	bool bLiftWithScene = false;
+	TArray<FVector> Outline;               // outermost points of the vehicle, relative to SimRoot
 	float PivotHeight = 15.f;              // model-space cm: free rotation turns around this point, not the base
 
 	// Animation state

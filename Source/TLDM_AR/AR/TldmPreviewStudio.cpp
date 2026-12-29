@@ -104,10 +104,11 @@ void ATldmPreviewStudio::ShowExhibit(const FTldmExhibit& Exhibit, const FTldmSki
 void ATldmPreviewStudio::FrameCamera(ETldmModelKind Kind)
 {
 	// Three-quarter view from slightly above, aimed over the vehicle so that it stands in the lower half of the picture. Longer or wider models need the camera further back.
+	// From behind, the ship's stern comes closest to the camera. It must stay above the turn scale under the picture.
 	const bool bShip = Kind == ETldmModelKind::Ship;
 	const bool bPlane = Kind == ETldmModelKind::Plane;
-	const FVector Target(0.f, 0.f, bShip ? 19.f : (bPlane ? 15.f : 16.f));
-	const float Distance = bShip ? 125.f : (bPlane ? 160.f : 152.f);
+	const FVector Target(0.f, 0.f, bShip ? 15.5f : (bPlane ? 15.f : 16.f));
+	const float Distance = bShip ? 132.f : (bPlane ? 160.f : 152.f);
 	const FVector ViewDir = FVector(-1.f, 0.f, 0.42f).GetSafeNormal();
 	const FVector CameraLocation = Target + ViewDir * Distance;
 	const FRotator LookAt = (Target - CameraLocation).Rotation();

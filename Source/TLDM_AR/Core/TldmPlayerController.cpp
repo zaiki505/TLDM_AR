@@ -50,6 +50,11 @@ namespace
 	constexpr float VirtualLiftRest = 0.7f;         // without any lift: the vehicle stands around the middle, clear of the controls
 	constexpr float VehicleRestY = 0.47f;           // where that puts the middle of the vehicle, as a share of the screen height
 	constexpr float MaxViewTilt = 6.f;              // degrees; more would lose the horizon
+	constexpr float FollowEase = 9.f;               // how quickly the virtual camera follows the vehicle
+	constexpr float InspectWidth = 0.95f;           // share of the screen width the vehicle may fill in Explore and Discover
+	constexpr float DriveWidth = 0.88f;             // the same in Command, with room for the camera to catch up
+	constexpr float FreeDriveCover = 0.35f;         // most of the screen height the controls can claim from the vehicle in Command
+	constexpr float SmallestPlacedScale = 0.4f;     // a vehicle placed close to the phone shrinks no further than this
 	constexpr float DefaultMarkerAltitude = 32.f;          // default height of an aerial marker, as in the exhibit actor
 	const FVector StudioLocation(0.f, 0.f, -100000.f);
 }
@@ -555,22 +560,21 @@ void ATldmPlayerController::FitMissionView(const FTldmMission& Mission)
 		const float X = static_cast<float>(Step.Location.X);
 		const float Y = static_cast<float>(Step.Location.Y);
 		const float Pad = FMath::Clamp(Step.Radius, 8.f, 25.f);
-		MissionFitPoints.Add(FVector(X - Pad, Y, 0.f));
-		MissionFitPoints.Add(FVector(X + Pad, Y, 0.f));
-		MissionFitPoints.Add(FVector(X, Y - Pad, 0.f));
-		MissionFitPoints.Add(FVector(X, Y + Pad, 0.f));
 		const bool bAerial = Step.Type.Equals(TEXT("Reach"), ESearchCase::IgnoreCase) && Step.MinAltitude > 0.f;
 		const float MarkerZ = Step.Location.Z > 0.0 ? static_cast<float>(Step.Location.Z) : DefaultMarkerAltitude;
 		const float HoopRadius = FMath::Max(6.f, Step.Radius * 0.6f);
 		const float Top = bAerial ? MarkerZ + HoopRadius : 14.f;
 		MissionFitPoints.Add(FVector(X, Y, Top));
-		if (bAerial)
+		// Points all round, because the scene can be turned any way and four of them would miss the widest part.
+		for (int32 i = 0; i < 12; ++i)
 		{
-			// The hoop is a ring standing up at its height, so its sides count too, whichever way it faces.
-			MissionFitPoints.Add(FVector(X - HoopRadius, Y, MarkerZ));
-			MissionFitPoints.Add(FVector(X + HoopRadius, Y, MarkerZ));
-			MissionFitPoints.Add(FVector(X, Y - HoopRadius, MarkerZ));
-			MissionFitPoints.Add(FVector(X, Y + HoopRadius, MarkerZ));
+			const float Angle = 2.f * PI * i / 12.f;
+			const FVector Around(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+			MissionFitPoints.Add(FVector(X, Y, 0.f) + Around * Pad);
+			if (bAerial)
+			{
+				MissionFitPoints.Add(FVector(X, Y, MarkerZ) + Around * HoopRadius); // the hoop stands up, so its sides count too
+			}
 		}
 	}
 
@@ -592,6 +596,7 @@ void ATldmPlayerController::FitMissionView(const FTldmMission& Mission)
 	else
 	{
 		// The virtual camera moves back a little each frame until everything fits (TickMissionView).
+		CameraPullBack = FMath::Max(CameraPullBack, FollowBack);
 		bCameraFitting = true;
 	}
 }
@@ -625,6 +630,9 @@ void ATldmPlayerController::ClearMissionView()
 	bCameraRestoring = false;
 	MissionFitPoints.Reset();
 	CameraPullBack = 0.f;
+	FollowBack = 0.f;
+	FollowSide = 0.f;
+	bFollowSettled = false;
 	ApplyVirtualView();
 }
 
@@ -632,21 +640,30 @@ void ATldmPlayerController::TickMissionView(float DeltaTime)
 {
 	// A panel at the bottom pushes the vehicle up: the camera looks down until it is in the middle of what is left.
 	float TiltTarget = 0.f;
+	float TanX = 0.f;
+	float TanY = 0.f;
 	if (!bCameraOn)
 	{
 		int32 SizeX = 0;
 		int32 SizeY = 0;
 		GetViewportSize(SizeX, SizeY);
-		const float Rise = VehicleRestY - 0.5f * (CoveredTop + 1.f - CoveredBottom);
-		if (Rise > 0.f && SizeX > 0 && SizeY > 0)
+		if (SizeX > 0 && SizeY > 0)
 		{
 			// The projection gives the height of the picture, whichever side the field of view is measured on.
 			FVector Up;
 			FVector Down;
 			FVector Unused;
-			DeprojectScreenPositionToWorld(SizeX * 0.5f, 0.f, Unused, Up);
-			DeprojectScreenPositionToWorld(SizeX * 0.5f, static_cast<float>(SizeY), Unused, Down);
-			const float FullAngle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(static_cast<float>(FVector::DotProduct(Up, Down)), -1.f, 1.f)));
+			if (DeprojectScreenPositionToWorld(SizeX * 0.5f, 0.f, Unused, Up)
+				&& DeprojectScreenPositionToWorld(SizeX * 0.5f, static_cast<float>(SizeY), Unused, Down))
+			{
+				TanY = FMath::Tan(0.5f * FMath::Acos(FMath::Clamp(static_cast<float>(FVector::DotProduct(Up, Down)), -1.f, 1.f)));
+				TanX = TanY * SizeX / SizeY;
+			}
+		}
+		const float Rise = VehicleRestY - 0.5f * (CoveredTop + 1.f - CoveredBottom);
+		if (Rise > 0.f)
+		{
+			const float FullAngle = FMath::RadiansToDegrees(2.f * FMath::Atan(TanY));
 			TiltTarget = FMath::Min(Rise * FullAngle, MaxViewTilt);
 		}
 	}
@@ -684,7 +701,98 @@ void ATldmPlayerController::TickMissionView(float DeltaTime)
 			bCameraRestoring = false;
 		}
 	}
+	TickFollow(DeltaTime, TanX, TanY);
 	ApplyVirtualView();
+}
+
+void ATldmPlayerController::TickFollow(float DeltaTime, float TanX, float TanY)
+{
+	if (bCameraOn || !VirtualStage || !PlacedExhibit || TanX <= 0.f || TanY <= 0.f)
+	{
+		FollowBack = 0.f;
+		FollowSide = 0.f;
+		bFollowSettled = false;
+		return;
+	}
+	TArray<FVector> Points;
+	PlacedExhibit->GetOutline(Points);
+	if (Points.Num() == 0)
+	{
+		return;
+	}
+	const bool bDriving = Mode == ETldmARMode::Operate;
+	const FTransform ToWorld = PlacedExhibit->GetModelTransform();
+	const FTransform Camera = GetVirtualCamera();
+	// Moving back follows the stage's own line of sight. When the camera looks further down, that is a little upwards on screen.
+	const float Along = FMath::Cos(FMath::DegreesToRadians(ViewTilt));
+	const float Upward = FMath::Sin(FMath::DegreesToRadians(ViewTilt));
+	const float HalfWidth = TanX * (bDriving ? DriveWidth : InspectWidth);
+	const float ClearTop = TanY * (1.f - 2.f * FMath::Clamp(CoveredTop, 0.f, FreeDriveCover));
+	const float ClearBottom = TanY * (1.f - 2.f * FMath::Clamp(CoveredBottom, 0.f, FreeDriveCover));
+	// A visitor who pinches the model larger than normal wants to see it closer, so the camera then stays where it is.
+	const float Zoom = bDriving ? 1.f : FMath::Max(1.f, PlacedExhibit->GetUserScale());
+
+	float Back = 0.f;
+	float RightMost = -MAX_flt;
+	float LeftMost = MAX_flt;
+	for (const FVector& Point : Points)
+	{
+		const FVector P = Camera.InverseTransformPositionNoScale(ToWorld.TransformPosition(Point) / Zoom); // X ahead, Y right, Z up
+		const float Ahead = static_cast<float>(P.X);
+		const float Side = static_cast<float>(P.Y);
+		const float Height = static_cast<float>(P.Z);
+		RightMost = FMath::Max(RightMost, Side - HalfWidth * Ahead);
+		LeftMost = FMath::Min(LeftMost, Side + HalfWidth * Ahead);
+		if (bDriving)
+		{
+			const float TopGain = ClearTop * Along - Upward;
+			if (TopGain > 0.02f)
+			{
+				Back = FMath::Max(Back, (Height - ClearTop * Ahead) / TopGain);
+			}
+			Back = FMath::Max(Back, (-Height - ClearBottom * Ahead) / FMath::Max(ClearBottom * Along + Upward, 0.02f));
+		}
+		else
+		{
+			// The scene turns around the start point, so the camera stays in line with it and only moves back.
+			Back = FMath::Max(Back, (FMath::Abs(Side) - HalfWidth * Ahead) / (HalfWidth * Along));
+		}
+	}
+	float Aside = 0.f;
+	if (bDriving)
+	{
+		// Far enough back for the width of the vehicle, then only as far aside as it takes to hold both ends of it.
+		Back = FMath::Max(Back, 0.5f * (RightMost - LeftMost) / (HalfWidth * Along));
+		const float Reach = HalfWidth * Along * FMath::Max(FMath::Min(Back, MaxCameraPullBack), CameraPullBack);
+		const float From = RightMost - Reach;
+		const float To = LeftMost + Reach;
+		Aside = From > To ? 0.5f * (From + To) : FMath::Clamp(0.f, From, To);
+	}
+	Back = FMath::Min(Back, MaxCameraPullBack);
+	FollowBack = bFollowSettled ? FMath::FInterpTo(FollowBack, Back, DeltaTime, FollowEase) : Back;
+	FollowSide = bFollowSettled ? FMath::FInterpTo(FollowSide, Aside, DeltaTime, FollowEase) : Aside;
+	bFollowSettled = true;
+}
+
+FTransform ATldmPlayerController::GetVirtualCamera() const
+{
+	const FTransform View = VirtualStage->GetViewpoint();
+	FVector Location = View.GetLocation();
+	// Lift: lowering the camera makes the model and its ground rise together on screen.
+	// It starts partly lifted, so the vehicle stands clear of the controls. The full lift brings its base almost to the
+	// middle of the screen, where the line of sight passes above the start point, so it does not rise behind the top panels.
+	const FVector Forward = View.GetRotation().GetForwardVector();
+	const FVector2D FlatForward(Forward.X, Forward.Y);
+	const double FlatLength = FlatForward.SizeSquared();
+	const double T = FlatLength > KINDA_SMALL_NUMBER ? -FVector2D::DotProduct(FVector2D(Location.X, Location.Y), FlatForward) / FlatLength : 0.0;
+	const float SightHeight = FMath::Max(0.f, static_cast<float>(Location.Z + Forward.Z * T)); // height of the sight line above the start
+	const float LiftShare = PlacedExhibit ? FMath::Clamp(PlacedExhibit->GetUserLift() / ModelMaxLift, 0.f, 1.f) : 0.f;
+	const float Scale = PlacedExhibit ? PlacedExhibit->GetUserScale() : 1.f;
+	// A bigger model is taller on screen, so it rises less, keeping its top below the panels.
+	Location.Z -= SightHeight * FMath::Lerp(VirtualLiftRest, VirtualLiftReach, LiftShare) / FMath::Max(1.f, Scale);
+	FRotator Look = View.Rotator();
+	Look.Pitch -= ViewTilt;
+	return FTransform(Look, Location);
 }
 
 void ATldmPlayerController::ApplyVirtualView()
@@ -696,37 +804,28 @@ void ATldmPlayerController::ApplyVirtualView()
 	const float Scale = PlacedExhibit ? PlacedExhibit->GetUserScale() : 1.f;
 	const float Lift = PlacedExhibit ? PlacedExhibit->GetUserLift() : 0.f;
 	const float Yaw = PlacedExhibit ? PlacedExhibit->GetUserYaw() : 0.f;
-	const FVector Key(Scale, Lift, CameraPullBack);
-	if (Key.Equals(LastVirtualView, 0.001f) && FMath::IsNearlyEqual(Yaw, LastVirtualYaw, 0.001f) && ViewTilt == LastViewTilt)
+	const float PullBack = FMath::Max(CameraPullBack, FollowBack);
+	const FVector Key(Scale, Lift, PullBack);
+	if (Key.Equals(LastVirtualView, 0.001f) && FMath::IsNearlyEqual(Yaw, LastVirtualYaw, 0.001f) && ViewTilt == LastViewTilt
+		&& FMath::IsNearlyEqual(FollowSide, LastFollowSide, 0.001f))
 	{
 		return;
 	}
 	LastVirtualView = Key;
 	LastVirtualYaw = Yaw;
 	LastViewTilt = ViewTilt;
+	LastFollowSide = FollowSide;
 
 	// The stage was built around the model's base at the origin, so scaling and turning it keeps the two in step.
 	VirtualStage->SetActorScale3D(FVector(Scale));
 	VirtualStage->SetTurn(Yaw);
 	if (APawn* ViewPawn = GetPawn())
 	{
-		// Pull-back: straight back along the line of sight, so the framing only widens.
-		const FTransform View = VirtualStage->GetViewpoint();
-		FVector Location = View.GetLocation() - View.GetRotation().GetForwardVector() * CameraPullBack;
-		// Lift: lowering the camera makes the model and its ground rise together on screen.
-		// It starts partly lifted, so the vehicle stands clear of the controls. The full lift brings its base almost to the
-		// middle of the screen, where the line of sight passes above the start point, so it does not rise behind the top panels.
-		const FVector Forward = View.GetRotation().GetForwardVector();
-		const FVector2D FlatForward(Forward.X, Forward.Y);
-		const double FlatLength = FlatForward.SizeSquared();
-		const double T = FlatLength > KINDA_SMALL_NUMBER ? -FVector2D::DotProduct(FVector2D(Location.X, Location.Y), FlatForward) / FlatLength : 0.0;
-		const float SightHeight = FMath::Max(0.f, static_cast<float>(Location.Z + Forward.Z * T)); // height of the sight line above the start
-		const float LiftShare = PlacedExhibit ? FMath::Clamp(PlacedExhibit->GetUserLift() / ModelMaxLift, 0.f, 1.f) : 0.f;
-		// A bigger model is taller on screen, so it rises less, keeping its top below the panels.
-		Location.Z -= SightHeight * FMath::Lerp(VirtualLiftRest, VirtualLiftReach, LiftShare) / FMath::Max(1.f, Scale);
-		FRotator Look = View.Rotator();
-		Look.Pitch -= ViewTilt;
-		ViewPawn->SetActorLocationAndRotation(Location, Look);
+		// Straight back along the stage's line of sight, so the framing only widens, and level to the side.
+		const FTransform Camera = GetVirtualCamera();
+		const FQuat View = VirtualStage->GetViewpoint().GetRotation();
+		ViewPawn->SetActorLocationAndRotation(Camera.GetLocation() - View.GetForwardVector() * PullBack + View.GetRightVector() * FollowSide,
+			Camera.GetRotation());
 	}
 }
 
@@ -1042,6 +1141,7 @@ void ATldmPlayerController::EnterCameraScene()
 void ATldmPlayerController::ToggleCamera()
 {
 	bCameraOn = !bCameraOn;
+	bFollowSettled = false;
 	ClearHotspot();
 	if (bCameraOn)
 	{
@@ -1445,6 +1545,15 @@ void ATldmPlayerController::PlaceExhibit(const FTransform& Hit, const FARTraceRe
 		{
 			return;
 		}
+		// The phone may be too close to show the whole vehicle, so it starts as large as fits between the sides of the screen.
+		int32 SizeX = 0;
+		int32 SizeY = 0;
+		GetViewportSize(SizeX, SizeY);
+		TArray<FVector> Outline;
+		PlacedExhibit->GetOutline(Outline);
+		float Fit = PlacedExhibit->GetUserScale();
+		PlacedExhibit->FitPointsToScreen(Outline, FBox2D(FVector2D(SizeX * 0.04f, -SizeY), FVector2D(SizeX * 0.96f, SizeY * 2.f)), Fit);
+		PlacedExhibit->SetUserScale(FMath::Max(Fit, SmallestPlacedScale));
 	}
 	else if (CurrentPin)
 	{

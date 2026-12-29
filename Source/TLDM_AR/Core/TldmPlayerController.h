@@ -196,6 +196,13 @@ private:
 	/** Forgets the mission zoom without animating, for example when the model is removed. */
 	void ClearMissionView();
 	void TickMissionView(float DeltaTime);
+	/**
+	 * Virtual scene: finds how far the camera must stand back, and move aside in Command, to keep the whole vehicle on screen.
+	 * TanX and TanY are half the width and half the height of the view at a distance of 1.
+	 */
+	void TickFollow(float DeltaTime, float TanX, float TanY);
+	/** The virtual camera for the current size, lift and tilt, before any move back or aside. */
+	FTransform GetVirtualCamera() const;
 	/** The part of the viewport, in pixels, not covered by the Command HUD. */
 	FBox2D GetMissionClearRect() const;
 	/**
@@ -284,7 +291,11 @@ private:
 	TArray<FVector> MissionFitPoints;   // model space
 	bool bCameraFitting = false;        // virtual scene: moving back until every marker fits
 	bool bCameraRestoring = false;
-	float CameraPullBack = 0.f;         // cm behind the stage viewpoint
+	float CameraPullBack = 0.f;         // cm behind the stage viewpoint, for a mission's markers
+	float FollowBack = 0.f;             // the same, for the vehicle itself. The larger of the two counts
+	float FollowSide = 0.f;             // cm to the right
+	bool bFollowSettled = false;        // false: the next tick jumps to the right place instead of easing there
+	float LastFollowSide = 0.f;
 	FVector LastVirtualView = FVector(-1.f); // scale, lift and pull-back last applied, to skip unchanged frames
 	float LastVirtualYaw = 0.f;              // turn last applied to the stage, for the same reason
 	float CoveredTop = 0.08f;

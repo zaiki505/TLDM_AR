@@ -17,9 +17,16 @@ namespace
 	constexpr float MaxSpeed = 35.f;          // cm/s
 	constexpr float TurnRate = 70.f;          // deg/s at full rudder
 	constexpr float BoundaryRadius = 110.f;   // fallback edge when there is no camera view (exhibit page preview)
-	// Command boundary: the camera view plus a margin, as a share of the screen width past each edge.
-	constexpr float ViewSoftMargin = 0.10f;   // past this the vehicle turns back
-	constexpr float ViewHardMargin = 0.18f;   // past this it cannot move further out
+	// Command boundary with the camera on: how far the middle of the vehicle may pass an edge, as a share of the screen width.
+	constexpr float ViewSoftMargin = 0.f;     // past this the vehicle turns back
+	constexpr float ViewHardMargin = 0.08f;   // past this it cannot move further out
+	// Command boundary in the virtual scene, where the camera follows the vehicle: a circle around the start point.
+	// It holds every mission marker and ends before the trees of the airstrip and the edge of the deck.
+	constexpr float SceneRadius = 145.f;
+	constexpr float DeckRadius = 92.f;
+	constexpr float SceneTurnRoom = 22.f;     // the turn back starts this far before the limit
+	constexpr float DeckHangarX = 62.f;       // the hangar face is at 94 cm, and the rotor needs 30 of that
+	constexpr float DeckYaw = 150.f;          // how the helicopter is parked on the deck (VirtualModelYaw)
 	constexpr float MaxRangeCm = 300.f;       // real-world cm from the start, so it never shrinks into the distance
 	constexpr float RangeTurnShare = 0.85f;   // the turn back starts here, well before the hard range stops it
 	// Free water of the virtual harbour (Tools/Scenes/harbour.py), in model space around the start point. The quay lies
@@ -170,6 +177,7 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 	}
 	RevealedHotspots.Init(false, Data.Hotspots.Num());
 	ComputePivotHeight();
+	MeasureOutline();
 	PlanePitch = Data.GroundPitch; // parked on its tail wheel from the first frame
 	PlaneRoll = 0.f;
 }
@@ -193,6 +201,76 @@ void ATldmExhibitActor::ComputePivotHeight()
 		Box += PivotToWorld.InverseTransformPosition(WorldBox.Max);
 	}
 	PivotHeight = Box.IsValid ? FMath::Clamp(static_cast<float>(Box.GetCenter().Z), 0.f, 80.f) : 15.f;
+}
+
+void ATldmExhibitActor::MeasureOutline()
+{
+	Outline.Reset();
+	FBox Body(ForceInit);
+	const FTransform SimToWorld = SimRoot->GetComponentTransform();
+	for (const TObjectPtr<UStaticMeshComponent>& Part : Parts)
+	{
+		if (!Part || !Part->GetStaticMesh() || !Part->IsVisible())
+		{
+			continue;
+		}
+		const FBox Box = Part->GetStaticMesh()->GetBoundingBox().TransformBy(Part->GetComponentTransform().GetRelativeTransform(SimToWorld));
+		if (RotorPivot && Part->IsAttachedTo(RotorPivot))
+		{
+			// The blades sweep a full circle, wherever they stand now.
+			const FVector Hub = SimToWorld.InverseTransformPosition(RotorPivot->GetComponentLocation());
+			const double Radius = FMath::Max(FMath::Max(Box.Max.X - Hub.X, Hub.X - Box.Min.X), FMath::Max(Box.Max.Y - Hub.Y, Hub.Y - Box.Min.Y));
+			for (int32 i = 0; i < 16; ++i)
+			{
+				const double Angle = 2.0 * UE_DOUBLE_PI * i / 16.0;
+				Outline.Add(Hub + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), 0.0));
+			}
+			continue;
+		}
+		Body += Box;
+	}
+	if (!Body.IsValid)
+	{
+		return;
+	}
+	const double MidZ = Body.GetCenter().Z;
+	const double MidX = Body.GetCenter().X;
+	const double MidY = Body.GetCenter().Y;
+	const double HalfY = Body.GetExtent().Y;
+	if (IsPlane())
+	{
+		// The corners of the box are empty air: the wings are widest near the middle, and the tail is about a quarter as wide.
+		const double Chord = 0.13 * Body.GetSize().X;
+		for (const double Side : { -1.0, 1.0 })
+		{
+			Outline.Add(FVector(MidX - Chord, MidY + Side * HalfY, MidZ));
+			Outline.Add(FVector(MidX + Chord, MidY + Side * HalfY, MidZ));
+			Outline.Add(FVector(Body.Min.X, MidY + Side * 0.25 * HalfY, MidZ));
+		}
+		Outline.Add(FVector(Body.Max.X, MidY, 0.5 * MidZ));
+	}
+	else
+	{
+		for (const double X : { Body.Min.X, Body.Max.X })
+		{
+			for (const double Side : { -1.0, 1.0 })
+			{
+				Outline.Add(FVector(X, MidY + Side * HalfY, MidZ));
+			}
+		}
+	}
+	Outline.Add(FVector(MidX, MidY, Body.Min.Z));
+	Outline.Add(FVector(MidX, MidY, Body.Max.Z));
+}
+
+void ATldmExhibitActor::GetOutline(TArray<FVector>& OutPoints) const
+{
+	OutPoints.Reset(Outline.Num());
+	const FTransform Pose = SimRoot->GetRelativeTransform();
+	for (const FVector& Point : Outline)
+	{
+		OutPoints.Add(Pose.TransformPosition(Point));
+	}
 }
 
 FLinearColor ATldmExhibitActor::Skinned(const FLinearColor& Default, bool bPrimary) const
@@ -1290,8 +1368,8 @@ void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 		Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
 	}
 
-	// Soft boundary keeps the vehicle in view: a little past any screen edge, it turns back
-	// towards the middle of the screen. In the harbour it also turns back before the edge of the water.
+	// Soft boundary keeps the vehicle in view: at the edge of the screen, or of its space in the virtual scene,
+	// it turns back towards the middle. In the harbour it also turns back before the edge of the water.
 	const FVector2D Home = bLeavingWater ? FVector2D::ZeroVector : GetViewHome();
 	if (bLeavingWater || IsPastSoftBoundary(SimPosition, LastSimZ))
 	{
@@ -1460,6 +1538,10 @@ float ATldmExhibitActor::GetViewOverflow(const FVector& ModelPoint) const
 
 FVector2D ATldmExhibitActor::GetViewHome() const
 {
+	if (bLiftWithScene)
+	{
+		return FVector2D::ZeroVector;
+	}
 	// The start point while it is on screen. When the phone has moved away from it, the floor under
 	// the middle of the screen, so the vehicle always comes back into view.
 	if (GetViewOverflow(FVector::ZeroVector) <= 0.f)
@@ -1502,8 +1584,24 @@ FVector2D ATldmExhibitActor::GetViewHome() const
 	return Home;
 }
 
+float ATldmExhibitActor::PastSceneLimit(const FVector2D& Pos, float Room) const
+{
+	const bool bDeck = !IsShip() && !IsPlane();
+	float Past = static_cast<float>(Pos.Size()) - ((bDeck ? DeckRadius : SceneRadius) - Room);
+	if (bDeck)
+	{
+		// The hangar stands at the front of the deck, which lies at an angle to the helicopter's own axes.
+		Past = FMath::Max(Past, static_cast<float>(Pos.GetRotated(DeckYaw).X) - (DeckHangarX - Room));
+	}
+	return Past;
+}
+
 bool ATldmExhibitActor::IsPastSoftBoundary(const FVector2D& Pos, float Z) const
 {
+	if (bLiftWithScene)
+	{
+		return PastSceneLimit(Pos, SceneTurnRoom) > 0.f; // the camera follows, so the edge of the screen does not matter
+	}
 	// The turn must start before the hard range, or a vehicle held at the range never turns and stays stuck.
 	if (Pos.Size() > RangeTurnShare * MaxRangeCm / FMath::Max(UserScale, 0.01f))
 	{
@@ -1519,8 +1617,9 @@ bool ATldmExhibitActor::IsPastSoftBoundary(const FVector2D& Pos, float Z) const
 
 void ATldmExhibitActor::ApplyHardBoundary(const FVector2D& OldPos, float Z, const FVector2D& Home)
 {
-	const float Overflow = GetViewOverflow(FVector(SimPosition.X, SimPosition.Y, Z));
-	const bool bPastHard = Overflow < 0.f
+	const float Overflow = bLiftWithScene ? 0.f : GetViewOverflow(FVector(SimPosition.X, SimPosition.Y, Z));
+	const bool bPastHard = bLiftWithScene ? PastSceneLimit(SimPosition, 0.f) > 0.f
+		: Overflow < 0.f
 		? SimPosition.Size() > BoundaryRadius * 1.25f
 		: (Overflow > ViewHardMargin || SimPosition.Size() > MaxRangeCm / FMath::Max(UserScale, 0.01f));
 	// Moving back towards the view is always allowed, so moving the phone never traps the vehicle.
