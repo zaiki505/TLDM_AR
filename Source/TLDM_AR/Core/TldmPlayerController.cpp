@@ -50,9 +50,10 @@ namespace
 	constexpr float VirtualLiftRest = 0.7f;         // without any lift: the vehicle stands around the middle, clear of the controls
 	constexpr float VehicleRestY = 0.47f;           // where that puts the middle of the vehicle, as a share of the screen height
 	constexpr float MaxViewTilt = 6.f;              // degrees; more would lose the horizon
-	constexpr float FollowEase = 9.f;               // how quickly the virtual camera follows the vehicle
+	constexpr float FollowEase = 11.f;              // how quickly the virtual camera follows the vehicle
 	constexpr float InspectWidth = 0.95f;           // share of the screen width the vehicle may fill in Explore and Discover
-	constexpr float DriveWidth = 0.88f;             // the same in Command, with room for the camera to catch up
+	constexpr float DriveWidth = 0.84f;             // the same in Command, with room for the camera to catch up
+	constexpr float DriveTopRoom = 0.025f;          // share of the screen height kept free under the top bar in Command
 	constexpr float FreeDriveCover = 0.35f;         // most of the screen height the controls can claim from the vehicle in Command
 	constexpr float SmallestPlacedScale = 0.4f;     // a vehicle placed close to the phone shrinks no further than this
 	constexpr float DefaultMarkerAltitude = 32.f;          // default height of an aerial marker, as in the exhibit actor
@@ -727,7 +728,7 @@ void ATldmPlayerController::TickFollow(float DeltaTime, float TanX, float TanY)
 	const float Along = FMath::Cos(FMath::DegreesToRadians(ViewTilt));
 	const float Upward = FMath::Sin(FMath::DegreesToRadians(ViewTilt));
 	const float HalfWidth = TanX * (bDriving ? DriveWidth : InspectWidth);
-	const float ClearTop = TanY * (1.f - 2.f * FMath::Clamp(CoveredTop, 0.f, FreeDriveCover));
+	const float ClearTop = TanY * (1.f - 2.f * FMath::Clamp(CoveredTop + DriveTopRoom, 0.f, FreeDriveCover));
 	const float ClearBottom = TanY * (1.f - 2.f * FMath::Clamp(CoveredBottom, 0.f, FreeDriveCover));
 	// A visitor who pinches the model larger than normal wants to see it closer, so the camera then stays where it is.
 	const float Zoom = bDriving ? 1.f : FMath::Max(1.f, PlacedExhibit->GetUserScale());

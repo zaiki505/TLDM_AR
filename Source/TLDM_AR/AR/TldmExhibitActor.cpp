@@ -219,7 +219,10 @@ void ATldmExhibitActor::MeasureOutline()
 		{
 			// The blades sweep a full circle, wherever they stand now.
 			const FVector Hub = SimToWorld.InverseTransformPosition(RotorPivot->GetComponentLocation());
-			const double Radius = FMath::Max(FMath::Max(Box.Max.X - Hub.X, Hub.X - Box.Min.X), FMath::Max(Box.Max.Y - Hub.Y, Hub.Y - Box.Min.Y));
+			// The box is too small a measure when the blades stand at an angle, and its corners too large, so the sphere around the part counts too.
+			const double Corner = FVector2D(FMath::Max(Box.Max.X - Hub.X, Hub.X - Box.Min.X), FMath::Max(Box.Max.Y - Hub.Y, Hub.Y - Box.Min.Y)).Size();
+			const FBoxSphereBounds Sphere = Part->GetStaticMesh()->GetBounds().TransformBy(Part->GetComponentTransform().GetRelativeTransform(SimToWorld));
+			const double Radius = FMath::Min(Corner, FVector2D(Sphere.Origin - Hub).Size() + Sphere.SphereRadius);
 			for (int32 i = 0; i < 16; ++i)
 			{
 				const double Angle = 2.0 * UE_DOUBLE_PI * i / 16.0;
@@ -239,13 +242,16 @@ void ATldmExhibitActor::MeasureOutline()
 	const double HalfY = Body.GetExtent().Y;
 	if (IsPlane())
 	{
-		// The corners of the box are empty air: the wings are widest near the middle, and the tail is about a quarter as wide.
-		const double Chord = 0.13 * Body.GetSize().X;
+		// The corners of the box are empty air. Measured on the Twin Pioneer: the wing tips lie a little ahead of the middle,
+		// and the tail is a third as wide, with fins up to the top. The flaps hang on the wing, so they tell its height.
+		const double Length = Body.GetSize().X;
+		const double WingZ = FlapPivot ? SimToWorld.InverseTransformPosition(FlapPivot->GetComponentLocation()).Z : MidZ;
 		for (const double Side : { -1.0, 1.0 })
 		{
-			Outline.Add(FVector(MidX - Chord, MidY + Side * HalfY, MidZ));
-			Outline.Add(FVector(MidX + Chord, MidY + Side * HalfY, MidZ));
-			Outline.Add(FVector(Body.Min.X, MidY + Side * 0.25 * HalfY, MidZ));
+			Outline.Add(FVector(MidX + 0.02 * Length, MidY + Side * HalfY, WingZ));
+			Outline.Add(FVector(MidX + 0.19 * Length, MidY + Side * HalfY, WingZ));
+			Outline.Add(FVector(Body.Min.X, MidY + Side * 0.34 * HalfY, MidZ));
+			Outline.Add(FVector(Body.Min.X, MidY + Side * 0.34 * HalfY, Body.Max.Z));
 		}
 		Outline.Add(FVector(Body.Max.X, MidY, 0.5 * MidZ));
 	}
@@ -257,6 +263,17 @@ void ATldmExhibitActor::MeasureOutline()
 			{
 				Outline.Add(FVector(X, MidY + Side * HalfY, MidZ));
 			}
+		}
+		if (IsShip())
+		{
+			// The foot of the stern and of the bow come lowest on screen when that end is near the camera.
+			Outline.Add(FVector(Body.Min.X, MidY - HalfY, Body.Min.Z));
+			Outline.Add(FVector(Body.Min.X, MidY + HalfY, Body.Min.Z));
+			Outline.Add(FVector(Body.Max.X, MidY, Body.Min.Z));
+		}
+		else
+		{
+			Outline.Add(FVector(Body.Min.X, MidY, Body.Max.Z)); // the tail rotor
 		}
 	}
 	Outline.Add(FVector(MidX, MidY, Body.Min.Z));
@@ -1363,7 +1380,8 @@ void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 	// Ships need way on to turn. Helicopters can turn on the spot.
 	const float TurnScale = bHeli ? 1.f : (0.25f + 0.75f * SpeedFactor);
 	const bool bLeavingWater = IsInHarbour() && PastHarbour(SimPosition, HarbourTurnRoom) > 0.f;
-	if (!bLeavingWater) // the helm cannot hold the ship against the quay
+	const bool bLeavingScene = bLiftWithScene && PastSceneLimit(SimPosition, SceneTurnRoom) > 0.f;
+	if (!bLeavingWater && !bLeavingScene) // the helm cannot hold the vehicle against the quay or the limit of the scene
 	{
 		Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
 	}
@@ -1467,7 +1485,10 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 
 	// Planes turn with airspeed. On the ground, steering is limited to taxi turns.
 	const float TurnScale = bOnGround ? 0.5f * SpeedFactor : (0.4f + 0.6f * SpeedFactor);
-	Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
+	if (!bLiftWithScene || PastSceneLimit(SimPosition, SceneTurnRoom) <= 0.f) // as above: the helm cannot hold it at the limit
+	{
+		Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
+	}
 
 	const FVector2D Home = GetViewHome();
 	if (IsPastSoftBoundary(SimPosition, LastSimZ))
