@@ -23,7 +23,8 @@ namespace
 	constexpr float ResumeAutoRotateSeconds = 4.f;
 	constexpr float HeroHeight = 372.f;          // dp
 	constexpr float NameScrolledAway = Dp(370.f);
-	constexpr float DragSlop = 12.f;             // movement before a drag counts as turning or scrolling
+	constexpr float TurnSlop = 12.f;             // sideways movement before a drag turns the vehicle
+	constexpr float ScrollSlop = Dp(16.f);       // up or down movement before a drag scrolls: more, because a thumb often starts with a small wobble
 }
 
 void UTldmDetailScreen::BuildUI(UCanvasPanel* Root)
@@ -137,11 +138,18 @@ UWidget* UTldmDetailScreen::MakeTurntable()
 			Studio->SetAutoRotate(false);
 			break;
 		case ETldmPadEvent::Moved:
-			if (!bTurning && !bScrolling && Travel.Size() > DragSlop)
+			if (!bTurning && !bScrolling)
 			{
-				bTurning = FMath::Abs(Travel.X) >= FMath::Abs(Travel.Y);
-				bScrolling = !bTurning;
+				const double Sideways = FMath::Abs(Travel.X);
+				const double Upright = FMath::Abs(Travel.Y);
+				bTurning = Sideways > TurnSlop && Sideways >= Upright * 0.6;
+				bScrolling = !bTurning && Upright > ScrollSlop;
 				LastDragX = static_cast<float>(Finger.X);
+				if (bScrolling)
+				{
+					DragStart = Finger; // the page starts to move from here, without a jump
+					break;
+				}
 			}
 			if (bTurning)
 			{
