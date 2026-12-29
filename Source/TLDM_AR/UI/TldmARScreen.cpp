@@ -826,13 +826,13 @@ void UTldmARScreen::RefreshTop(ESheet Sheet)
 	{
 		UHorizontalBox* Words = MakeHBox();
 		// A long part name takes two lines. They are set smaller and closer, so they fit the pill.
-		const bool bLong = bPoints && Task.Len() > 16;
+		const bool bLong = bPoints && Task.Len() > (Total > 0 ? 12 : 16);
 		UTextBlock* TaskText = MakeText(Task, bLong ? 13.f : 15.f, TldmColors::White(), ETldmFont::TextBold);
 		if (bLong) { TaskText->SetLineHeightPercentage(0.85f); }
 		AddH(Words, TaskText, FMargin(0.f), true);
 		if (Total > 0)
 		{
-			AddH(Words, MakeSizeBox(MakeTicks(Done, Total, TldmColors::Brass(), TldmColors::White(0.28f)), Dp(Task.Len() > 14 ? 48.f : 84.f), 0.f), FMargin(Dp(8.f), 0.f, 0.f, 0.f));
+			AddH(Words, MakeSizeBox(MakeTicks(Done, Total, TldmColors::Brass(), TldmColors::White(0.28f)), Dp(Task.Len() > 7 ? 48.f : 84.f), 0.f), FMargin(Dp(8.f), 0.f, 0.f, 0.f));
 		}
 		AddPill(Words, true);
 		if (bPoints)
@@ -1360,6 +1360,7 @@ void UTldmARScreen::TickPins(ESheet Sheet)
 	if (bCardOpen && Card->IsVisible()) { Lowest = EdgeOf(Card, 0.f); }
 	else if (SheetArea->IsVisible()) { Lowest = EdgeOf(SheetArea, 0.f); }
 	else if (ModeStack->IsVisible()) { Lowest = EdgeOf(ModeStack, 0.f); }
+	if (bToolsOpen && ToolsColumn->IsVisible()) { Lowest = FMath::Min(Lowest, EdgeOf(ToolsColumn, 0.f)); }
 	PinLayer->Covered = FMargin(ScreenEdge, EdgeOf(TopArea, 1.f), ScreenEdge, FMath::Max(Height - Lowest, 0.f));
 
 	if (Height > 0.f)

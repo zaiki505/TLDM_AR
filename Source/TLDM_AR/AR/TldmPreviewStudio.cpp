@@ -107,7 +107,7 @@ void ATldmPreviewStudio::FrameCamera(ETldmModelKind Kind)
 	const bool bShip = Kind == ETldmModelKind::Ship;
 	const bool bPlane = Kind == ETldmModelKind::Plane;
 	const FVector Target(0.f, 0.f, bShip ? 19.f : (bPlane ? 15.f : 16.f));
-	const float Distance = bShip ? 125.f : (bPlane ? 160.f : 142.f);
+	const float Distance = bShip ? 125.f : (bPlane ? 160.f : 152.f);
 	const FVector ViewDir = FVector(-1.f, 0.f, 0.42f).GetSafeNormal();
 	const FVector CameraLocation = Target + ViewDir * Distance;
 	const FRotator LookAt = (Target - CameraLocation).Rotation();
