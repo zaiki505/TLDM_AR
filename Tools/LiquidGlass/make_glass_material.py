@@ -103,7 +103,7 @@ SKY = """
 // (Narkowicz' fit of ACES). Gain.x is the brightness measured on the finished picture.
 // Seen is the picture in screen values. The renderer crushes dark colours more than the fit does, so those are lifted first.
 float3 Seen = pow(max(Texture2DSample(Tex, TexSampler, UV).rgb, 0.0), 1.0 / 2.2);
-Seen += 0.127 * exp(-Seen * Seen / 0.09);
+Seen += float3(0.111, 0.118, 0.127) * exp(-Seen * Seen / 0.09);
 float3 Y = min(pow(Seen, 2.2), 0.98);
 float3 A = 2.43 * Y - 2.51;
 float3 B = 0.59 * Y - 0.03;
