@@ -367,6 +367,7 @@ private:
 	 */
 	TArray<FTldmGlassBlur> GlassBlurs;
 	TArray<FTldmGlassPiece> GlassPieces;
+	bool bNewGlass = false;        // glass was built since the last tick
 	TArray<TSharedPtr<FTldmSegmented>> SegmentedControls;
 	void TickSliders(float DeltaTime);
 	TArray<FTldmLensTop> LensTops;

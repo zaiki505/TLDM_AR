@@ -931,7 +931,7 @@ void UTldmARScreen::RefreshPrompt(ESheet Sheet, float DeltaTime)
 		const FVector2D Low(0.f, Dp(96.f));
 		SetSpringFeel(Prompt, 322.f, 20.f);
 		SnapSpring(Prompt, FVector2D(0.7f, 0.7f), Low);
-		SetSpringTarget(Prompt, FVector2D(1.06f, 1.06f), Low);
+		SetSpringTarget(Prompt, FVector2D(1.03f, 1.03f), Low); // still clear of the screen edges
 		return;
 	}
 	const bool bNewTip = !PromptText->GetText().ToString().Equals(Text);
@@ -960,6 +960,18 @@ void UTldmARScreen::RefreshTip()
 	ATldmPlayerController* PC = GetAppController();
 	FString Tip;
 	PC->GetActiveToast(Tip);
+	if (Prompt->IsVisible() && !bPromptSettled)
+	{
+		SkippedTip = Tip; // the large prompt stands where the tip would be, and says more
+	}
+	if (Tip == SkippedTip)
+	{
+		Tip.Empty();
+	}
+	else
+	{
+		SkippedTip.Empty();
+	}
 	TipSlot->SetOffsets(FMargin(ScreenEdge, Dp(IsRunning() ? 100.f : 58.f), ScreenEdge, 0.f));
 	if (Tip != LastTip)
 	{
@@ -1013,12 +1025,9 @@ UWidget* UTldmARScreen::MakeSkinPicker()
 		const bool bChosen = Selected && Selected->Id == Skin.Id;
 		const bool bUnlocked = Progress->IsSkinUnlocked(Exhibit->Id, Skin);
 		UOverlay* Frame = MakeOverlay();
-		AddToOverlay(Frame, MakeLiquidGlass(nullptr, Dp(12.f), FMargin(0.f), ETldmGlassKind::Control, !bChosen, bChosen ? TldmColors::Hex(0xDDE4E9, 0.8f) : TldmColors::Clear()),
-			HAlign_Fill, VAlign_Fill);
-		if (bChosen)
-		{
-			AddToOverlay(Frame, MakeOutlineBox(TldmColors::Clear(), TldmColors::Brass(), Dp(12.f), FMargin(0.f), nullptr, Dp(3.f)), HAlign_Fill, VAlign_Fill);
-		}
+		// The chosen one is a plain light tile, because only a filled box fades together with its outline.
+		AddToOverlay(Frame, bChosen ? MakeOutlineBox(TldmColors::Hex(0xDDE4E9), TldmColors::Brass(), Dp(12.f), FMargin(0.f), nullptr, Dp(3.f))
+			: MakeLiquidGlass(nullptr, Dp(12.f), FMargin(0.f), ETldmGlassKind::Control, true), HAlign_Fill, VAlign_Fill);
 		if (UImage* Picture = MakePicture(FString::Printf(TEXT("vehicles/%s_%s_above"), *Exhibit->Id, *Skin.Id), Dp(76.f),
 			bUnlocked ? FLinearColor::White : FLinearColor(0.6f, 0.65f, 0.7f, 0.5f)))
 		{

@@ -186,6 +186,7 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> TipText;
 	FString TopKey;
 	FString LastTip;
+	FString SkippedTip;              // came just before a new Discover part, which it would cover
 
 	// Sheet
 	UPROPERTY() TObjectPtr<UOverlay> SheetArea;

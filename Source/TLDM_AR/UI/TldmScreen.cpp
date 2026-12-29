@@ -668,6 +668,7 @@ UWidget* UTldmScreen::BuildGlass(UWidget* Content, float Radius, const FMargin& 
 	}
 
 	FTldmGlassPiece& Piece = GlassPieces.AddDefaulted_GetRef();
+	bNewGlass = true;
 	Piece.Root = Layers;
 	Piece.Image = Image;
 	Piece.Material = Material;
@@ -819,10 +820,16 @@ void UTldmScreen::TickGlass(float DeltaTime)
 			UpdateLensTop(Top, *Bar, Bar->LensTint.CopyWithNewOpacity(Bar->LensTint.A >= 1.f && Bar->Page.A >= 1.f ? 0.f : Bar->LensTint.A * 0.12f));
 		}
 	}
+	if (bNewGlass)
+	{
+		bNewGlass = false;
+		ForceLayoutPrepass(); // a panel rebuilt during this tick would otherwise be drawn once without its sizes
+	}
+	const float ScreenScale = static_cast<float>(GetCachedGeometry().GetAccumulatedLayoutTransform().GetScale());
 	for (FTldmGlassPiece& Piece : GlassPieces)
 	{
 		Piece.Glow.Step(Piece.Glow.Target > 0.f ? 0.1f : 0.5f, 1.f, DeltaTime);
-		Piece.PushToMaterial();
+		Piece.PushToMaterial(ScreenScale);
 	}
 
 	GlassBlurs.RemoveAll([](const FTldmGlassBlur& Entry) { return !Entry.Blur.IsValid(); });

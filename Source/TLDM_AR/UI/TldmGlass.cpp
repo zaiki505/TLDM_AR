@@ -103,7 +103,7 @@ void FTldmGlassSpring::Step(float Response, float DampingRatio, float DeltaTime)
 // Material
 // ---------------------------------------------------------------------------
 
-void FTldmGlassPiece::PushToMaterial()
+void FTldmGlassPiece::PushToMaterial(float ScreenScale)
 {
 	UImage* Picture = Image.Get();
 	UMaterialInstanceDynamic* Glass = Material.Get();
@@ -113,9 +113,11 @@ void FTldmGlassPiece::PushToMaterial()
 	}
 	const FGeometry& Geometry = Picture->GetCachedGeometry();
 	const FVector2D Quad(Geometry.GetLocalSize());
+	const float Theme = (bDark ? 1.f : 0.f) + (Kind == ETldmGlassKind::Inset ? 2.f : 0.f);
+	const bool bNew = Quad.X <= 0.0 && ScreenScale > 0.f && (!bFreeShape || (Shape.Z > 0.0 && Shape.W > 0.0));
 	const FVector4 Body = bFreeShape ? Shape
 		: FVector4(0.0, 0.0, Quad.X * 0.5 - TldmGlass::Margin, Quad.Y * 0.5 - TldmGlass::Margin);
-	if (Body.Z <= 0.0 || Body.W <= 0.0 || Quad.X <= 0.0)
+	if (!bNew && (Body.Z <= 0.0 || Body.W <= 0.0 || Quad.X <= 0.0))
 	{
 		Picture->SetRenderOpacity(0.f); // not laid out yet: the material's default look must not show
 		return;
@@ -123,11 +125,12 @@ void FTldmGlassPiece::PushToMaterial()
 	Picture->SetRenderOpacity(1.f);
 	const double Limit = FMath::Min(Body.Z, Body.W);
 	const double Corner = Radius < 0.f ? Limit : FMath::Min(static_cast<double>(Radius), Limit);
-	const float Theme = (bDark ? 1.f : 0.f) + (Kind == ETldmGlassKind::Inset ? 2.f : 0.f);
 
-	Glass->SetVectorParameterValue(TEXT("Quad"), FLinearColor(Quad.X, Quad.Y, Geometry.GetAccumulatedLayoutTransform().GetScale(), Theme));
-	Glass->SetVectorParameterValue(TEXT("Shape"), ToParam(Body));
-	Glass->SetVectorParameterValue(TEXT("Look"), FLinearColor(Corner, TldmGlass::UnitsPerPoint, Kind == ETldmGlassKind::Panel ? 1.f : 0.f, LensRest));
+	// A new piece has no size before its first layout. The material then measures itself, so the words never stand without their glass.
+	Glass->SetVectorParameterValue(TEXT("Quad"), bNew ? FLinearColor(0.f, bFreeShape ? 1.f : 0.f, ScreenScale, Theme)
+		: FLinearColor(Quad.X, Quad.Y, Geometry.GetAccumulatedLayoutTransform().GetScale(), Theme));
+	Glass->SetVectorParameterValue(TEXT("Shape"), bNew && !bFreeShape ? FLinearColor(TldmGlass::Margin, 0.f, 0.f, 0.f) : ToParam(Body));
+	Glass->SetVectorParameterValue(TEXT("Look"), FLinearColor(bNew ? Radius : Corner, TldmGlass::UnitsPerPoint, Kind == ETldmGlassKind::Panel ? 1.f : 0.f, LensRest));
 	Glass->SetVectorParameterValue(TEXT("Tint"), TldmGlass::ToDisplay(Tint));
 	Glass->SetVectorParameterValue(TEXT("Lens"), ToParam(Lens));
 	Glass->SetVectorParameterValue(TEXT("LensMore"), FLinearColor(LensCorner, LensZoom, static_cast<float>(LensPart), 0.f));
