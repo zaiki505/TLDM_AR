@@ -54,6 +54,7 @@ namespace
 	constexpr float HoverAltitude = 28.f;
 	constexpr float SonarDuration = 1.8f;
 	constexpr int32 SonarDashCount = 48;
+	const FVector SonarOrigin(25.f, 0.f, 4.8f); // the bow, a little above the sea of the harbour
 	constexpr float PartAnimSeconds = 4.f;    // how long a Discover part animation runs
 	constexpr float MarkerAltitude = 32.f;    // default height of an aerial marker
 	// Engine loops are quiet enough to leave the cues and the text cards in front.
@@ -89,10 +90,12 @@ ATldmExhibitActor::ATldmExhibitActor()
 
 	// ConstructorHelpers create hard references, so the packager cooks these engine assets.
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MaterialFinder(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	CubeMesh = CubeFinder.Object;
+	PlaneMesh = PlaneFinder.Object;
 	CylinderMesh = CylinderFinder.Object;
 	SphereMesh = SphereFinder.Object;
 	BaseMaterial = MaterialFinder.Object;
@@ -149,10 +152,11 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 	if (Data.IsShip())
 	{
 		// Sonar ring is shared by placeholder and custom ships. A thin circle that expands from the bow, just above the waterline, so the sea stays visible inside it.
-		SonarRing = AddPivot(SimRoot, FVector(25.f, 0.f, 4.8f));
+		// Flat strips, because the unlit side of a box shows as a black line under the circle.
+		SonarRing = AddPivot(SimRoot, SonarOrigin);
 		for (int32 i = 0; i < SonarDashCount; ++i)
 		{
-			SonarDashes.Add(AddPart(SonarRing, CubeMesh, FVector::ZeroVector, FVector(0.001f), FRotator(0.f, 360.f / SonarDashCount * i, 0.f), TldmColors::White()));
+			SonarDashes.Add(AddPart(SonarRing, PlaneMesh, FVector::ZeroVector, FVector(0.001f), FRotator(0.f, 360.f / SonarDashCount * i, 0.f), TldmColors::White()));
 		}
 		SonarRing->SetVisibility(false, true);
 	}
@@ -367,6 +371,7 @@ void ATldmExhibitActor::ClearModel()
 	RadarPivot = nullptr;
 	SonarRing = nullptr;
 	SonarDashes.Reset();
+	SonarTime = -1.f; // a pulse ends with the model it belongs to
 	PropPivots.Reset();
 	FlapPivot = nullptr;
 	GunPivot = nullptr;
@@ -1279,14 +1284,20 @@ void ATldmExhibitActor::TickAnimations(float DeltaSeconds)
 		}
 		else
 		{
+			// The circle lies on the water. The hull rolls and pitches, which would push one side of a wide circle under the sea.
+			const FTransform Hull = SimRoot->GetRelativeTransform();
+			FVector Bow = Hull.TransformPosition(SonarOrigin);
+			Bow.Z = GetModelLift() + SonarOrigin.Z;
+			SonarRing->SetRelativeTransform(FTransform(FRotator(0.f, Heading, 0.f), Bow).GetRelativeTransform(Hull));
+
 			// The circle gets thinner on its way out, until it is gone.
 			const float Radius = FMath::Lerp(5.f, 110.f, FMath::Sqrt(Alpha));
-			const float Width = 1.6f * (1.f - Alpha);
+			const float Width = 2.f * (1.f - Alpha * Alpha); // stays wide for a while: thinner than a pixel it breaks up into dots
 			const float Length = 2.f * (Radius + Width * 0.5f) * FMath::Tan(UE_PI / SonarDashCount);
 			for (UStaticMeshComponent* Dash : SonarDashes)
 			{
 				Dash->SetRelativeLocation(Dash->GetRelativeRotation().Vector() * Radius);
-				Dash->SetRelativeScale3D(FVector(Width, Length, 0.2f) / 100.f);
+				Dash->SetRelativeScale3D(FVector(Width / 100.f, Length / 100.f, 1.f));
 			}
 		}
 	}
