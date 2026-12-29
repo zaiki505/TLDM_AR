@@ -321,20 +321,28 @@ void UTldmARScreen::BuildCommand(UCanvasPanel* Canvas)
 		{
 			AddH(Mark, MakeText(i == 0 ? TEXT("Stop") : TEXT("Full"), 12.f, TldmColors::GlassMute(), ETldmFont::TextBold, false), FMargin(Dp(4.f), 0.f, 0.f, 0.f));
 		}
+		ThrottleMarks.Add(Mark);
 		AddToOverlay(Lever, MakeSizeBox(Mark, 0.f, Dp(16.f)), HAlign_Fill, VAlign_Bottom,
 			FMargin(Dp(9.f), 0.f, Dp(9.f), KnobGap + KnobHeight * 0.5f - Dp(8.f) + ThrottleTravel * i * 0.25f));
 	}
 	ThrottleText = MakeText(TEXT("Stop"), 17.f, TldmColors::OnBrass(), ETldmFont::Title, false, ETextJustify::Center);
 	UOverlay* KnobText = MakeOverlay();
 	AddToOverlay(KnobText, ThrottleText, HAlign_Center, VAlign_Center);
-	ThrottleKnob = MakeSizeBox(MakeBox(TldmColors::Brass(), Dp(14.f), FMargin(0.f), KnobText), 0.f, KnobHeight);
+	// Held, the knob turns into a lens over the marks. The solid knob lies above the lens and fades; the number stays.
+	ThrottleTop = MakeLensTop(Lever, true);
+	ThrottleKnob = MakeSizeBox(MakeBox(TldmColors::Brass(), Dp(14.f), FMargin(0.f)), 0.f, KnobHeight);
+	ThrottleKnob->SetVisibility(ESlateVisibility::HitTestInvisible);
 	AddToOverlay(Lever, ThrottleKnob, HAlign_Fill, VAlign_Bottom, FMargin(KnobGap));
+	ThrottleWords = MakeSizeBox(KnobText, 0.f, KnobHeight);
+	ThrottleWords->SetVisibility(ESlateVisibility::HitTestInvisible);
+	AddToOverlay(Lever, ThrottleWords, HAlign_Fill, VAlign_Bottom, FMargin(KnobGap));
 
 	TWeakObjectPtr<UWidget> WeakLever(Lever);
 	UTldmTouchPad* ThrottlePad = MakeTouchPad();
 	ThrottlePad->OnPad = [this, PC, WeakLever](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
 	{
 		// The lever swells slightly while held and bounces when let go.
+		ThrottleLift.Target = Event == ETldmPadEvent::Released ? 0.f : 1.f;
 		if (Event == ETldmPadEvent::Pressed)
 		{
 			SetSpringTarget(WeakLever.Get(), FVector2D(1.06f, 1.03f));
@@ -498,6 +506,7 @@ void UTldmARScreen::BuildModeSwitch(UCanvasPanel* Canvas)
 		ModeLabels.Add(Label);
 	}
 	ModeGlass = MakeLiquidGlass(Row, 999.f, FMargin(0.f), ETldmGlassKind::Control, true);
+	AddLensTop(ModeGlass);
 	SetSpringFeel(ModeGlass, 305.f, 21.f); // same small bounce as the navigation bar
 
 	UTldmTouchPad* Pad = MakeTouchPad();
@@ -1676,6 +1685,7 @@ void UTldmARScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		TickPins(Sheet);
 		// Before the parent's tick, which sends the glass values to the material.
 		TickModeSwitch(InDeltaTime);
+		TickThrottle(InDeltaTime);
 		TickFinger();
 		TickMorph(CardMorph, InDeltaTime);
 		TickMorph(ToolsMorph, InDeltaTime);
@@ -1717,7 +1727,36 @@ void UTldmARScreen::SetThrottle(float Value)
 	ThrottleValue = FMath::Clamp(Value, 0.f, 1.f);
 	const int32 Percent = FMath::RoundToInt(ThrottleValue * 100.f);
 	ThrottleKnob->SetRenderTranslation(FVector2D(0.f, -ThrottleTravel * ThrottleValue));
+	ThrottleWords->SetRenderTranslation(FVector2D(0.f, -ThrottleTravel * ThrottleValue));
 	ThrottleText->SetText(FText::FromString(Percent > 0 ? FString::Printf(TEXT("%d%%"), Percent) : FString(TEXT("Stop"))));
+}
+
+void UTldmARScreen::TickThrottle(float DeltaTime)
+{
+	UWidget* Glass = ThrottleTop.Glass.Get();
+	if (!Glass)
+	{
+		return; // no bent glass on this device: the knob stays solid
+	}
+	ThrottleLift.Step(0.30f, 0.62f, DeltaTime);
+	const float Up = ThrottleLift.Value;
+	const float Clear = FMath::Clamp(Up * 1.6f, 0.f, 1.f);
+	const float Width = static_cast<float>(ThrottleKnob->GetCachedGeometry().GetLocalSize().X);
+	const float FromBottom = KnobGap + KnobHeight * 0.5f + ThrottleTravel * ThrottleValue;
+	ThrottleLens.bDark = true;
+	ThrottleLens.Lens = FVector4(0.0, ThrottleHeight * 0.5f - FromBottom, Width * 0.5f + Dp(7.f) * Up, KnobHeight * 0.5f + Dp(4.f) * Up);
+	ThrottleLens.LensCorner = Dp(14.f);
+	ThrottleLens.LensLift = Clear;
+	UpdateLensTop(ThrottleTop, ThrottleLens, TldmColors::Brass().CopyWithNewOpacity(0.5f));
+	const float Shown = ThrottleLens.LensPart == ETldmLensPart::Bar ? Clear : 0.f; // the lens is ready
+	ThrottleKnob->SetRenderOpacity(1.f - Shown);
+	for (int32 i = 0; i < ThrottleMarks.Num(); ++i)
+	{
+		// A mark bends at the rim of the lens, but it must not cross out the number.
+		const float Away = FMath::Abs(ThrottleValue - i * 0.25f) * ThrottleTravel;
+		ThrottleMarks[i]->SetRenderOpacity(FMath::Lerp(1.f, FMath::SmoothStep(Dp(5.f), Dp(13.f), Away), Shown));
+	}
+	ThrottleText->SetColorAndOpacity(FSlateColor(FMath::Lerp(TldmColors::OnBrass(), TldmColors::White(), Shown)));
 }
 
 void UTldmARScreen::UpdateSimulation(float DeltaTime)

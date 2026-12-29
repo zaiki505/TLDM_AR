@@ -144,6 +144,7 @@ private:
 	UWidget* MakeAction(ETldmAction Action, const FVector2D& Size, float Radius, bool bInMenu);
 
 	// ---- Movement ----
+	void TickThrottle(float DeltaTime);
 	void HandleModePad(ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size);
 	void TickModeSwitch(float DeltaTime);
 	/** Full-page glass layer for a panel, behind all controls. */
@@ -209,6 +210,11 @@ private:
 	UPROPERTY() TObjectPtr<UCanvasPanelSlot> CommandSlot;
 	UPROPERTY() TObjectPtr<UVerticalBox> CommandActions;
 	UPROPERTY() TObjectPtr<UWidget> ThrottleKnob;
+	UPROPERTY() TObjectPtr<UWidget> ThrottleWords;
+	UPROPERTY() TArray<TObjectPtr<UWidget>> ThrottleMarks;
+	FTldmLensTop ThrottleTop;
+	FTldmGlassPiece ThrottleLens;    // where the lifted knob is
+	FTldmGlassSpring ThrottleLift;   // 1 while the throttle is held
 	UPROPERTY() TObjectPtr<UTextBlock> ThrottleText;
 	UPROPERTY() TObjectPtr<UWidget> HelmGrip;
 	UPROPERTY() TArray<TObjectPtr<UImage>> HelmArc;

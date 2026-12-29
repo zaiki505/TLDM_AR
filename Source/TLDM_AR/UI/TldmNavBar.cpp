@@ -116,6 +116,10 @@ void UTldmNavBar::BuildUI(UCanvasPanel* Root)
 		AddToOverlay(BodyLayers, GlassImage, HAlign_Fill, VAlign_Fill, FMargin(-TldmGlass::Margin));
 	}
 	AddToOverlay(BodyLayers, Row, HAlign_Fill, VAlign_Fill);
+	if (GlassImage)
+	{
+		LensTop = MakeLensTop(BodyLayers, true);
+	}
 	Body = BodyLayers;
 
 	// The pad sits outside the body, so the body's lean does not shift the touch positions.
@@ -267,5 +271,6 @@ void UTldmNavBar::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	Glass.LensLift = Lens.Lift.Value;
 	Glass.Glow.Value = Lens.Glow.Value;
 	Glass.Touch = Lens.Touch;
+	UpdateLensTop(LensTop, Glass, TldmColors::Clear());
 	Glass.PushToMaterial();
 }

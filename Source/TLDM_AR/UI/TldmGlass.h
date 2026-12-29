@@ -27,6 +27,14 @@ enum class ETldmGlassKind : uint8
 	Inset     // buttons that sit on a panel: tint, rim and touch light only. Glass inside glass turns muddy.
 };
 
+/** What one image draws of a bar with a lens. */
+enum class ETldmLensPart : uint8
+{
+	Both,
+	Lens,  // only the lens, above the words of the bar, so it bends them too
+	Bar    // only the glass and its resting pill, while another image draws the lens
+};
+
 /**
  * One piece of glass on a screen (see UTldmScreen::MakeLiquidGlass). The screen pushes these values into the
  * material M_TldmGlass every frame. Sizes are layout units, positions are measured from the middle of the glass.
@@ -48,6 +56,8 @@ struct FTldmGlassPiece
 	FVector4 Lens = FVector4(0.f, 0.f, 0.f, 0.f);          // centre x, y, half width, half height
 	float LensLift = 0.f;
 	float LensCorner = 0.f;                                // corner radius of the pill, 0 means fully round
+	float LensZoom = 0.f;                                  // how much the lens enlarges what is under it, 0..1
+	ETldmLensPart LensPart = ETldmLensPart::Both;
 	float LensRest = 0.f;                                  // strength of the pill at rest
 	FLinearColor LensTint = FLinearColor(0.f, 0.f, 0.f, 0.f);
 
