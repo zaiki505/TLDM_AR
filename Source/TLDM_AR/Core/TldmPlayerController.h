@@ -79,7 +79,7 @@ public:
 
 	bool IsCameraOn() const { return bCameraOn; }
 	/** Shares of the screen height under the controls at the top and bottom. The virtual view keeps the vehicle between them. */
-	void SetCoveredView(float Top, float Bottom) { CoveredTop = Top; CoveredBottom = Bottom; }
+	void SetCoveredView(float Top, float Bottom, float Tip) { CoveredTop = Top; CoveredBottom = Bottom; CoveredTip = Tip; }
 	void ToggleCamera();
 	/** Puts the model where the ring is now. */
 	void PlaceAtRing();
@@ -299,6 +299,7 @@ private:
 	FVector LastVirtualView = FVector(-1.f); // scale, lift and pull-back last applied, to skip unchanged frames
 	float LastVirtualYaw = 0.f;              // turn last applied to the stage, for the same reason
 	float CoveredTop = 0.08f;
+	float CoveredTip = 0.f; // down to the bottom of a tip while one shows, otherwise 0
 	float CoveredBottom = 0.1f;
 	float ViewTilt = 0.f;                    // degrees the virtual camera looks down, which moves the vehicle up on screen
 	float LastViewTilt = 0.f;

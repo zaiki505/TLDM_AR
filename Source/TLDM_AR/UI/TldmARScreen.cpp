@@ -1841,7 +1841,8 @@ void UTldmARScreen::TickPins(ESheet Sheet)
 	if (Height > 0.f)
 	{
 		if (CommandRow->IsVisible()) { Lowest = FMath::Min(Lowest, EdgeOf(CommandRow, 0.f)); }
-		GetAppController()->SetCoveredView(PinLayer->Covered.Top / Height, FMath::Clamp((Height - Lowest) / Height, 0.f, 0.6f));
+		const float TipLow = LastTip.IsEmpty() ? 0.f : EdgeOf(TipStack, 0.f) + static_cast<float>(TipBox->GetCachedGeometry().GetLocalSize().Y); // where it settles
+		GetAppController()->SetCoveredView(PinLayer->Covered.Top / Height, FMath::Clamp((Height - Lowest) / Height, 0.f, 0.6f), TipLow / Height);
 	}
 }
 

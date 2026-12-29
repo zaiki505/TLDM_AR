@@ -728,7 +728,7 @@ void ATldmPlayerController::TickFollow(float DeltaTime, float TanX, float TanY)
 	const float Along = FMath::Cos(FMath::DegreesToRadians(ViewTilt));
 	const float Upward = FMath::Sin(FMath::DegreesToRadians(ViewTilt));
 	const float HalfWidth = TanX * (bDriving ? DriveWidth : InspectWidth);
-	const float ClearTop = TanY * (1.f - 2.f * FMath::Clamp(CoveredTop + DriveTopRoom, 0.f, FreeDriveCover));
+	const float ClearTop = TanY * (1.f - 2.f * FMath::Clamp(FMath::Max(CoveredTop, CoveredTip) + DriveTopRoom, 0.f, FreeDriveCover));
 	const float ClearBottom = TanY * (1.f - 2.f * FMath::Clamp(CoveredBottom, 0.f, FreeDriveCover));
 	// A visitor who pinches the model larger than normal wants to see it closer, so the camera then stays where it is.
 	const float Zoom = bDriving ? 1.f : FMath::Max(1.f, PlacedExhibit->GetUserScale());

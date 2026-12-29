@@ -164,6 +164,7 @@ private:
 	FVector2D FindBarrier(float& OutRoom) const;
 	/** Shows a red fence where the vehicle meets the edge. Called each tick with whether it is past the point of turning back. */
 	void TickBarrier(float DeltaSeconds, bool bAtEdge);
+	void BuildBarrier();
 	UStaticMeshComponent* AddPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FRotator& Rotation, const FLinearColor& Color, bool bApplyColor = true);
 	USceneComponent* AddPivot(USceneComponent* Parent, const FVector& Location);
@@ -269,6 +270,8 @@ private:
 	// Edge of the driving area
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> BarrierPosts;
 	float BarrierTime = -1.f;   // < 0 means no fence showing
+	float BarrierTop = 0.f;    // model space
+	bool bBarrierDrawn = false; // its material is ready
 	int32 BarrierHits = 0;
 	int32 BarrierSide = 0;
 	bool bFlapsDown = false;

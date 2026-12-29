@@ -194,6 +194,10 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 	RevealedHotspots.Init(false, Data.Hotspots.Num());
 	ComputePivotHeight();
 	MeasureOutline();
+	if (!bPreview)
+	{
+		BuildBarrier();
+	}
 	PlanePitch = Data.GroundPitch; // parked on its tail wheel from the first frame
 	PlaneRoll = 0.f;
 }
@@ -383,7 +387,7 @@ void ATldmExhibitActor::ClearModel()
 	{
 		if (Post) { Post->DestroyComponent(); }
 	}
-	BarrierPosts.Reset(); // made again when they are needed
+	BarrierPosts.Reset();
 	BarrierTime = -1.f;
 	PropPivots.Reset();
 	FlapPivot = nullptr;
@@ -1730,13 +1734,32 @@ float ATldmExhibitActor::AddBarrierPoints(TArray<FVector>& OutPoints) const
 		return 0.f;
 	}
 	const int32 Middle = BarrierPosts.Num() / 2;
-	for (const int32 i : { Middle - 2, Middle + 2 })
+	for (const int32 i : { Middle - 2, Middle, Middle + 2 })
 	{
 		FVector Post = BarrierPosts[i]->GetRelativeLocation();
-		Post.Z = LastSimZ;
+		Post.Z = i == Middle ? BarrierTop : LastSimZ;
 		OutPoints.Add(Post);
 	}
 	return FMath::SmoothStep(0.f, 0.45f, BarrierTime) * (1.f - FMath::SmoothStep(0.45f, BarrierSeconds, BarrierTime));
+}
+
+void ATldmExhibitActor::BuildBarrier()
+{
+	// Made with the vehicle and hidden, so their material is ready before the first meeting with an edge.
+	for (int32 i = 0; i < BarrierPostCount; ++i)
+	{
+		UStaticMeshComponent* Post = AddPart(ModelPivot, CubeMesh, FVector::ZeroVector, FVector(0.01f), FRotator::ZeroRotator, TldmColors::Barrier(), false);
+		Parts.Remove(Post); // not a part of the vehicle
+		Post->SetVisibility(false);
+		Post->SetMaterial(0, GetMarkerMaterial(TldmColors::Barrier()));
+		BarrierPosts.Add(Post);
+	}
+	// A material is only prepared once something is drawn with it, and until then it is black. So one post, far too small
+	// to see, stands over the vehicle until it has been drawn (TickBarrier hides it).
+	BarrierPosts[0]->SetRelativeLocation(FVector(0.f, 0.f, 2.f * PivotHeight + 2.f));
+	BarrierPosts[0]->SetRelativeScale3D(FVector(0.00002f));
+	BarrierPosts[0]->SetVisibility(true);
+	bBarrierDrawn = false;
 }
 
 void ATldmExhibitActor::TickBarrier(float DeltaSeconds, bool bAtEdge)
@@ -1762,16 +1785,7 @@ void ATldmExhibitActor::TickBarrier(float DeltaSeconds, bool bAtEdge)
 			const bool bRound = FVector2D::DotProduct(Out, SimPosition.GetSafeNormal()) > 0.999;
 			const double Radius = FMath::Max(Middle.Size(), 1.0);
 			const float Foot = GetModelLift() + (IsShip() ? 4.5f : FMath::Max(Altitude - 4.f, 0.f));
-			if (BarrierPosts.Num() == 0)
-			{
-				for (int32 i = 0; i < BarrierPostCount; ++i)
-				{
-					UStaticMeshComponent* Post = AddPart(ModelPivot, CubeMesh, FVector::ZeroVector, FVector(0.01f), FRotator::ZeroRotator, TldmColors::Barrier());
-					Parts.Remove(Post); // not a part of the vehicle
-					Post->SetMaterial(0, GetMarkerMaterial(TldmColors::Barrier()));
-					BarrierPosts.Add(Post);
-				}
-			}
+			BarrierTop = Foot + BarrierHeight;
 			for (int32 i = 0; i < BarrierPosts.Num(); ++i)
 			{
 				const double Step = (i - (BarrierPosts.Num() - 1) * 0.5) * BarrierSpacing;
@@ -1804,6 +1818,11 @@ void ATldmExhibitActor::TickBarrier(float DeltaSeconds, bool bAtEdge)
 	}
 	if (BarrierTime < 0.f)
 	{
+		if (!bBarrierDrawn && BarrierPosts.Num() > 0 && BarrierPosts[0]->WasRecentlyRendered(0.1f))
+		{
+			bBarrierDrawn = true;
+			BarrierPosts[0]->SetVisibility(false);
+		}
 		return;
 	}
 
