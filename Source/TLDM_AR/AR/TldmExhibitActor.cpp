@@ -1723,6 +1723,22 @@ FVector2D ATldmExhibitActor::FindBarrier(float& OutRoom) const
 	return FromHome.GetSafeNormal();
 }
 
+float ATldmExhibitActor::AddBarrierPoints(TArray<FVector>& OutPoints) const
+{
+	if (BarrierTime < 0.f || BarrierPosts.Num() == 0)
+	{
+		return 0.f;
+	}
+	const int32 Middle = BarrierPosts.Num() / 2;
+	for (const int32 i : { Middle - 2, Middle + 2 })
+	{
+		FVector Post = BarrierPosts[i]->GetRelativeLocation();
+		Post.Z = LastSimZ;
+		OutPoints.Add(Post);
+	}
+	return FMath::SmoothStep(0.f, 0.45f, BarrierTime) * (1.f - FMath::SmoothStep(0.45f, BarrierSeconds, BarrierTime));
+}
+
 void ATldmExhibitActor::TickBarrier(float DeltaSeconds, bool bAtEdge)
 {
 	if (bAtEdge && BarrierTime < 0.f && bSimActive && !bAutoPatrol && !bPreview && Speed > 1.f)

@@ -20,6 +20,7 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 
@@ -32,8 +33,8 @@ namespace
 	constexpr float LowGap = Dp(40.f);          // below a panel that has the bottom of the screen to itself, so it stands clear of the edge
 	constexpr float BarInset = Dp(5.f);
 	constexpr float ToolsLift = Dp(80.f);       // bottom edge of the open Tools menu
-	constexpr float ToolCell = Dp(56.f);        // height of one tool in it, with the gap to the next
-	constexpr float ToolHalf = Dp(25.f);        // half of the round glass in that cell
+	constexpr float ToolCell = Dp(60.f);        // height of one tool in it, with the gap to the next
+	constexpr float ToolHalf = Dp(27.f);        // half of the round glass in that cell
 	constexpr int32 SkinTool = 1;               // place of the Skin button in the menu
 	constexpr float CardRadius = Dp(22.f);
 	constexpr float CardSeed = Dp(10.f);        // size of the drop the card grows from, about the size of a pin
@@ -259,7 +260,7 @@ UWidget* UTldmARScreen::MakeTool(const FString& Icon, const FString& Label, cons
 	UImage* IconImage = nullptr;
 	UTextBlock* Text = nullptr;
 	// White, and tinted by state, so it can change without being rebuilt.
-	UButton* Button = MakeButton(MakeStackedLabel(Icon, Label, 12.f, Dp(bInMenu ? 22.f : 20.f), Color, &IconImage, &Text),
+	UButton* Button = MakeButton(MakeStackedLabel(Icon, Label, bInMenu ? 11.5f : 12.f, Dp(20.f), Color, &IconImage, &Text),
 		TldmColors::White(), Radius, FMargin(0.f), MoveTemp(OnClick));
 	// In the menu one layer draws the glass of all tools, so they can flow out of the Tools button (see TickTools).
 	UWidget* Glass = bInMenu && ToolsGlass.IsValid() ? nullptr : MakeLiquidGlass(Button, Radius, FMargin(0.f), ETldmGlassKind::Control, true);
@@ -1499,6 +1500,8 @@ void UTldmARScreen::TickTools(float DeltaTime)
 	ToolsAge += DeltaTime;
 	const FVector2D Home = FindToolsHome();
 	const int32 Count = ToolDrops.Num();
+	const bool bPicker = !bToolsShown && !ToolsButton->IsVisible(); // the skin picker takes this place: all leave at once
+	const float Fade = bPicker ? FMath::Clamp(1.f - ToolsAge / 0.12f, 0.f, 1.f) : 1.f;
 	float Loose = 0.f; // 0: all drops at rest, 1: at least one is on its way
 	bool bAllHome = true;
 	bool bTouched = false;
@@ -1510,7 +1513,7 @@ void UTldmARScreen::TickTools(float DeltaTime)
 		UWidget* Holder = Drop.Holder.Get();
 		const FVector2D Rest = FindToolRest(i);
 		// The one with the longest way leads and pulls the others along. On the way back the nearest goes first.
-		if (ToolsAge >= (bToolsShown ? i : Count - 1 - i) * 0.03f)
+		if (bPicker || ToolsAge >= (bToolsShown ? i : Count - 1 - i) * 0.03f)
 		{
 			const FVector2D Goal = bToolsShown ? Rest : Home;
 			Drop.X.Target = static_cast<float>(Goal.X);
@@ -1532,7 +1535,7 @@ void UTldmARScreen::TickTools(float DeltaTime)
 			Transform.Translation = At - Rest;
 			Transform.Scale = FVector2D(Drop.Size.Value, Drop.Size.Value);
 			Holder->SetRenderTransform(Transform);
-			Holder->SetRenderOpacity(Drop.bGone ? 0.f : FMath::Clamp((0.8f - Away) / 0.6f, 0.f, 1.f));
+			Holder->SetRenderOpacity(Drop.bGone ? 0.f : FMath::Clamp((0.8f - Away) / 0.6f, 0.f, 1.f) * (bPicker ? FMath::Max(2.f * Fade - 1.f, 0.f) : 1.f));
 		}
 		if (Drop.bGone)
 		{
@@ -1567,8 +1570,8 @@ void UTldmARScreen::TickTools(float DeltaTime)
 		return;
 	}
 	// On the way they hang together by necks, which thin out and break as the drops come to rest.
-	Piece->BlobSoft = Dp(34.f) * Loose;
-	Piece->Drop = FVector4(Home.X, Home.Y, LevelBarHeight * 0.48f * Loose, Dp(38.f) * Loose);
+	Piece->BlobSoft = Dp(52.f) * Loose;
+	Piece->Drop = FVector4(Home.X, Home.Y, bPicker ? 0.f : LevelBarHeight * 0.48f * Loose, Dp(38.f) * Loose);
 	const FVector2D Middle = Around.GetCenter();
 	const FVector2D Half = Around.GetExtent();
 	Piece->Shape = FVector4(Middle.X, Middle.Y, Half.X, Half.Y);
@@ -1578,7 +1581,7 @@ void UTldmARScreen::TickTools(float DeltaTime)
 		Piece->Touch = FingerAt;
 	}
 	// The drops end behind the Tools button. While that is hidden (skin picker), they fade instead.
-	Glass->SetRenderOpacity(bToolsShown || ToolsButton->IsVisible() ? 1.f : FMath::Clamp(1.f - ToolsAge / 0.18f, 0.f, 1.f));
+	Glass->SetRenderOpacity(Fade);
 }
 
 void UTldmARScreen::SetMorphOpen(FMorph& Morph, bool bOpen)
@@ -1969,26 +1972,30 @@ void UTldmARScreen::UpdateSimulation(float DeltaTime)
 
 void UTldmARScreen::AddBarrierGlow(UCanvasPanel* Root)
 {
-	constexpr int32 Strips = 12;
-	constexpr float StripWidth = Dp(3.f);
+	constexpr int32 Steps = 64;
+	constexpr float Depth = Dp(40.f);
+	const FColor Red = TldmColors::Barrier().ToFColor(true);
 	const FAnchors Sides[] = { FAnchors(0.f, 0.f, 0.f, 1.f), FAnchors(1.f, 0.f, 1.f, 1.f), FAnchors(0.f, 0.f, 1.f, 0.f), FAnchors(0.f, 1.f, 1.f, 1.f) };
 	for (int32 Side = 0; Side < 4; ++Side)
 	{
 		const bool bUpright = Side < 2;
 		const bool bFromEnd = Side == 1 || Side == 3;
-		UHorizontalBox* Row = bUpright ? MakeHBox() : nullptr;
-		UVerticalBox* Column = bUpright ? nullptr : MakeVBox();
-		for (int32 i = 0; i < Strips; ++i)
+		// Strongest at the edge of the screen, and fading softly inwards. A picture, because strips of colour show as bands.
+		TArray64<uint8> Pixels;
+		for (int32 i = 0; i < Steps; ++i)
 		{
-			// Strongest at the edge of the screen, and fading softly inwards.
-			const float Share = 1.f - static_cast<float>(bFromEnd ? Strips - 1 - i : i) / Strips;
-			UWidget* Strip = MakeBox(TldmColors::Barrier().CopyWithNewOpacity(0.7f * Share * Share), 0.f, FMargin(0.f));
-			if (bUpright) { AddH(Row, MakeSizeBox(Strip, StripWidth, 0.f), FMargin(0.f), false, VAlign_Fill); }
-			else { AddV(Column, MakeSizeBox(Strip, 0.f, StripWidth)); }
+			const float Share = 1.f - static_cast<float>(bFromEnd ? Steps - 1 - i : i) / (Steps - 1);
+			Pixels.Append({ Red.B, Red.G, Red.R, static_cast<uint8>(FMath::RoundToInt(255.f * 0.75f * Share * Share)) });
 		}
-		UWidget* Glow = bUpright ? static_cast<UWidget*>(Row) : static_cast<UWidget*>(Column);
+		UTexture2D* Fade = UTexture2D::CreateTransient(bUpright ? Steps : 1, bUpright ? 1 : Steps, PF_B8G8R8A8, NAME_None, Pixels);
+		Fade->SRGB = true;
+		Fade->AddressX = TA_Clamp;
+		Fade->AddressY = TA_Clamp;
+		Fade->Filter = TF_Bilinear;
+		Fade->UpdateResource();
+		UImage* Glow = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+		Glow->SetBrushFromTexture(Fade);
 		Glow->SetVisibility(ESlateVisibility::Collapsed);
-		const float Depth = Strips * StripWidth;
 		AddToCanvas(Root, Glow, Sides[Side], bUpright ? FMargin(0.f, 0.f, Depth, 0.f) : FMargin(0.f, 0.f, 0.f, Depth),
 			FVector2D(Side == 1 ? 1.f : 0.f, Side == 3 ? 1.f : 0.f));
 		BarrierGlows.Add(Glow);

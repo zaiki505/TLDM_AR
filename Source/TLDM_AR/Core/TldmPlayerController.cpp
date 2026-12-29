@@ -733,43 +733,63 @@ void ATldmPlayerController::TickFollow(float DeltaTime, float TanX, float TanY)
 	// A visitor who pinches the model larger than normal wants to see it closer, so the camera then stays where it is.
 	const float Zoom = bDriving ? 1.f : FMath::Max(1.f, PlacedExhibit->GetUserScale());
 
-	float Back = 0.f;
-	float RightMost = -MAX_flt;
-	float LeftMost = MAX_flt;
-	for (const FVector& Point : Points)
+	// How far back and aside the camera must stand to hold all points.
+	auto Fit = [&](float& OutBack, float& OutAside)
 	{
-		const FVector P = Camera.InverseTransformPositionNoScale(ToWorld.TransformPosition(Point) / Zoom); // X ahead, Y right, Z up
-		const float Ahead = static_cast<float>(P.X);
-		const float Side = static_cast<float>(P.Y);
-		const float Height = static_cast<float>(P.Z);
-		RightMost = FMath::Max(RightMost, Side - HalfWidth * Ahead);
-		LeftMost = FMath::Min(LeftMost, Side + HalfWidth * Ahead);
+		OutBack = 0.f;
+		OutAside = 0.f;
+		float RightMost = -MAX_flt;
+		float LeftMost = MAX_flt;
+		for (const FVector& Point : Points)
+		{
+			const FVector P = Camera.InverseTransformPositionNoScale(ToWorld.TransformPosition(Point) / Zoom); // X ahead, Y right, Z up
+			const float Ahead = static_cast<float>(P.X);
+			const float Side = static_cast<float>(P.Y);
+			const float Height = static_cast<float>(P.Z);
+			RightMost = FMath::Max(RightMost, Side - HalfWidth * Ahead);
+			LeftMost = FMath::Min(LeftMost, Side + HalfWidth * Ahead);
+			if (bDriving)
+			{
+				const float TopGain = ClearTop * Along - Upward;
+				if (TopGain > 0.02f)
+				{
+					OutBack = FMath::Max(OutBack, (Height - ClearTop * Ahead) / TopGain);
+				}
+				OutBack = FMath::Max(OutBack, (-Height - ClearBottom * Ahead) / FMath::Max(ClearBottom * Along + Upward, 0.02f));
+			}
+			else
+			{
+				// The scene turns around the start point, so the camera stays in line with it and only moves back.
+				OutBack = FMath::Max(OutBack, (FMath::Abs(Side) - HalfWidth * Ahead) / (HalfWidth * Along));
+			}
+		}
 		if (bDriving)
 		{
-			const float TopGain = ClearTop * Along - Upward;
-			if (TopGain > 0.02f)
-			{
-				Back = FMath::Max(Back, (Height - ClearTop * Ahead) / TopGain);
-			}
-			Back = FMath::Max(Back, (-Height - ClearBottom * Ahead) / FMath::Max(ClearBottom * Along + Upward, 0.02f));
+			// Far enough back for the width of the vehicle, then only as far aside as it takes to hold both ends of it.
+			OutBack = FMath::Max(OutBack, 0.5f * (RightMost - LeftMost) / (HalfWidth * Along));
+			const float Reach = HalfWidth * Along * FMath::Max(FMath::Min(OutBack, MaxCameraPullBack), CameraPullBack);
+			const float From = RightMost - Reach;
+			const float To = LeftMost + Reach;
+			OutAside = From > To ? 0.5f * (From + To) : FMath::Clamp(0.f, From, To);
 		}
-		else
-		{
-			// The scene turns around the start point, so the camera stays in line with it and only moves back.
-			Back = FMath::Max(Back, (FMath::Abs(Side) - HalfWidth * Ahead) / (HalfWidth * Along));
-		}
-	}
+		OutBack = FMath::Min(OutBack, MaxCameraPullBack);
+	};
+	float Back = 0.f;
 	float Aside = 0.f;
+	Fit(Back, Aside);
 	if (bDriving)
 	{
-		// Far enough back for the width of the vehicle, then only as far aside as it takes to hold both ends of it.
-		Back = FMath::Max(Back, 0.5f * (RightMost - LeftMost) / (HalfWidth * Along));
-		const float Reach = HalfWidth * Along * FMath::Max(FMath::Min(Back, MaxCameraPullBack), CameraPullBack);
-		const float From = RightMost - Reach;
-		const float To = LeftMost + Reach;
-		Aside = From > To ? 0.5f * (From + To) : FMath::Clamp(0.f, From, To);
+		// At the edge of the driving area it makes room for the fence for a moment.
+		const float Room = PlacedExhibit->AddBarrierPoints(Points);
+		if (Room > 0.f)
+		{
+			float FenceBack = 0.f;
+			float FenceAside = 0.f;
+			Fit(FenceBack, FenceAside);
+			Back = FMath::Lerp(Back, FenceBack, Room);
+			Aside = FMath::Lerp(Aside, FenceAside, Room);
+		}
 	}
-	Back = FMath::Min(Back, MaxCameraPullBack);
 	FollowBack = bFollowSettled ? FMath::FInterpTo(FollowBack, Back, DeltaTime, FollowEase) : Back;
 	FollowSide = bFollowSettled ? FMath::FInterpTo(FollowSide, Aside, DeltaTime, FollowEase) : Aside;
 	bFollowSettled = true;
@@ -1400,7 +1420,7 @@ void ATldmPlayerController::TurnModel(float YawDegrees)
 		int32 SizeY = 0;
 		GetViewportSize(SizeX, SizeY);
 		FVector2D At;
-		return ProjectWorldLocationToScreen(PlacedExhibit->GetModelTransform().GetLocation(), At)
+		return ProjectWorldLocationToScreen(PlacedExhibit->GetVehicleLocation(), At)
 			&& At.X > 0.0 && At.Y > 0.0 && At.X < SizeX && At.Y < SizeY;
 	};
 	// Left and right only (Zaiki, 14 Dec): the model stays upright on its surface.

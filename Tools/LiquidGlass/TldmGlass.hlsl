@@ -36,12 +36,14 @@ struct FGlass
 		return L + min(max(Q.x, Q.y), 0.0) - R;
 	}
 	// Joins two shapes in one outline with a smooth neck. K is how far apart they still reach for each other.
-	void Join(inout float D, inout float2 N, float D2, float2 N2, float K)
+	// Necks: 0 lets shapes that lie on each other swell too, 1 fills only the gap between shapes that face each other.
+	void Join(inout float D, inout float2 N, float D2, float2 N2, float K, float Necks)
 	{
 		float H = max(K - abs(D - D2), 0.0) / K;
+		float Swell = lerp(1.0, saturate(1.0 - dot(N, N2)), Necks);
 		float Share = saturate(0.5 + 0.5 * (D - D2) / K);
 		N = normalize(lerp(N, N2, Share) + 1e-5);
-		D = min(D, D2) - H * H * K * 0.25;
+		D = min(D, D2) - H * H * K * 0.25 * Swell;
 	}
 	float Blobs(float2 P, float4 B[6], float K, out float2 N)
 	{
@@ -53,7 +55,7 @@ struct FGlass
 			{
 				float2 BN;
 				float BD = Box(P - B[i].xy, B[i].zw, min(B[i].z, B[i].w), BN);
-				Join(D, N, BD, BN, max(K, 0.01));
+				Join(D, N, BD, BN, max(K, 0.01), 1.0);
 			}
 		}
 		return D;
@@ -124,7 +126,7 @@ if (Drop.z > 0.5)
 {
 	// Two blobs in one outline, joined by a smooth neck.
 	float2 ToDrop = P - Drop.xy;
-	G.Join(D, N, length(ToDrop) - Drop.z, ToDrop / max(length(ToDrop), 1e-4), max(Drop.w, 0.01));
+	G.Join(D, N, length(ToDrop) - Drop.z, ToDrop / max(length(ToDrop), 1e-4), max(Drop.w, 0.01), Many ? 1.0 : 0.0);
 }
 
 float2 LN = float2(0.0, 1.0);

@@ -122,6 +122,8 @@ public:
 	int32 GetBarrierHits() const { return BarrierHits; }
 	/** The side of the screen on which that edge lies: 0 left, 1 right, 2 top, 3 bottom. */
 	int32 GetBarrierSide() const { return BarrierSide; }
+	/** Adds the nearest posts of the fence while it shows, in model space. Returns how much the virtual camera should make room for them, 0 to 1. */
+	float AddBarrierPoints(TArray<FVector>& OutPoints) const;
 
 	/**
 	 * Mission zoom: the largest scale, from the current scale down to 0.25, at which every model-space point
@@ -134,6 +136,8 @@ public:
 
 	/** The outermost points of the vehicle as it stands now, tilt and height included, in model space. */
 	void GetOutline(TArray<FVector>& OutPoints) const;
+	/** Where the vehicle is now. The model transform stays at its start point. */
+	FVector GetVehicleLocation() const { return SimRoot->GetComponentLocation(); }
 	/** Model space to world space, for the points above and for mission markers. */
 	FTransform GetModelTransform() const { return ModelPivot->GetComponentTransform(); }
 

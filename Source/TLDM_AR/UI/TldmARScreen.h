@@ -272,7 +272,7 @@ private:
 	TArray<FActionButton> ActionButtons;
 
 	UPROPERTY() TArray<TObjectPtr<UWidget>> BarrierGlows; // left, right, top, bottom
-	int32 BarrierHits = 0;
+	int32 BarrierHits = MAX_int32;                       // counted before this page opened: no cue for those
 	float BarrierAge = 100.f;
 	double BarrierTold = -100.0;                         // when the tip last explained it
 
