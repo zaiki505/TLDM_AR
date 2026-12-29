@@ -226,6 +226,10 @@ void UTldmNavBar::HandlePad(ETldmPadEvent Event, const FVector2D& Local, const F
 		{
 			PC->ShowScreen(Tabs[Under].Screen);
 		}
+		else if (PC && PC->GetCurrentScreen() == ETldmScreen::About && PC->GetAboutPage() != ETldmAboutPage::Main)
+		{
+			PC->OpenAboutPage(ETldmAboutPage::Main); // the tab in use leads back to its first page
+		}
 		break;
 	}
 	}
