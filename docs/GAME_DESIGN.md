@@ -26,7 +26,7 @@ Gold pins stand on stalks over the parts. Tapping a pin opens the interpretive c
 
 ## Level 2: Discover
 
-The pins are hidden, and a round starts when the visitor taps **Start**. Each round asks for every hotspot once, in a random order. The line at the top names one part, for example "Tap the Radar Mast". The visitor turns the model as needed and taps that part from memory. The nearest part within 16 % of the screen width counts as the tap.
+The pins are hidden, and a round starts when the visitor taps **Start**. Each round asks for every hotspot once, in a random order. A large prompt names one part and says what to do, for example "Find the Radar Mast. Tap it on the ship". It comes in just above the vehicle, then settles below the top line, where it also shows the tip after a miss. The visitor turns the model as needed and taps that part from memory. The nearest part within 16 % of the screen width counts as the tap.
 
 - Found on the first tap: +50 points (`findPoints` in the quiz, default 50). The part animation plays and the card opens with the part's question.
 - A wrong tap costs nothing. A ring marks it, and a line names the part that was tapped and gives a tip. The first tip gives the general area (towards the bow or nose, the middle, the stern or tail, or high up). The second tip gives the direction from the tapped part. After the third miss the gold pin of the right part appears. A find after a miss earns no find points but the question still counts in full.

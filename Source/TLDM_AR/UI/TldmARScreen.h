@@ -20,10 +20,12 @@ class UVerticalBox;
  * AR page. The model comes first: controls are small, sit at the edges, and only those for the moment show.
  *
  *   Top line     Back, what to do now with its progress, and the points. In a mission: step, speed, time and Stop.
- *   Tip          one line below it, after a miss or for a short message
+ *   Prompt       Discover only: which part to find and what to do, with the tip after a miss. Comes in large, then settles.
+ *   Tip          one line below, for a short message
  *   Pins         gold pins on stalks (UTldmPinLayer), behind all controls
  *   Card         a part's text (Explore) or its question (Discover). Grows out of the pin.
- *   Sheet        one panel at the bottom for everything else: placing, start and end of a round or mission, skins, drift
+ *   Sheet        one panel at the bottom for everything else: placing, start and end of a round or mission, drift
+ *   Skins        grows out of the tools, or out of the Tools button
  *   Command      throttle (left thumb), the vehicle's actions, helm (right thumb)
  *   Bottom       level switch, and one Tools button that opens Camera, Skin, Reset and the vehicle's actions
  *
@@ -74,6 +76,30 @@ private:
 		ETldmAction Action = ETldmAction::Rotor;
 	};
 
+	/**
+	 * A panel whose glass is liquid: it grows out of its home (a pin, the Tools button) and runs back into it.
+	 * While a finger holds the panel, glass and content stretch along with it. All places are measured from the middle of the page.
+	 */
+	struct FMorph
+	{
+		TWeakObjectPtr<UWidget> Glass;     // full-page layer that draws the glass; null when frosted
+		TWeakObjectPtr<UWidget> Panel;     // the words and buttons
+		float HomeHalf = 0.f;              // half size at home
+		float DropShare = 1.2f;            // size of the second drop, which stays at home and is taken in, as a share of HomeHalf
+		float DropSeconds = 0.24f;
+		FTldmGlassSpring X, Y, HalfX, HalfY;
+		FVector2D Home = FVector2D::ZeroVector;
+		FVector2D Rest = FVector2D::ZeroVector;      // where the open panel lies
+		FVector2D RestHalf = FVector2D::ZeroVector;
+		FTldmGlassSpring ScaleX, ScaleY, PullX, PullY;
+		FVector2D Press = FVector2D::ZeroVector;
+		FVector2D Shift = FVector2D::ZeroVector;     // how far the content is drawn from its place in the layout
+		float Age = 0.f;                   // seconds since it started to open or close
+		bool bOpen = false;
+		bool bHeld = false;
+		bool bTookOver = false;            // it started as another panel, so it must not fade in
+	};
+
 	// ---- What belongs on the screen now ----
 	ESheet GetSheet() const;
 	bool IsRunning() const;
@@ -85,7 +111,10 @@ private:
 	void BuildCommand(UCanvasPanel* Canvas);
 	void BuildModeSwitch(UCanvasPanel* Canvas);
 	void RefreshTop(ESheet Sheet);
+	/** Discover: "Find the radar", what to do, and the tip after a miss. */
+	void RefreshPrompt(ESheet Sheet, float DeltaTime);
 	void RefreshTip();
+	void RefreshSkins(ESheet Sheet);
 	void RefreshSheet(ESheet Sheet);
 	void RefreshFoot(ESheet Sheet);
 	void RebuildTools();
@@ -114,9 +143,15 @@ private:
 	// ---- Movement ----
 	void HandleModePad(ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size);
 	void TickModeSwitch(float DeltaTime);
-	/** The card grows out of its pin like a drop, and runs back into it when it closes. */
-	void SetCardOpen(bool bOpen);
-	void TickCard(float DeltaTime);
+	/** Full-page glass layer for a panel, behind all controls. */
+	UWidget* AddMorphGlass(UCanvasPanel* Root, FMorph& Morph, float Radius);
+	void SetMorphOpen(FMorph& Morph, bool bOpen);
+	void TickMorph(FMorph& Morph, float DeltaTime);
+	void TickFinger();
+	/** Top edge of an open panel at rest, on this page. */
+	float GetMorphTop(const FMorph& Morph) const;
+	/** Middle of the Tools button, from the middle of the page. Keeps the last known one while the button is hidden. */
+	FVector2D FindToolsHome();
 	/** Pin position on this page, from the middle of the screen. Keeps the last known one if the pin is gone. */
 	FVector2D FindCardPin();
 	void TickPins(ESheet Sheet);
@@ -135,6 +170,13 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> HudStep;
 	UPROPERTY() TObjectPtr<UTextBlock> HudStats;
 	UPROPERTY() TObjectPtr<UTextBlock> HudTime;
+	UPROPERTY() TObjectPtr<UWidget> Prompt;
+	UPROPERTY() TObjectPtr<UTextBlock> PromptTitle;
+	UPROPERTY() TObjectPtr<UTextBlock> PromptText;
+	int32 PromptStep = INDEX_NONE;                       // part of the round that has been announced
+	float PromptAge = 0.f;
+	bool bPromptSettled = true;
+	UPROPERTY() TObjectPtr<UWidget> TipStack;            // prompt and tip, one below the other
 	UPROPERTY() TObjectPtr<UWidget> TipBox;
 	UPROPERTY() TObjectPtr<UCanvasPanelSlot> TipSlot;
 	UPROPERTY() TObjectPtr<UTextBlock> TipText;
@@ -152,11 +194,9 @@ private:
 	UPROPERTY() TObjectPtr<UCanvasPanelSlot> CardSlot;
 	UPROPERTY() TObjectPtr<UVerticalBox> CardBody;
 	UPROPERTY() TObjectPtr<UWidget> CardGlass;           // full-screen layer that draws the card's glass; null when frosted
-	FTldmGlassSpring CardX, CardY, CardHalfX, CardHalfY;
+	FMorph CardMorph;
 	FVector2D CardPin = FVector2D::ZeroVector;
 	int32 CardHotspot = INDEX_NONE;
-	float CardAge = 0.f;                                 // seconds since it started to open or close
-	bool bCardOpen = false;
 	int32 QuizChoice = INDEX_NONE;                       // INDEX_NONE while the question is open
 	bool bQuizCorrect = false;
 	int32 QuizAward = 0;
@@ -181,7 +221,17 @@ private:
 	FTldmGlassLens ModeLens;
 	UPROPERTY() TObjectPtr<UOverlay> ToolsButton;
 	UPROPERTY() TObjectPtr<UOverlay> ToolsColumn;
+	FMorph ToolsMorph;
+	FVector2D ToolsHome = FVector2D::ZeroVector;
+	UPROPERTY() TObjectPtr<UOverlay> SkinsPanel;
+	FMorph SkinsMorph;
+	FString SkinsKey;
 	UPROPERTY() TObjectPtr<UWidget> SkipButton;
+
+	// The finger, for panels that stretch with it
+	FVector2D FingerAt = FVector2D::ZeroVector;
+	bool bFingerDown = false;
+	bool bFingerNew = false;                             // it went down in this frame
 
 	TArray<FActionButton> ActionButtons;
 

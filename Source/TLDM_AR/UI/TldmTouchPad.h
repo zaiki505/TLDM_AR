@@ -15,6 +15,7 @@ enum class ETldmPadEvent : uint8
 /**
  * Invisible drag surface placed on top of a visual in a UOverlay.
  * Reports pointer position in local space, for both mouse (editor) and touch (phone).
+ * Follows one finger at a time.
  * Used by the turntable, the throttle lever and the helm wheel.
  */
 UCLASS()
@@ -44,6 +45,7 @@ private:
 	void Emit(ETldmPadEvent Type, const FGeometry& Geometry, const FPointerEvent& Event);
 
 	bool bPressed = false;
+	int32 Pointer = INDEX_NONE;   // the finger that went down first; the others do not count
 	FVector2D LastLocal = FVector2D::ZeroVector;
 	FVector2D LastSize = FVector2D(1.f, 1.f);
 };

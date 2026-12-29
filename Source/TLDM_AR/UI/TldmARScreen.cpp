@@ -20,6 +20,8 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 
 namespace
 {
@@ -27,6 +29,7 @@ namespace
 	constexpr float LevelBarHeight = Dp(58.f);       // level switch and Tools button
 	constexpr float BarBottom = Dp(14.f);
 	constexpr float AboveBar = Dp(84.f);        // bottom edge of a panel that stands above the level switch
+	constexpr float LowGap = Dp(40.f);          // below a panel that has the bottom of the screen to itself, so it stands clear of the edge
 	constexpr float BarInset = Dp(5.f);
 	constexpr float CardRadius = Dp(22.f);
 	constexpr float CardSeed = Dp(10.f);        // size of the drop the card grows from, about the size of a pin
@@ -103,13 +106,17 @@ void UTldmARScreen::BuildUI(UCanvasPanel* Root)
 
 	if (TldmGlass::CanBend())
 	{
-		CardGlass = MakeLiquidGlass(nullptr, CardRadius, FMargin(0.f), ETldmGlassKind::Panel, true);
-		if (FTldmGlassPiece* Piece = FindGlass(CardGlass))
-		{
-			Piece->bFreeShape = true;
-		}
-		CardGlass->SetVisibility(ESlateVisibility::Collapsed);
-		AddToCanvas(Root, CardGlass, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+		CardGlass = AddMorphGlass(Root, CardMorph, CardRadius);
+		AddMorphGlass(Root, ToolsMorph, LevelBarHeight * 0.5f);
+		AddMorphGlass(Root, SkinsMorph, CardRadius);
+	}
+	CardMorph.HomeHalf = CardSeed;
+	for (FMorph* Morph : { &ToolsMorph, &SkinsMorph })
+	{
+		// The second drop is the size of the button, so the menu hangs on to it by a neck before it comes loose.
+		Morph->HomeHalf = LevelBarHeight * 0.5f;
+		Morph->DropShare = 0.96f;
+		Morph->DropSeconds = 0.34f;
 	}
 
 	USafeZone* Safe = WidgetTree->ConstructWidget<USafeZone>(USafeZone::StaticClass());
@@ -134,7 +141,8 @@ void UTldmARScreen::BuildUI(UCanvasPanel* Root)
 	// The card's words. Their glass is drawn by CardGlass, which can reach from the pin to the card.
 	CardBody = MakeVBox();
 	Card = CardGlass ? MakeBox(TldmColors::Clear(), 0.f, FMargin(Dp(16.f)), CardBody) : MakeGlass(CardBody, CardRadius, FMargin(Dp(16.f)), true);
-	Card->SetVisibility(ESlateVisibility::Collapsed); // shown by SetCardOpen
+	Card->SetVisibility(ESlateVisibility::Collapsed); // shown by SetMorphOpen
+	CardMorph.Panel = Card;
 	CardSlot = AddToCanvas(Canvas, Card, Bottom, FMargin(ScreenEdge, -AboveBar, ScreenEdge, 0.f), FVector2D(0.f, 1.f), true);
 
 	SheetArea = AddArea(Bottom, FMargin(ScreenEdge, -ScreenEdge, ScreenEdge, 0.f), FVector2D(0.f, 1.f));
@@ -144,6 +152,10 @@ void UTldmARScreen::BuildUI(UCanvasPanel* Root)
 	BuildModeSwitch(Canvas);
 	ToolsColumn = AddArea(Corner, FMargin(-ScreenEdge, -Dp(80.f), 0.f, 0.f), FVector2D(1.f, 1.f));
 	ToolsColumn->SetVisibility(ESlateVisibility::Collapsed);
+	ToolsMorph.Panel = ToolsColumn;
+	SkinsPanel = AddArea(Bottom, FMargin(ScreenEdge, -LowGap, ScreenEdge, 0.f), FVector2D(0.f, 1.f));
+	SkinsPanel->SetVisibility(ESlateVisibility::Collapsed);
+	SkinsMorph.Panel = SkinsPanel;
 	ToolsButton = AddArea(Corner, FMargin(-ScreenEdge, -BarBottom, 0.f, 0.f), FVector2D(1.f, 1.f));
 
 	UButton* Skip = MakeButton(MakeLabel(FString(), TEXT("Skip"), 15.f, TldmColors::White()), TldmColors::Clear(), 999.f, FMargin(0.f),
@@ -157,7 +169,21 @@ void UTldmARScreen::BuildUI(UCanvasPanel* Root)
 	TipText = MakeText(FString(), 15.f, TldmColors::White(), ETldmFont::TextBold);
 	TipBox = MakeLiquidGlass(TipText, Dp(19.f), FMargin(Dp(14.f), Dp(9.f)), ETldmGlassKind::Panel, true);
 	TipBox->SetVisibility(ESlateVisibility::Collapsed); // shown by RefreshTip
-	TipSlot = AddToCanvas(Canvas, TipBox, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(ScreenEdge, Dp(56.f), ScreenEdge, 0.f), FVector2D::ZeroVector, true);
+
+	PromptTitle = MakeText(FString(), 25.f, TldmColors::White(), ETldmFont::Title, true, ETextJustify::Center);
+	PromptText = MakeText(FString(), 16.f, TldmColors::White(), ETldmFont::TextBold, true, ETextJustify::Center);
+	UVerticalBox* PromptWords = MakeVBox();
+	AddV(PromptWords, PromptTitle);
+	AddV(PromptWords, PromptText, FMargin(0.f, Dp(1.f), 0.f, 0.f));
+	Prompt = MakeLiquidGlass(PromptWords, CardRadius, FMargin(Dp(16.f), Dp(9.f), Dp(16.f), Dp(11.f)), ETldmGlassKind::Panel, true);
+	Prompt->SetVisibility(ESlateVisibility::Collapsed); // shown by RefreshPrompt
+
+	UVerticalBox* Messages = MakeVBox();
+	Messages->SetVisibility(ESlateVisibility::HitTestInvisible); // the visitor may tap a part right through them
+	AddV(Messages, Prompt, FMargin(0.f, 0.f, 0.f, Dp(8.f)));
+	AddV(Messages, TipBox);
+	TipStack = Messages;
+	TipSlot = AddToCanvas(Canvas, Messages, FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(ScreenEdge, Dp(58.f), ScreenEdge, 0.f), FVector2D::ZeroVector, true);
 
 	LastMode = PC ? PC->GetMode() : ETldmARMode::Explore;
 	OnModeChanged();
@@ -549,6 +575,13 @@ void UTldmARScreen::SetToolsOpen(bool bOpen)
 		PC->ClearHotspot(); // the tools and the card would cover each other
 	}
 	RebuildTools();
+	// The button answers with the same bounce as every other one, although it has just been replaced.
+	if (UPanelWidget* Holder = Cast<UPanelWidget>(ToolsButton->GetChildAt(0)))
+	{
+		SetSpringFeel(Holder, 420.f, 16.f);
+		SnapSpring(Holder, FVector2D(1.12f, 1.12f), FVector2D::ZeroVector);
+		SetSpringTarget(Holder, FVector2D(1.f, 1.f));
+	}
 }
 
 void UTldmARScreen::RebuildTools()
@@ -589,7 +622,8 @@ void UTldmARScreen::RebuildTools()
 			}
 		}
 	}
-	AddToOverlay(ToolsColumn, MakeLiquidGlass(Column, LevelBarHeight * 0.5f, FMargin(BarInset), ETldmGlassKind::Panel, true), HAlign_Fill, VAlign_Fill);
+	AddToOverlay(ToolsColumn, ToolsMorph.Glass.IsValid() ? MakeBox(TldmColors::Clear(), 0.f, FMargin(BarInset), Column)
+		: MakeLiquidGlass(Column, LevelBarHeight * 0.5f, FMargin(BarInset), ETldmGlassKind::Panel, true), HAlign_Fill, VAlign_Fill);
 }
 
 bool UTldmARScreen::CloseTopPanel()
@@ -745,7 +779,8 @@ void UTldmARScreen::RefreshTop(ESheet Sheet)
 			Task = TEXT("Discover");
 			if (Exhibit->Hotspots.IsValidIndex(Target))
 			{
-				Task = bFinding ? FString::Printf(TEXT("Tap the %s"), *Exhibit->Hotspots[Target].Title) : Exhibit->Hotspots[Target].Title;
+				// While finding, the prompt below names the part, so this line only counts.
+				Task = bFinding ? FString::Printf(TEXT("Part %d of %d"), PC->GetDiscoverStep() + 1, PC->GetDiscoverCount()) : Exhibit->Hotspots[Target].Title;
 			}
 			if (PC->GetDiscoverStage() != ETldmDiscoverStage::Idle)
 			{
@@ -843,14 +878,67 @@ void UTldmARScreen::RefreshTop(ESheet Sheet)
 	AddToOverlay(TopArea, Bar, HAlign_Fill, VAlign_Top);
 }
 
+void UTldmARScreen::RefreshPrompt(ESheet Sheet, float DeltaTime)
+{
+	const ATldmPlayerController* PC = GetAppController();
+	const FTldmExhibit* Exhibit = PC->GetSelectedExhibit();
+	const bool bFinding = PC->GetMode() == ETldmARMode::Discover && PC->GetDiscoverStage() == ETldmDiscoverStage::Finding;
+	const int32 Target = PC->GetDiscoverTarget();
+	if (!bFinding)
+	{
+		PromptStep = INDEX_NONE;
+	}
+	const bool bShow = bFinding && Sheet == ESheet::None && !bToolsOpen && PC->HasPlacedExhibit() && Exhibit && Exhibit->Hotspots.IsValidIndex(Target);
+	ShowPanel(Prompt, bShow, ESlateVisibility::HitTestInvisible);
+	if (!bShow)
+	{
+		return;
+	}
+
+	const FString Tip = PC->GetDiscoverTip();
+	const FString Text = Tip.IsEmpty() ? FString::Printf(TEXT("Tap it on the %s"), Exhibit->GetWord()) : Tip;
+	const FVector2D Full(1.f, 1.f);
+	PromptAge += DeltaTime;
+	if (PC->GetDiscoverStep() != PromptStep)
+	{
+		// A new part: the prompt comes in lower and larger, right above the vehicle, and moves up once it has been read.
+		PromptStep = PC->GetDiscoverStep();
+		PromptAge = 0.f;
+		bPromptSettled = false;
+		PromptTitle->SetText(FText::FromString(FString::Printf(TEXT("Find the %s"), *Exhibit->Hotspots[Target].Title)));
+		PromptText->SetText(FText::FromString(Text));
+		const FVector2D Low(0.f, Dp(96.f));
+		SetSpringFeel(Prompt, 322.f, 20.f);
+		SnapSpring(Prompt, FVector2D(0.7f, 0.7f), Low);
+		SetSpringTarget(Prompt, FVector2D(1.06f, 1.06f), Low);
+		return;
+	}
+	const bool bNewTip = !PromptText->GetText().ToString().Equals(Text);
+	if (bNewTip)
+	{
+		PromptText->SetText(FText::FromString(Text));
+	}
+	if (!bPromptSettled && (bNewTip || PromptAge > 1.6f))
+	{
+		bPromptSettled = true;
+		SetSpringFeel(Prompt, 160.f, 19.f);
+		SetSpringTarget(Prompt, Full);
+	}
+	else if (bNewTip || PromptAge > 9.f)
+	{
+		// A tip, or a visitor who has not found anything for a while: a small bounce draws the eye back.
+		PromptAge = 0.f;
+		SetSpringFeel(Prompt, 420.f, 16.f);
+		SetSpringTarget(Prompt, Full);
+		KickSpring(Prompt, FVector2D(0.9f, 0.9f));
+	}
+}
+
 void UTldmARScreen::RefreshTip()
 {
 	ATldmPlayerController* PC = GetAppController();
 	FString Tip;
-	if (!PC->GetActiveToast(Tip) && PC->GetMode() == ETldmARMode::Discover && PC->GetDiscoverStage() == ETldmDiscoverStage::Finding)
-	{
-		Tip = PC->GetDiscoverTip();
-	}
+	PC->GetActiveToast(Tip);
 	TipSlot->SetOffsets(FMargin(ScreenEdge, Dp(IsRunning() ? 100.f : 58.f), ScreenEdge, 0.f));
 	if (Tip != LastTip)
 	{
@@ -867,7 +955,7 @@ void UTldmARScreen::RefreshFoot(ESheet Sheet)
 	const bool bRunning = IsRunning();
 	ShowPanel(ModeStack, bFoot, ESlateVisibility::SelfHitTestInvisible);
 	ShowPanel(ToolsButton, bFoot, ESlateVisibility::SelfHitTestInvisible);
-	ShowPanel(ToolsColumn, bFoot && bToolsOpen, ESlateVisibility::SelfHitTestInvisible);
+	SetMorphOpen(ToolsMorph, bFoot && bToolsOpen);
 	ShowPanel(SkipButton, bFoot && !bToolsOpen && PC->GetMode() == ETldmARMode::Discover && PC->GetDiscoverStage() == ETldmDiscoverStage::Finding,
 		ESlateVisibility::SelfHitTestInvisible);
 
@@ -879,8 +967,8 @@ void UTldmARScreen::RefreshFoot(ESheet Sheet)
 		bHelmHeld = false;
 	}
 
-	CardSlot->SetOffsets(FMargin(ScreenEdge, -(PC->GetMode() == ETldmARMode::Discover ? ScreenEdge : AboveBar), ScreenEdge, 0.f));
-	SheetSlot->SetOffsets(FMargin(ScreenEdge, -(bFoot ? AboveBar : ScreenEdge), ScreenEdge, 0.f));
+	CardSlot->SetOffsets(FMargin(ScreenEdge, -(PC->GetMode() == ETldmARMode::Discover ? LowGap : AboveBar), ScreenEdge, 0.f));
+	SheetSlot->SetOffsets(FMargin(ScreenEdge, -(bFoot ? AboveBar : LowGap), ScreenEdge, 0.f));
 }
 
 // ---------------------------------------------------------------------------
@@ -941,8 +1029,42 @@ UWidget* UTldmARScreen::MakeSkinPicker()
 	return Body;
 }
 
+void UTldmARScreen::RefreshSkins(ESheet Sheet)
+{
+	const FTldmSkin* Skin = GetAppController()->GetSelectedSkin();
+	const FString Key = Skin ? Skin->Id : FString();
+	const bool bShow = Sheet == ESheet::Skins;
+	const bool bOpening = bShow && !SkinsMorph.bOpen;
+	if (bShow && (bOpening || Key != SkinsKey))
+	{
+		SkinsKey = Key;
+		SkinsPanel->ClearChildren();
+		UWidget* Picker = MakeSkinPicker();
+		AddToOverlay(SkinsPanel, SkinsMorph.Glass.IsValid() ? MakeBox(TldmColors::Clear(), 0.f, FMargin(Dp(16.f)), Picker)
+			: MakeLiquidGlass(Picker, CardRadius, FMargin(Dp(16.f)), ETldmGlassKind::Panel, true), HAlign_Fill, VAlign_Fill);
+	}
+	SetMorphOpen(SkinsMorph, bShow);
+
+	UWidget* ToolsGlass = ToolsMorph.Glass.Get();
+	if (bOpening && ToolsGlass && ToolsGlass->IsVisible())
+	{
+		// The menu itself becomes the skin picker: one piece of glass that changes its shape.
+		SkinsMorph.X = ToolsMorph.X;
+		SkinsMorph.Y = ToolsMorph.Y;
+		SkinsMorph.HalfX = ToolsMorph.HalfX;
+		SkinsMorph.HalfY = ToolsMorph.HalfY;
+		SkinsMorph.bTookOver = true;
+		ToolsGlass->SetVisibility(ESlateVisibility::Collapsed);
+		ToolsColumn->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
 void UTldmARScreen::RefreshSheet(ESheet Sheet)
 {
+	if (Sheet == ESheet::Skins)
+	{
+		Sheet = ESheet::None; // has a panel of its own, see RefreshSkins
+	}
 	ATldmPlayerController* PC = GetAppController();
 	const FTldmExhibit* Exhibit = PC ? PC->GetSelectedExhibit() : nullptr;
 	const UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr;
@@ -952,9 +1074,7 @@ void UTldmARScreen::RefreshSheet(ESheet Sheet)
 	}
 	const ATldmARManager* AR = PC->GetARManager();
 	const bool bLost = AR && AR->GetTracking() == ETldmTracking::Limited;
-	const FTldmSkin* Skin = PC->GetSelectedSkin();
-	const FString Key = FString::Printf(TEXT("%d|%d|%s"), static_cast<int32>(Sheet), Sheet == ESheet::Scan && bLost ? 1 : 0,
-		Sheet == ESheet::Skins && Skin ? *Skin->Id : TEXT(""));
+	const FString Key = FString::Printf(TEXT("%d|%d"), static_cast<int32>(Sheet), Sheet == ESheet::Scan && bLost ? 1 : 0);
 	if (Key == SheetKey)
 	{
 		return;
@@ -1021,10 +1141,6 @@ void UTldmARScreen::RefreshSheet(ESheet Sheet)
 		Say(FString::Printf(TEXT("The %s has drifted"), Word), TEXT("Place it again, or keep it where it is now."));
 		Act(MakePair(MakeSheetButton(TEXT("Place it again"), true, [PC]() { PC->AcceptDriftReset(); }),
 			MakeSheetButton(TEXT("Keep it here"), false, [PC]() { PC->DismissDriftPrompt(); })));
-		break;
-
-	case ESheet::Skins:
-		AddV(Body, MakeSkinPicker());
 		break;
 
 	case ESheet::ExploreDone:
@@ -1107,14 +1223,14 @@ void UTldmARScreen::ShowHotspot(int32 Index)
 	bSkinsOpen = false;
 	SetToolsOpen(false);
 	RebuildCard();
-	SetCardOpen(true);
+	SetMorphOpen(CardMorph, true);
 }
 
 void UTldmARScreen::HideHotspot()
 {
 	if (Card)
 	{
-		SetCardOpen(false);
+		SetMorphOpen(CardMorph, false);
 	}
 }
 
@@ -1228,102 +1344,248 @@ FVector2D UTldmARScreen::FindCardPin()
 	return CardPin;
 }
 
-void UTldmARScreen::SetCardOpen(bool bOpen)
+FVector2D UTldmARScreen::FindToolsHome()
 {
-	if (!CardGlass)
+	const FGeometry& Button = ToolsButton->GetCachedGeometry();
+	const FVector2D Size(Button.GetLocalSize());
+	if (ToolsButton->IsVisible() && Size.X > 1.0)
 	{
-		ShowPanel(Card, bOpen, ESlateVisibility::Visible);
-		return;
+		const FGeometry& Page = GetCachedGeometry();
+		ToolsHome = FVector2D(Page.AbsoluteToLocal(Button.LocalToAbsolute(Size * 0.5))) - FVector2D(Page.GetLocalSize()) * 0.5;
 	}
-	if (bOpen == bCardOpen)
-	{
-		return;
-	}
-	bCardOpen = bOpen;
-	CardAge = 0.f;
-	if (!bOpen)
-	{
-		Card->SetVisibility(ESlateVisibility::HitTestInvisible); // TickCard hides it when the drop is back in its pin
-		return;
-	}
-	if (!CardGlass->IsVisible())
-	{
-		// Fresh start at the pin. If it was still closing, it carries on from where it is.
-		const FVector2D Pin = FindCardPin();
-		CardX.Snap(static_cast<float>(Pin.X));
-		CardY.Snap(static_cast<float>(Pin.Y));
-		CardHalfX.Snap(CardSeed);
-		CardHalfY.Snap(CardSeed);
-		Card->SetRenderOpacity(0.f);
-	}
-	Card->SetVisibility(ESlateVisibility::Visible);
-	CardGlass->SetVisibility(ESlateVisibility::HitTestInvisible);
+	return ToolsHome;
 }
 
-void UTldmARScreen::TickCard(float DeltaTime)
+// ---------------------------------------------------------------------------
+// Liquid panels
+// ---------------------------------------------------------------------------
+
+UWidget* UTldmARScreen::AddMorphGlass(UCanvasPanel* Root, FMorph& Morph, float Radius)
 {
-	if (!CardGlass || !CardGlass->IsVisible())
+	UWidget* Glass = MakeLiquidGlass(nullptr, Radius, FMargin(0.f), ETldmGlassKind::Panel, true);
+	if (FTldmGlassPiece* Piece = FindGlass(Glass))
+	{
+		Piece->bFreeShape = true;
+	}
+	Glass->SetVisibility(ESlateVisibility::Collapsed);
+	AddToCanvas(Root, Glass, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+	Morph.Glass = Glass;
+	Morph.ScaleX.Snap(1.f);
+	Morph.ScaleY.Snap(1.f);
+	return Glass;
+}
+
+void UTldmARScreen::SetMorphOpen(FMorph& Morph, bool bOpen)
+{
+	UWidget* Glass = Morph.Glass.Get();
+	UWidget* Panel = Morph.Panel.Get();
+	if (!Panel)
 	{
 		return;
 	}
-	CardAge += DeltaTime;
-	const FVector2D Pin = FindCardPin();
+	if (!Glass)
+	{
+		Morph.bOpen = bOpen;
+		ShowPanel(Panel, bOpen, ESlateVisibility::Visible);
+		return;
+	}
+	if (bOpen == Morph.bOpen)
+	{
+		return;
+	}
+	Morph.bOpen = bOpen;
+	Morph.Age = 0.f;
+	Morph.bHeld = false;
+	Morph.bTookOver = false;
+	if (!bOpen)
+	{
+		if (Panel->IsVisible())
+		{
+			Panel->SetVisibility(ESlateVisibility::HitTestInvisible); // TickMorph hides it when the drop is back home
+		}
+		return;
+	}
+	if (!Glass->IsVisible())
+	{
+		// Fresh start at home. If it was still closing, it carries on from where it is.
+		Morph.Home = &Morph == &CardMorph ? FindCardPin() : FindToolsHome();
+		Morph.X.Snap(static_cast<float>(Morph.Home.X));
+		Morph.Y.Snap(static_cast<float>(Morph.Home.Y));
+		Morph.HalfX.Snap(Morph.HomeHalf);
+		Morph.HalfY.Snap(Morph.HomeHalf);
+		Morph.ScaleX.Snap(1.f);
+		Morph.ScaleY.Snap(1.f);
+		Morph.PullX.Snap(0.f);
+		Morph.PullY.Snap(0.f);
+		Morph.RestHalf = FVector2D::ZeroVector;
+		Panel->SetRenderOpacity(0.f);
+	}
+	Panel->SetVisibility(ESlateVisibility::Visible);
+	Glass->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+void UTldmARScreen::TickFinger()
+{
+	const bool bWasDown = bFingerDown;
+	bFingerDown = false;
+	const FSlateApplication& Slate = FSlateApplication::Get();
+	FVector2D Screen = FVector2D::ZeroVector;
+	if (const TSharedPtr<const FSlateUser> User = Slate.GetCursorUser())
+	{
+		for (int32 Finger = 0; Finger < 10 && !bFingerDown; ++Finger)
+		{
+			Screen = FVector2D(User->GetPointerPosition(Finger));
+			bFingerDown = !Screen.IsZero(); // zero: this finger is not down
+		}
+	}
+	if (!bFingerDown && Slate.GetPressedMouseButtons().Contains(EKeys::LeftMouseButton))
+	{
+		Screen = FVector2D(Slate.GetCursorPos());
+		bFingerDown = true;
+	}
+	bFingerNew = bFingerDown && !bWasDown;
+	if (bFingerDown)
+	{
+		const FGeometry& Page = GetCachedGeometry();
+		FingerAt = FVector2D(Page.AbsoluteToLocal(Screen)) - FVector2D(Page.GetLocalSize()) * 0.5;
+	}
+}
+
+float UTldmARScreen::GetMorphTop(const FMorph& Morph) const
+{
+	const FGeometry& Page = GetCachedGeometry();
+	if (Morph.Glass.IsValid() && Morph.RestHalf.Y > 0.0)
+	{
+		return static_cast<float>(Page.GetLocalSize().Y * 0.5 + Morph.Rest.Y - Morph.RestHalf.Y); // not moved by a pull
+	}
+	const FGeometry& Panel = Morph.Panel->GetCachedGeometry();
+	return static_cast<float>(FVector2D(Page.AbsoluteToLocal(Panel.LocalToAbsolute(FVector2D::ZeroVector))).Y);
+}
+
+void UTldmARScreen::TickMorph(FMorph& Morph, float DeltaTime)
+{
+	UWidget* Glass = Morph.Glass.Get();
+	UWidget* Panel = Morph.Panel.Get();
+	if (!Glass || !Panel || !Glass->IsVisible())
+	{
+		return;
+	}
+	const bool bCard = &Morph == &CardMorph;
+	Morph.Age += DeltaTime;
+	Morph.Home = bCard ? FindCardPin() : FindToolsHome();
 	FVector4 Drop(0.0, 0.0, 0.0, 0.0);
 
-	if (bCardOpen)
+	// ---- Where the glass is heading ----
+	if (Morph.bOpen)
 	{
 		// Heads for the place of the words, whatever their length. The first frame has no layout yet.
 		const FGeometry& Page = GetCachedGeometry();
-		const FGeometry& Words = Card->GetCachedGeometry();
+		const FGeometry& Words = Panel->GetCachedGeometry();
 		const FVector2D Size(Words.GetLocalSize());
-		if (CardAge > DeltaTime * 1.5f && Size.X > 1.0 && Size.Y > 1.0)
+		if (Morph.Age > DeltaTime * 1.5f && Size.X > 1.0 && Size.Y > 1.0)
 		{
-			const FVector2D Middle = FVector2D(Page.AbsoluteToLocal(Words.LocalToAbsolute(Size * 0.5))) - FVector2D(Page.GetLocalSize()) * 0.5;
-			CardX.Target = static_cast<float>(Middle.X);
-			CardY.Target = static_cast<float>(Middle.Y);
-			CardHalfX.Target = static_cast<float>(Size.X * 0.5);
-			CardHalfY.Target = static_cast<float>(Size.Y * 0.5);
+			Morph.Rest = FVector2D(Page.AbsoluteToLocal(Words.LocalToAbsolute(Size * 0.5))) - FVector2D(Page.GetLocalSize()) * 0.5 - Morph.Shift;
+			Morph.RestHalf = Size * 0.5;
+			Morph.X.Target = static_cast<float>(Morph.Rest.X);
+			Morph.Y.Target = static_cast<float>(Morph.Rest.Y);
+			Morph.HalfX.Target = static_cast<float>(Morph.RestHalf.X);
+			Morph.HalfY.Target = static_cast<float>(Morph.RestHalf.Y);
 		}
-		// A second drop stays near the pin, trails after the card and is taken in.
-		const float Left = FMath::Clamp(1.f - CardAge / 0.24f, 0.f, 1.f);
-		const FVector2D Trail = FMath::Lerp(Pin, FVector2D(CardX.Value, CardY.Value), 0.25 * (1.0 - Left));
-		Drop = FVector4(Trail.X, Trail.Y, CardSeed * 1.2 * Left, 120.0 * Left);
+		// A second drop stays near home, trails after the panel and is taken in.
+		const float Left = FMath::Clamp(1.f - Morph.Age / Morph.DropSeconds, 0.f, 1.f);
+		const FVector2D Trail = FMath::Lerp(Morph.Home, FVector2D(Morph.X.Value, Morph.Y.Value), 0.25 * (1.0 - Left));
+		Drop = FVector4(Trail.X, Trail.Y, Morph.HomeHalf * Morph.DropShare * Left, 120.0 * Left);
 		// The words appear only once the glass is almost as large as they are, so none show outside it.
-		const float Filled = FMath::Min(CardHalfX.Value / FMath::Max(CardHalfX.Target, 1.f), CardHalfY.Value / FMath::Max(CardHalfY.Target, 1.f));
-		const float WordAlpha = CardAge > 0.10f ? FMath::Clamp((Filled - 0.90f) / 0.10f, 0.f, 1.f) : 0.f;
-		Card->SetRenderOpacity(FMath::Max(Card->GetRenderOpacity(), WordAlpha));
+		const float Filled = Morph.RestHalf.X > 0.0
+			? static_cast<float>(FMath::Min(Morph.HalfX.Value / Morph.RestHalf.X, Morph.HalfY.Value / Morph.RestHalf.Y)) : 0.f;
+		const float WordAlpha = Morph.Age > 0.10f ? FMath::Clamp((Filled - 0.90f) / 0.10f, 0.f, 1.f) : 0.f;
+		Panel->SetRenderOpacity(FMath::Max(Panel->GetRenderOpacity(), WordAlpha));
 	}
 	else
 	{
-		CardX.Target = static_cast<float>(Pin.X);
-		CardY.Target = static_cast<float>(Pin.Y);
-		CardHalfX.Target = CardSeed;
-		CardHalfY.Target = CardSeed;
-		Card->SetRenderOpacity(FMath::Min(Card->GetRenderOpacity(), 1.f - FMath::Clamp(CardAge / 0.10f, 0.f, 1.f)));
+		Morph.X.Target = static_cast<float>(Morph.Home.X);
+		Morph.Y.Target = static_cast<float>(Morph.Home.Y);
+		Morph.HalfX.Target = Morph.HomeHalf;
+		Morph.HalfY.Target = Morph.HomeHalf;
+		Panel->SetRenderOpacity(FMath::Min(Panel->GetRenderOpacity(), 1.f - FMath::Clamp(Morph.Age / 0.10f, 0.f, 1.f)));
+		if (!bCard)
+		{
+			// The button reaches out for the menu again.
+			Drop = FVector4(Morph.Home.X, Morph.Home.Y, Morph.HomeHalf * Morph.DropShare, 90.0 * FMath::Clamp(Morph.Age / 0.12f, 0.f, 1.f));
+		}
+	}
+	const float Response = Morph.bOpen ? 0.35f : 0.30f;
+	const float Damping = Morph.bOpen ? (bCard ? 0.75f : 0.66f) : 0.95f; // the small menu may swing a little more than a card full of text
+	Morph.X.Step(Response, Damping, DeltaTime);
+	Morph.Y.Step(Response, Damping, DeltaTime);
+	Morph.HalfX.Step(Response, Damping, DeltaTime);
+	Morph.HalfY.Step(Response, Damping, DeltaTime);
+
+	// ---- The finger on it: the same stretch as a button ----
+	FVector2D Scale(1.f, 1.f);
+	FVector2D Offset = FVector2D::ZeroVector;
+	if (Morph.bOpen && bFingerNew && Morph.RestHalf.X > 0.0
+		&& FMath::Abs(FingerAt.X - Morph.Rest.X) < Morph.RestHalf.X && FMath::Abs(FingerAt.Y - Morph.Rest.Y) < Morph.RestHalf.Y)
+	{
+		Morph.bHeld = true;
+		Morph.Press = FingerAt;
+	}
+	else if (Morph.bHeld && !bFingerDown)
+	{
+		Morph.bHeld = false;
+	}
+	if (Morph.bHeld)
+	{
+		TldmGlass::Stretch(FingerAt - Morph.Press, Morph.RestHalf * 2.0, Scale, Offset);
+	}
+	Morph.ScaleX.Target = static_cast<float>(Scale.X);
+	Morph.ScaleY.Target = static_cast<float>(Scale.Y);
+	Morph.PullX.Target = static_cast<float>(Offset.X);
+	Morph.PullY.Target = static_cast<float>(Offset.Y);
+	for (FTldmGlassSpring* Spring : { &Morph.ScaleX, &Morph.ScaleY, &Morph.PullX, &Morph.PullY })
+	{
+		Spring->Step(0.306f, 0.39f, DeltaTime); // the feel of all elastic buttons
 	}
 
-	const float Response = bCardOpen ? 0.35f : 0.30f;
-	const float Damping = bCardOpen ? 0.75f : 0.95f;
-	CardX.Step(Response, Damping, DeltaTime);
-	CardY.Step(Response, Damping, DeltaTime);
-	CardHalfX.Step(Response, Damping, DeltaTime);
-	CardHalfY.Step(Response, Damping, DeltaTime);
-
-	const float HalfX = FMath::Max(CardHalfX.Value, 4.f);
-	const float HalfY = FMath::Max(CardHalfY.Value, 4.f);
-	const bool bHome = !bCardOpen && (CardAge > 0.6f || FMath::Max(HalfX, HalfY) < CardSeed * 1.25f);
-	if (bHome)
+	// ---- Draw ----
+	float HalfX = FMath::Max(Morph.HalfX.Value, 4.f);
+	float HalfY = FMath::Max(Morph.HalfY.Value, 4.f);
+	const float Largest = FMath::Max(HalfX, HalfY);
+	if (!Morph.bOpen && (Morph.Age > 0.6f || Largest < Morph.HomeHalf + 6.f))
 	{
-		CardGlass->SetVisibility(ESlateVisibility::Collapsed);
-		Card->SetVisibility(ESlateVisibility::Collapsed);
+		Glass->SetVisibility(ESlateVisibility::Collapsed);
+		Panel->SetVisibility(ESlateVisibility::Collapsed);
+		Panel->SetRenderTransform(FWidgetTransform());
+		Morph.Shift = FVector2D::ZeroVector;
 		return;
 	}
-	CardGlass->SetRenderOpacity(bCardOpen ? FMath::Clamp(CardAge / 0.06f, 0.f, 1.f)
-		: FMath::Clamp((FMath::Max(HalfX, HalfY) - CardSeed) / 40.f, 0.f, 1.f));
-	if (FTldmGlassPiece* Piece = FindGlass(CardGlass))
+	if (!bCard)
 	{
-		Piece->Shape = FVector4(CardX.Value, CardY.Value, HalfX, HalfY);
+		// A drop that shoots out gets thinner across its way.
+		HalfX *= 1.f - FMath::Min(FMath::Abs(Morph.HalfY.Velocity) / FMath::Max(HalfY, 1.f) * 0.014f, 0.10f);
+	}
+	const FVector2D Middle(Morph.X.Value + Morph.PullX.Value, Morph.Y.Value + Morph.PullY.Value);
+	if (Morph.RestHalf.X > 0.0)
+	{
+		// The content rides on the glass: it moves, swells and gives way with it.
+		const FVector2D Fill(FMath::Clamp(HalfX / Morph.RestHalf.X, 0.9, 1.1), FMath::Clamp(HalfY / Morph.RestHalf.Y, 0.9, 1.1));
+		FWidgetTransform Transform;
+		Transform.Scale = FVector2D(Morph.ScaleX.Value, Morph.ScaleY.Value) * Fill;
+		Transform.Translation = Middle - Morph.Rest;
+		Morph.Shift = Transform.Translation;
+		Panel->SetRenderTransform(Transform);
+	}
+	Glass->SetRenderOpacity(Morph.bOpen ? (Morph.bTookOver ? 1.f : FMath::Clamp(Morph.Age / 0.06f, 0.f, 1.f))
+		: FMath::Clamp((Largest - Morph.HomeHalf) / 40.f, 0.f, 1.f));
+	if (FTldmGlassPiece* Piece = FindGlass(Glass))
+	{
+		Piece->Shape = FVector4(Middle.X, Middle.Y, HalfX * Morph.ScaleX.Value, HalfY * Morph.ScaleY.Value);
 		Piece->Drop = Drop;
+		Piece->Glow.Target = Morph.bHeld ? 1.f : 0.f;
+		if (Morph.bHeld)
+		{
+			Piece->Touch = FingerAt;
+		}
 	}
 }
 
@@ -1357,11 +1619,14 @@ void UTldmARScreen::TickPins(ESheet Sheet)
 		return static_cast<float>(FVector2D(Page.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D(Geometry.GetLocalSize()) * Share))).Y);
 	};
 	float Lowest = Height - ScreenEdge;
-	if (bCardOpen && Card->IsVisible()) { Lowest = EdgeOf(Card, 0.f); }
+	if (CardMorph.bOpen && Card->IsVisible()) { Lowest = GetMorphTop(CardMorph); }
+	else if (SkinsMorph.bOpen && SkinsPanel->IsVisible()) { Lowest = GetMorphTop(SkinsMorph); }
 	else if (SheetArea->IsVisible()) { Lowest = EdgeOf(SheetArea, 0.f); }
 	else if (ModeStack->IsVisible()) { Lowest = EdgeOf(ModeStack, 0.f); }
-	if (bToolsOpen && ToolsColumn->IsVisible()) { Lowest = FMath::Min(Lowest, EdgeOf(ToolsColumn, 0.f)); }
-	PinLayer->Covered = FMargin(ScreenEdge, EdgeOf(TopArea, 1.f), ScreenEdge, FMath::Max(Height - Lowest, 0.f));
+	if (ToolsMorph.bOpen && ToolsColumn->IsVisible()) { Lowest = FMath::Min(Lowest, GetMorphTop(ToolsMorph)); }
+	float Highest = EdgeOf(TopArea, 1.f);
+	if (Prompt->IsVisible()) { Highest = EdgeOf(TipStack, 0.f) + static_cast<float>(Prompt->GetCachedGeometry().GetLocalSize().Y); } // where it settles
+	PinLayer->Covered = FMargin(ScreenEdge, Highest, ScreenEdge, FMath::Max(Height - Lowest, 0.f));
 
 	if (Height > 0.f)
 	{
@@ -1385,7 +1650,9 @@ void UTldmARScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		const ESheet Sheet = GetSheet();
 		RefreshFoot(Sheet);
 		RefreshTop(Sheet);
+		RefreshPrompt(Sheet, InDeltaTime);
 		RefreshTip();
+		RefreshSkins(Sheet);
 		RefreshSheet(Sheet);
 		UpdateActions();
 		UpdateSimulation(InDeltaTime);
@@ -1393,7 +1660,10 @@ void UTldmARScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		TickPins(Sheet);
 		// Before the parent's tick, which sends the glass values to the material.
 		TickModeSwitch(InDeltaTime);
-		TickCard(InDeltaTime);
+		TickFinger();
+		TickMorph(CardMorph, InDeltaTime);
+		TickMorph(ToolsMorph, InDeltaTime);
+		TickMorph(SkinsMorph, InDeltaTime);
 	}
 	Super::NativeTick(MyGeometry, InDeltaTime);
 }
