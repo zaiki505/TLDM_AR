@@ -181,6 +181,9 @@ private:
 	void UpdateActions();
 	void UpdateSimulation(float DeltaTime);
 	void UpdateHud();
+	void AddBarrierGlow(UCanvasPanel* Root);
+	/** Red light on the side of the screen where the vehicle has met the edge of its area. */
+	void TickBarrierGlow(float DeltaTime);
 	void SetThrottle(float Value);
 	/** Next or previous part (Explore). */
 	void StepHotspot(int32 Direction);
@@ -267,6 +270,11 @@ private:
 	bool bFingerNew = false;                             // it went down in this frame
 
 	TArray<FActionButton> ActionButtons;
+
+	UPROPERTY() TArray<TObjectPtr<UWidget>> BarrierGlows; // left, right, top, bottom
+	int32 BarrierHits = 0;
+	float BarrierAge = 100.f;
+	double BarrierTold = -100.0;                         // when the tip last explained it
 
 	float ThrottleValue = 0.f;
 	float HelmAngle = 0.f;       // degrees, +-120

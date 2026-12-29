@@ -118,6 +118,10 @@ public:
 	bool IsOnGround() const { return Altitude < 1.5f; }
 	float GetSpeedFraction() const;
 	bool IsRadarOn() const { return bRadarOn; }
+	/** Counts how often the visitor has driven against the edge of the driving area. */
+	int32 GetBarrierHits() const { return BarrierHits; }
+	/** The side of the screen on which that edge lies: 0 left, 1 right, 2 top, 3 bottom. */
+	int32 GetBarrierSide() const { return BarrierSide; }
 
 	/**
 	 * Mission zoom: the largest scale, from the current scale down to 0.25, at which every model-space point
@@ -152,6 +156,10 @@ private:
 	/** Undoes this tick's move when it carries the vehicle further out past the hard edge. */
 	void ApplyHardBoundary(const FVector2D& OldPos, float Z, const FVector2D& Home);
 	void TickReturnToStart(float DeltaSeconds);
+	/** Which way the edge of the driving area lies from here, in model space, and how much further it is until the vehicle stops. */
+	FVector2D FindBarrier(float& OutRoom) const;
+	/** Shows a red fence where the vehicle meets the edge. Called each tick with whether it is past the point of turning back. */
+	void TickBarrier(float DeltaSeconds, bool bAtEdge);
 	UStaticMeshComponent* AddPart(USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FRotator& Rotation, const FLinearColor& Color, bool bApplyColor = true);
 	USceneComponent* AddPivot(USceneComponent* Parent, const FVector& Location);
@@ -253,6 +261,12 @@ private:
 	float Altitude = 0.f;       // cm, model space
 	bool bRadarOn = false;
 	float SonarTime = -1.f;     // < 0 means no pulse running
+
+	// Edge of the driving area
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> BarrierPosts;
+	float BarrierTime = -1.f;   // < 0 means no fence showing
+	int32 BarrierHits = 0;
+	int32 BarrierSide = 0;
 	bool bFlapsDown = false;
 	float FlapAngle = 0.f;      // degrees, trailing edge down
 

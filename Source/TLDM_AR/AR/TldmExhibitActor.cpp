@@ -40,6 +40,13 @@ namespace
 	constexpr float HarbourMooringX = 125.f;  // on both sides
 	constexpr float HarbourTurnRoom = 18.f;   // the turn back starts this far before a limit
 
+	// The fence that shows when the vehicle meets one of these limits.
+	constexpr int32 BarrierPostCount = 17;
+	constexpr float BarrierSpacing = 5.f;
+	constexpr float BarrierHeight = 13.f;
+	constexpr float BarrierSeconds = 1.4f;
+	constexpr float BarrierRipple = 0.05f;    // seconds until the next post follows
+
 	/** How far the point is past the free water after that shrinks by Room on every side. Zero or less is free. */
 	float PastHarbour(const FVector2D& Pos, float Room)
 	{
@@ -372,6 +379,12 @@ void ATldmExhibitActor::ClearModel()
 	SonarRing = nullptr;
 	SonarDashes.Reset();
 	SonarTime = -1.f; // a pulse ends with the model it belongs to
+	for (UStaticMeshComponent* Post : BarrierPosts)
+	{
+		if (Post) { Post->DestroyComponent(); }
+	}
+	BarrierPosts.Reset(); // made again when they are needed
+	BarrierTime = -1.f;
 	PropPivots.Reset();
 	FlapPivot = nullptr;
 	GunPivot = nullptr;
@@ -1365,6 +1378,7 @@ void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 		}
 		else
 		{
+			TickBarrier(DeltaSeconds, false);
 			TickReturnToStart(DeltaSeconds);
 			return;
 		}
@@ -1413,7 +1427,9 @@ void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 	// Soft boundary keeps the vehicle in view: at the edge of the screen, or of its space in the virtual scene,
 	// it turns back towards the middle. In the harbour it also turns back before the edge of the water.
 	const FVector2D Home = bLeavingWater ? FVector2D::ZeroVector : GetViewHome();
-	if (bLeavingWater || IsPastSoftBoundary(SimPosition, LastSimZ))
+	const bool bAtEdge = bLeavingWater || IsPastSoftBoundary(SimPosition, LastSimZ);
+	TickBarrier(DeltaSeconds, bAtEdge);
+	if (bAtEdge)
 	{
 		const FVector2D ToHome = Home - SimPosition;
 		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(ToHome.Y, ToHome.X)));
@@ -1515,7 +1531,9 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 	}
 
 	const FVector2D Home = GetViewHome();
-	if (IsPastSoftBoundary(SimPosition, LastSimZ))
+	const bool bAtEdge = IsPastSoftBoundary(SimPosition, LastSimZ);
+	TickBarrier(DeltaSeconds, bAtEdge);
+	if (bAtEdge)
 	{
 		const FVector2D ToHome = Home - SimPosition;
 		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(ToHome.Y, ToHome.X)));
@@ -1676,6 +1694,128 @@ void ATldmExhibitActor::ApplyHardBoundary(const FVector2D& OldPos, float Z, cons
 	if (IsInHarbour() && PastHarbour(SimPosition, 0.f) > FMath::Max(0.f, PastHarbour(OldPos, 0.f)))
 	{
 		SimPosition = OldPos;
+	}
+}
+
+FVector2D ATldmExhibitActor::FindBarrier(float& OutRoom) const
+{
+	const FVector2D Outward = SimPosition.GetSafeNormal();
+	if (IsInHarbour() && PastHarbour(SimPosition, HarbourTurnRoom) > 0.f)
+	{
+		OutRoom = HarbourTurnRoom;
+		return SimPosition.Size() > HarbourRadius - HarbourTurnRoom ? Outward : FVector2D(0.0, -1.0); // the quay lies along X
+	}
+	if (bLiftWithScene)
+	{
+		OutRoom = SceneTurnRoom;
+		if (!IsShip() && !IsPlane())
+		{
+			const double ToHangar = SimPosition.GetRotated(DeckYaw).X - DeckHangarX;
+			if (ToHangar > SimPosition.Size() - DeckRadius)
+			{
+				return FVector2D(1.0, 0.0).GetRotated(-DeckYaw);
+			}
+		}
+		return Outward;
+	}
+	OutRoom = 8.f;
+	const FVector2D FromHome = SimPosition - GetViewHome();
+	return FromHome.GetSafeNormal();
+}
+
+void ATldmExhibitActor::TickBarrier(float DeltaSeconds, bool bAtEdge)
+{
+	if (bAtEdge && BarrierTime < 0.f && bSimActive && !bAutoPatrol && !bPreview && Speed > 1.f)
+	{
+		float Room = 0.f;
+		const FVector2D Out = FindBarrier(Room);
+		const float HeadingRad = FMath::DegreesToRadians(Heading);
+		if (FVector2D::DotProduct(Out, FVector2D(FMath::Cos(HeadingRad), FMath::Sin(HeadingRad))) > 0.1) // not while it is already leaving the edge
+		{
+			++BarrierHits;
+			BarrierTime = 0.f;
+
+			// The fence stands just ahead of the hull, along the edge.
+			double Reach = 0.0;
+			for (const FVector& Point : Outline)
+			{
+				Reach = FMath::Max(Reach, FVector2D(Point.X, Point.Y).Size());
+			}
+			const FVector2D Middle = SimPosition + Out * (Reach + Room * 0.6f);
+			const FVector2D Along(-Out.Y, Out.X);
+			const bool bRound = FVector2D::DotProduct(Out, SimPosition.GetSafeNormal()) > 0.999;
+			const double Radius = FMath::Max(Middle.Size(), 1.0);
+			const float Foot = GetModelLift() + (IsShip() ? 4.5f : FMath::Max(Altitude - 4.f, 0.f));
+			if (BarrierPosts.Num() == 0)
+			{
+				for (int32 i = 0; i < BarrierPostCount; ++i)
+				{
+					UStaticMeshComponent* Post = AddPart(ModelPivot, CubeMesh, FVector::ZeroVector, FVector(0.01f), FRotator::ZeroRotator, TldmColors::Barrier());
+					Parts.Remove(Post); // not a part of the vehicle
+					Post->SetMaterial(0, GetMarkerMaterial(TldmColors::Barrier()));
+					BarrierPosts.Add(Post);
+				}
+			}
+			for (int32 i = 0; i < BarrierPosts.Num(); ++i)
+			{
+				const double Step = (i - (BarrierPosts.Num() - 1) * 0.5) * BarrierSpacing;
+				FVector2D At = Middle + Along * Step;
+				FVector2D Facing = Out;
+				if (bRound)
+				{
+					Facing = Out.GetRotated(FMath::RadiansToDegrees(Step / Radius));
+					At = Facing * Radius;
+				}
+				BarrierPosts[i]->SetRelativeScale3D(FVector(0.008f, 0.026f, 0.f)); // grows from its foot below
+				BarrierPosts[i]->SetRelativeLocationAndRotation(FVector(At.X, At.Y, Foot), FRotator(0.f, static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Facing.Y, Facing.X))), 0.f));
+			}
+
+			// For the glow at the edge of the screen (UTldmARScreen).
+			if (const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+			{
+				const FTransform Pivot = ModelPivot->GetComponentTransform();
+				const FVector2D Ahead = SimPosition + Out * 10.0;
+				FVector2D From;
+				FVector2D To;
+				if (PC->ProjectWorldLocationToScreen(Pivot.TransformPosition(FVector(SimPosition.X, SimPosition.Y, LastSimZ)), From, false)
+					&& PC->ProjectWorldLocationToScreen(Pivot.TransformPosition(FVector(Ahead.X, Ahead.Y, LastSimZ)), To, false))
+				{
+					const FVector2D Way = To - From;
+					BarrierSide = FMath::Abs(Way.X) >= FMath::Abs(Way.Y) ? (Way.X < 0.0 ? 0 : 1) : (Way.Y < 0.0 ? 2 : 3);
+				}
+			}
+		}
+	}
+	if (BarrierTime < 0.f)
+	{
+		return;
+	}
+
+	BarrierTime += DeltaSeconds;
+	const float Middle = (BarrierPosts.Num() - 1) * 0.5f;
+	for (int32 i = 0; i < BarrierPosts.Num(); ++i)
+	{
+		// It springs up where the vehicle meets it and runs outwards along the edge, lower and lower.
+		const float Out = FMath::Abs(i - Middle);
+		const float Age = BarrierTime - Out * BarrierRipple;
+		const float Life = BarrierSeconds - Middle * BarrierRipple;
+		const float Rise = FMath::SmoothStep(0.f, 0.12f, Age) * (1.f - FMath::SmoothStep(Life * 0.45f, Life, Age));
+		const float Height = BarrierHeight * (1.f - 0.75f * Out / FMath::Max(Middle, 1.f)) * Rise;
+		UStaticMeshComponent* Post = BarrierPosts[i];
+		Post->SetVisibility(Height > 0.1f);
+		FVector At = Post->GetRelativeLocation();
+		// The mesh is centred, so the foot is kept by moving it up half its height.
+		At.Z += 0.5f * (Height - static_cast<float>(Post->GetRelativeScale3D().Z) * 100.f);
+		Post->SetRelativeLocation(At);
+		Post->SetRelativeScale3D(FVector(0.008f, 0.026f, Height / 100.f));
+	}
+	if (BarrierTime >= BarrierSeconds)
+	{
+		BarrierTime = -1.f;
+		for (UStaticMeshComponent* Post : BarrierPosts)
+		{
+			Post->SetVisibility(false);
+		}
 	}
 }
 

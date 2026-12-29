@@ -107,6 +107,7 @@ void UTldmARScreen::BuildUI(UCanvasPanel* Root)
 	PinLayer = CreateWidget<UTldmPinLayer>(this, UTldmPinLayer::StaticClass());
 	PinLayer->SetController(PC);
 	AddToCanvas(Root, PinLayer, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+	AddBarrierGlow(Root);
 
 	if (TldmGlass::CanBend())
 	{
@@ -1863,6 +1864,7 @@ void UTldmARScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		UpdateActions();
 		UpdateSimulation(InDeltaTime);
 		UpdateHud();
+		TickBarrierGlow(InDeltaTime);
 		TickPins(Sheet);
 		// Before the parent's tick, which sends the glass values to the material.
 		TickModeSwitch(InDeltaTime);
@@ -1963,6 +1965,72 @@ void UTldmARScreen::UpdateSimulation(float DeltaTime)
 	HelmAngleText->SetText(FText::FromString(FString::Printf(TEXT("%d\u00B0"), Degrees)));
 	HelmSideText->SetText(FText::FromString(Degrees == 0 ? TEXT("Midships") : HelmAngle > 0.f ? TEXT("Starboard") : TEXT("Port")));
 	PC->SetSimInput(ThrottleValue, HelmAngle / MaxHelmAngle);
+}
+
+void UTldmARScreen::AddBarrierGlow(UCanvasPanel* Root)
+{
+	constexpr int32 Strips = 12;
+	constexpr float StripWidth = Dp(3.f);
+	const FAnchors Sides[] = { FAnchors(0.f, 0.f, 0.f, 1.f), FAnchors(1.f, 0.f, 1.f, 1.f), FAnchors(0.f, 0.f, 1.f, 0.f), FAnchors(0.f, 1.f, 1.f, 1.f) };
+	for (int32 Side = 0; Side < 4; ++Side)
+	{
+		const bool bUpright = Side < 2;
+		const bool bFromEnd = Side == 1 || Side == 3;
+		UHorizontalBox* Row = bUpright ? MakeHBox() : nullptr;
+		UVerticalBox* Column = bUpright ? nullptr : MakeVBox();
+		for (int32 i = 0; i < Strips; ++i)
+		{
+			// Strongest at the edge of the screen, and fading softly inwards.
+			const float Share = 1.f - static_cast<float>(bFromEnd ? Strips - 1 - i : i) / Strips;
+			UWidget* Strip = MakeBox(TldmColors::Barrier().CopyWithNewOpacity(0.7f * Share * Share), 0.f, FMargin(0.f));
+			if (bUpright) { AddH(Row, MakeSizeBox(Strip, StripWidth, 0.f), FMargin(0.f), false, VAlign_Fill); }
+			else { AddV(Column, MakeSizeBox(Strip, 0.f, StripWidth)); }
+		}
+		UWidget* Glow = bUpright ? static_cast<UWidget*>(Row) : static_cast<UWidget*>(Column);
+		Glow->SetVisibility(ESlateVisibility::Collapsed);
+		const float Depth = Strips * StripWidth;
+		AddToCanvas(Root, Glow, Sides[Side], bUpright ? FMargin(0.f, 0.f, Depth, 0.f) : FMargin(0.f, 0.f, 0.f, Depth),
+			FVector2D(Side == 1 ? 1.f : 0.f, Side == 3 ? 1.f : 0.f));
+		BarrierGlows.Add(Glow);
+	}
+}
+
+void UTldmARScreen::TickBarrierGlow(float DeltaTime)
+{
+	constexpr float GlowSeconds = 1.3f;
+	ATldmPlayerController* PC = GetAppController();
+	const ATldmExhibitActor* Exhibit = PC->GetPlacedExhibit();
+	const int32 Hits = Exhibit ? Exhibit->GetBarrierHits() : 0;
+	const bool bNew = Hits > BarrierHits;
+	BarrierHits = Hits;
+	if (bNew)
+	{
+		BarrierAge = 0.f;
+		for (int32 i = 0; i < BarrierGlows.Num(); ++i)
+		{
+			BarrierGlows[i]->SetVisibility(i == Exhibit->GetBarrierSide() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+		const double Now = FPlatformTime::Seconds();
+		if (Now - BarrierTold > 10.0)
+		{
+			BarrierTold = Now;
+			PC->ShowToast(TEXT("Edge of the area. Turning back."));
+		}
+	}
+	if (BarrierAge > GlowSeconds)
+	{
+		return;
+	}
+	BarrierAge += DeltaTime;
+	const float Light = FMath::SmoothStep(0.f, 0.1f, BarrierAge) * (1.f - FMath::SmoothStep(0.35f, GlowSeconds, BarrierAge));
+	for (UWidget* Glow : BarrierGlows)
+	{
+		Glow->SetRenderOpacity(Light);
+		if (BarrierAge > GlowSeconds)
+		{
+			Glow->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
 }
 
 void UTldmARScreen::UpdateHud()

@@ -69,6 +69,8 @@ namespace TldmColors
 	inline FLinearColor GlassButton() { return White(0.13f); }
 	inline FLinearColor RightFill() { return Hex(0xE4F3EB); }
 	inline FLinearColor RightInk()  { return Hex(0x0F4F36); }
+	/** The edge of the driving area, where the vehicle has to turn back. */
+	inline FLinearColor Barrier()   { return Hex(0xF2604C); }
 	inline FLinearColor WrongLine() { return Hex(0xF0A79E); }
 
 	/** Frosted glass where bending is not possible. The dark tone is for panels over the camera or the 3D scene. */
