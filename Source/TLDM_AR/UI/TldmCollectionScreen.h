@@ -4,14 +4,9 @@
 #include "UI/TldmScreen.h"
 #include "TldmCollectionScreen.generated.h"
 
-class UVerticalBox;
-class UTextBlock;
+class UTldmTextField;
 
-/**
- * Collection Explorer: search bar, category chips and a single column of large exhibit cards.
- * Cards have a fixed height and a footer pinned to the bottom, so every card is the same size
- * regardless of how long its text is.
- */
+/** Every vehicle as one full-width band with its picture. Search and a filter by kind narrow the list. */
 UCLASS()
 class TLDM_AR_API UTldmCollectionScreen : public UTldmScreen
 {
@@ -21,13 +16,13 @@ protected:
 	virtual void BuildUI(UCanvasPanel* Root) override;
 
 private:
-	void RefreshGrid();
+	void RefreshList();
 	bool PassesFilter(const FTldmExhibit& Exhibit) const;
-	UWidget* MakeCard(int32 Index, const FTldmExhibit& Exhibit);
+	UWidget* MakeBand(int32 Index, const FTldmExhibit& Exhibit);
 
 	UPROPERTY() TObjectPtr<UVerticalBox> List;
-	UPROPERTY() TObjectPtr<UTextBlock> CountText;
-
+	UPROPERTY() TObjectPtr<UTldmTextField> Search;
+	UPROPERTY() TObjectPtr<UWidget> ClearButton;
 	FString Query;
 	FString Filter = TEXT("All");
 };

@@ -34,6 +34,30 @@ class UTldmBackdropCapture;
 class UBackgroundBlur;
 class UOverlaySlot;
 
+struct FSlateFontInfo;
+
+/** The app's fonts, read from Content/UI/Fonts. */
+enum class ETldmFont : uint8
+{
+	Text,      // Overpass, sentences
+	TextBold,  // Overpass, labels and buttons
+	Title,     // Saira, titles and values
+	Number     // Saira, heavier and narrower, for the large pennant numbers
+};
+
+/**
+ * Sizes are written as on the design sheets: a phone screen is 360 wide there, and every touch area is at least 48.
+ * Dp turns such a size into layout units. The app is always 830 units wide (see ApplicationScale in DefaultEngine.ini).
+ */
+namespace TldmUI
+{
+	constexpr float UnitsPerDp = 2.306f;
+	constexpr float Dp(float Size) { return Size * UnitsPerDp; }
+	/** Px is the letter size on the design sheet. */
+	FSlateFontInfo Font(ETldmFont Face, float Px);
+}
+using TldmUI::Dp;
+
 /** Spring-animated render transform of one widget (see UTldmScreen::SetSpringTarget). */
 struct FTldmSpringState
 {
@@ -77,6 +101,8 @@ struct FTldmSegmented
 	FTldmGlassLens Lens;
 	int32 Selected = 0;
 	TFunction<void(int32)> OnSelect;
+	TArray<TWeakObjectPtr<UTextBlock>> Labels;
+	TArray<TWeakObjectPtr<UImage>> Icons;
 	bool bPending = false;       // chosen, but the lens is still on its way
 	float Waited = 0.f;
 	// A finger that moves up or down scrolls the page instead.
@@ -84,6 +110,28 @@ struct FTldmSegmented
 	bool bScrolling = false;
 	float PressY = 0.f;
 	float StartOffset = 0.f;
+};
+
+/**
+ * The lens of a bar, drawn once more above the bar's words (see UTldmScreen::MakeLensTop). Between the two a copy of the
+ * screen is taken, so the lens bends the real icons and labels. Both are collapsed at rest: a copy costs time on a phone.
+ */
+struct FTldmLensTop
+{
+	TWeakObjectPtr<UWidget> Bar;       // the glass this lens belongs to. Null if the owner calls UpdateLensTop itself
+	TWeakObjectPtr<UWidget> Glass;
+	TWeakObjectPtr<UWidget> Capture;
+	int32 Copies = 0;                  // the first copy is ready one frame after the capture is shown
+};
+
+/** The knob of a slider. Pressed, it turns from a plain disc into a drop of clear glass that bends the track under it. */
+struct FTldmSliderKnob
+{
+	TWeakObjectPtr<UWidget> Solid;
+	TWeakObjectPtr<UWidget> Glass;
+	TWeakObjectPtr<UWidget> Capture;   // copies the page with the track, before the knob is drawn
+	FTldmGlassSpring Lift;             // 0 at rest, 1 while held
+	int32 Copies = 0;
 };
 
 /** Progressive blur at the top and bottom of a scroll area. It grows in only when there is content past that edge. */
@@ -144,7 +192,7 @@ public:
 	bool IsExiting() const { return bExiting; }
 
 	/** Space a page leaves at the bottom of its scroll content so nothing hides under the floating tab bar. */
-	static constexpr float NavBarReserve = 190.f;
+	static constexpr float NavBarReserve = Dp(94.f);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -157,23 +205,31 @@ protected:
 	UTldmGameInstance* GetTldmGameInstance() const;
 
 	// ---- Builders -------------------------------------------------------
-	UTextBlock* MakeText(const FString& Text, int32 Size, const FLinearColor& Color, bool bBold = false, bool bWrap = true,
+	/** Px is the letter size on the design sheet, as in every builder below. */
+	UTextBlock* MakeText(const FString& Text, float Px, const FLinearColor& Color, ETldmFont Face = ETldmFont::Text, bool bWrap = true,
 		ETextJustify::Type Justify = ETextJustify::Left);
 	UBorder* MakeBox(const FLinearColor& Background, float Radius, const FMargin& InPadding, UWidget* Content = nullptr);
-	UBorder* MakeOutlineBox(const FLinearColor& Background, const FLinearColor& Outline, float Radius, const FMargin& InPadding, UWidget* Content = nullptr);
+	UBorder* MakeOutlineBox(const FLinearColor& Background, const FLinearColor& Outline, float Radius, const FMargin& InPadding, UWidget* Content = nullptr,
+		float LineWidth = Dp(1.5f));
 	/** Every button is elastic: it stretches with the finger and wobbles back, and a drag on it still scrolls the page. */
 	UButton* MakeButton(UWidget* Content, const FLinearColor& Background, float Radius, const FMargin& InPadding, TFunction<void()> OnClick);
-	UButton* MakeTextButton(const FString& Label, int32 Size, const FLinearColor& Background, const FLinearColor& Foreground,
-		const FMargin& InPadding, float Radius, TFunction<void()> OnClick);
 	/** White PNG icon from Content/UI/Icons, tinted. Returns null if the icon file is missing. */
 	UImage* MakeIcon(const FString& Icon, float Size, const FLinearColor& Color);
-	/**
-	 * Button with an icon and an optional label. bStacked puts the icon above the label (dock, tab bar);
-	 * otherwise the icon sits left of the label.
-	 */
-	UButton* MakeIconButton(const FString& Icon, const FString& Label, int32 FontSize, float IconSize,
-		const FLinearColor& Background, const FLinearColor& Foreground, const FMargin& InPadding, float Radius,
-		TFunction<void()> OnClick, bool bStacked = false);
+	/** Picture from Content/UI/Icons in its own colours. The height follows from the picture. Null if the file is missing. */
+	UImage* MakePicture(const FString& Name, float Width, const FLinearColor& Tint = FLinearColor::White);
+	/** Two-colour area, from the top colour to the bottom colour. */
+	UWidget* MakeGradient(const FLinearColor& Top, const FLinearColor& Bottom);
+	/** Icon and label side by side, centred. Either may be left out. */
+	UWidget* MakeLabel(const FString& Icon, const FString& Label, float Px, const FLinearColor& Color, float IconSize = Dp(26.f));
+	/** Icon above a small label, for tabs and tools. */
+	UWidget* MakeStackedLabel(const FString& Icon, const FString& Label, float Px, float IconSize, const FLinearColor& Color,
+		UImage** OutIcon = nullptr, UTextBlock** OutLabel = nullptr);
+	/** The main button of a page: gold glass, full width, 50 high. Over a picture it bends what lies behind it. */
+	UWidget* MakeMainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, bool bOverPicture = false);
+	/** Any other button on a page. */
+	UWidget* MakePlainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, const FLinearColor& Ink);
+	/** Round glass Back button for pages. */
+	UWidget* MakeBackButton(const FLinearColor& Page, TFunction<void()> OnClick);
 	UVerticalBox* MakeVBox();
 	UHorizontalBox* MakeHBox();
 	USizeBox* MakeSizeBox(UWidget* Content, float Width = 0.f, float Height = 0.f);
@@ -185,23 +241,27 @@ protected:
 		EHorizontalAlignment HAlign = HAlign_Fill, bool bFill = false);
 	UHorizontalBoxSlot* AddH(UHorizontalBox* Box, UWidget* Child, const FMargin& InPadding = FMargin(0.f),
 		bool bFill = false, EVerticalAlignment VAlign = VAlign_Center);
+	/** Adds a child that takes a share of the free width. */
+	UHorizontalBoxSlot* AddShare(UHorizontalBox* Box, UWidget* Child, float Share, const FMargin& InPadding = FMargin(0.f));
 	UCanvasPanelSlot* AddToCanvas(UCanvasPanel* Canvas, UWidget* Child, const FAnchors& Anchors, const FMargin& Offsets,
 		const FVector2D& Alignment = FVector2D::ZeroVector, bool bAutoSize = false);
+	/** Puts a widget on a canvas by its place on the design sheet, in dp. Without a size it takes its own. */
+	UCanvasPanelSlot* Place(UCanvasPanel* Canvas, UWidget* Child, float X, float Y, float Width = 0.f, float Height = 0.f);
+	UCanvasPanel* MakeCanvas();
 	void AddToOverlay(UOverlay* Overlay, UWidget* Child, EHorizontalAlignment HAlign, EVerticalAlignment VAlign,
 		const FMargin& InPadding = FMargin(0.f));
 
 	// ---- Page scaffolding ----------------------------------------------
-	/** Full-screen background plus a safe-area column. Returns the column. */
-	UVerticalBox* MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background);
+	/** Full-screen background plus a safe-area column. Returns the column. With bFullScreen it also runs under the status bar. */
+	UVerticalBox* MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background, bool bFullScreen = false);
+	/** Keeps the content clear of the status bar (top) or the gesture bar (bottom). */
+	UWidget* MakeSafe(UWidget* Content, bool bTop, bool bBottom);
+	/** Canvas that cuts off what sticks out of it, for scenery with vehicles wider than the screen. */
+	UCanvasPanel* MakeScenery();
 	/** Scroll area that fills the column. Returns the inner column for content. */
 	UVerticalBox* MakeScrollContent(UVerticalBox* Column, const FMargin& InPadding);
 	/** Scroll box without a bar and without the engine's dark shadow lines at its ends. */
 	UScrollBox* MakeScrollBox();
-	/**
-	 * A square picture that fills a whole card of this height, whatever its width. PictureSize and MiddleY (from the
-	 * top) place it on the card, and the picture's own background goes on up to the round corners.
-	 */
-	UImage* MakeCardPicture(UTexture* Picture, float CardHeight, float PictureSize, float MiddleY, float Radius);
 	// ---- Glass and motion ------------------------------------------------
 	/**
 	 * Frosted glass panel: a real background blur (UBackgroundBlur) with a translucent tint
@@ -224,8 +284,10 @@ protected:
 	 * takes the input itself, so a drag that starts on it still scrolls the page.
 	 */
 	UWidget* MakeGlassButton(UButton* Button, float Radius, const FLinearColor& Page, const FLinearColor& Tint = FLinearColor(0.f, 0.f, 0.f, 0.f));
-	/** Brass glass, for the main action of a page and the selected option. */
-	static FLinearColor BrassGlass();
+	/** The same over a picture, which the glass bends. Needs AddBackdropCapture behind it. Dark glass, or light glass in the colour of the tint. */
+	UWidget* MakeLiquidButton(UButton* Button, float Radius, const FLinearColor& Tint = FLinearColor(0.f, 0.f, 0.f, 0.f));
+	/** Makes another widget than the button itself stretch while the button is held. */
+	void SetElasticVisual(const UButton* Button, UWidget* Visual);
 	/** Copies everything drawn on this page so far, for the glass that comes after it. Fills the canvas. */
 	UTldmBackdropCapture* AddBackdropCapture(UCanvasPanel* Root);
 	/** The glass made for this widget, or null (also null in the frosted fallback). Do not keep the pointer. */
@@ -237,9 +299,9 @@ protected:
 	 * Liquid press-and-drag: lift and glow on press, stretch and lean toward the finger while dragging,
 	 * wobble back on release. A touch pad on top takes the input and fires the button's click
 	 * when the finger lifts over it. Only for screens without scrolling (the AR page).
-	 * Visual is what moves; it is usually the button itself or a glass panel holding it.
+	 * Inset draws it smaller than its touch area. Visual is what moves; it is usually the button itself or a glass panel holding it.
 	 */
-	UWidget* MakeLiquid(UWidget* Visual, UButton* ClickTarget);
+	UWidget* MakeLiquid(UWidget* Visual, UButton* ClickTarget, const FMargin& Inset = FMargin(0.f));
 
 	/** Spring-driven render transform. Scale 1 and offset 0 is rest. */
 	void SetSpringTarget(UWidget* Widget, const FVector2D& Scale, const FVector2D& Offset = FVector2D::ZeroVector);
@@ -249,25 +311,31 @@ protected:
 	void SetSpringFeel(UWidget* Widget, float Stiffness, float Damping);
 	/** Jumps straight to a state with no animation (first layout). */
 	void SnapSpring(UWidget* Widget, const FVector2D& Scale, const FVector2D& Offset);
-	UWidget* MakeChip(const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, int32 Size = 20);
-	UWidget* MakeIconChip(const FString& Icon, const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, int32 Size = 20);
-	/** Icon centred in a rounded square (Radius = BoxSize / 2 gives a circle). */
-	UWidget* MakeIconBadge(const FString& Icon, float IconSize, float BoxSize, float Radius, const FLinearColor& Background, const FLinearColor& Foreground);
-	/** Small brass overline above a bold title. Optional action link on the right. */
-	UWidget* MakeSectionHeader(const FString& Overline, const FString& Title, const FString& ActionLabel = FString(), TFunction<void()> OnAction = nullptr);
+	/** Progress as a row of short bars, the first Done of them filled. */
+	UWidget* MakeTicks(int32 Done, int32 Total, const FLinearColor& Fill, const FLinearColor& Rest);
+	/** Thin line between rows. */
+	UWidget* MakeLine();
 	/**
-	 * Segmented control: equal-width options in one bar of glass. The brass pill lifts into a lens under the finger,
-	 * can be dragged, and OnSelect is called once, when it has arrived at the new option. Page is the colour behind it.
+	 * Adds a lens above everything Layers holds so far. It shows nothing until UpdateLensTop gives it a lifted lens.
+	 * Empty where the device cannot bend the picture; the bar's own lens then does all the work.
 	 */
-	UWidget* MakeSegmented(const TArray<FString>& Icons, const TArray<FString>& Labels, int32 Selected, const FLinearColor& Page,
-		TFunction<void(int32)> OnSelect);
+	FTldmLensTop MakeLensTop(UOverlay* Layers, bool bDarkTone);
+	/** For a bar made with MakeLiquidGlass or MakePageGlass: the lens then follows the bar's lens by itself. */
+	void AddLensTop(UWidget* Bar);
+	/** Shows the bar's lens with the top one while it is lifted. Tint is the colour of the lifted lens. */
+	void UpdateLensTop(FTldmLensTop& Top, FTldmGlassPiece& Bar, const FLinearColor& Tint);
 	/**
-	 * Slider from 0 to 1 with a title, a line of explanation and the value in percent. A tap or a sideways drag sets it;
+	 * Segmented control: equal-width options in one bar of glass. The filled option lifts into a lens under the finger,
+	 * can be dragged, and OnSelect is called once, when it has arrived at the new option.
+	 */
+	UWidget* MakeSegmented(const TArray<FString>& Icons, const TArray<FString>& Labels, int32 Selected, TFunction<void(int32)> OnSelect);
+	/**
+	 * Slider from 0 to 1 with a title and the value in percent. A tap or a sideways drag sets it;
 	 * a finger that moves up or down scrolls the page. OnChange also gets true once, when the finger lifts.
 	 */
-	UWidget* MakeSlider(const FString& Title, const FString& Body, float Value, const FLinearColor& Page, TFunction<void(float, bool)> OnChange);
-	/** Icon badge + title + body, used for tips and how-to rows. */
-	UWidget* MakeInfoRow(const FString& Icon, const FString& Title, const FString& Body);
+	UWidget* MakeSlider(const FString& Title, float Value, TFunction<void(float, bool)> OnChange);
+	/** A row with a switch at its end. The whole row takes the tap. */
+	UWidget* MakeSwitchRow(const FString& Title, bool bOn, TFunction<void(bool)> OnChange);
 
 	UPROPERTY()
 	TObjectPtr<ATldmPlayerController> AppController;
@@ -299,7 +367,15 @@ private:
 	 */
 	TArray<FTldmGlassBlur> GlassBlurs;
 	TArray<FTldmGlassPiece> GlassPieces;
+	bool bNewGlass = false;        // glass was built since the last tick
+	TArray<TWeakObjectPtr<UTextBlock>> NewTexts;   // wrapped text that has no line breaks yet
+	TArray<TWeakObjectPtr<UTextBlock>> FixedTexts; // text whose line breaks LayOutNewGlass has set for one frame
+	/** Gives a panel that was rebuilt in this tick its sizes and line breaks now. Slate would have them one frame late. */
+	void LayOutNewGlass();
 	TArray<TSharedPtr<FTldmSegmented>> SegmentedControls;
+	void TickSliders(float DeltaTime);
+	TArray<FTldmLensTop> LensTops;
+	TArray<TSharedRef<FTldmSliderKnob>> SliderKnobs;
 	TArray<FTldmScrollEdges> ScrollEdges;
 	FLinearColor PageColor = FLinearColor(0.f, 0.f, 0.f, 0.f); // set by MakePageColumn
 	UPROPERTY() TObjectPtr<UWidget> EdgeShadow;

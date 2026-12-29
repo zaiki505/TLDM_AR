@@ -3,118 +3,133 @@
 #include "Core/TldmGameInstance.h"
 #include "Core/TldmPlayerController.h"
 #include "Core/TldmProgress.h"
-#include "Components/Button.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 
 namespace
 {
-	constexpr float SectionGap = 40.f;
-	constexpr float AvatarSize = 88.f;
+	const FMargin PageSides(Dp(20.f), 0.f);
+
+	FString Grouped(int32 Number) { return FText::AsNumber(Number).ToString(); } // 1,100
 }
 
 void UTldmAboutScreen::BuildUI(UCanvasPanel* Root)
 {
 	ATldmPlayerController* PC = GetAppController();
 	const ETldmAboutPage Page = PC ? PC->GetAboutPage() : ETldmAboutPage::Main;
-	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Bone());
-
 	if (Page == ETldmAboutPage::Main)
 	{
-		BuildMain(MakeScrollContent(Column, FMargin(36.f, 24.f, 36.f, 40.f + NavBarReserve)));
+		BuildMain(Root);
 		return;
 	}
 
-	// ---- Sub page: Back button, then the category's own content --------------------------
+	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Page());
+	const TCHAR* Title = Page == ETldmAboutPage::Profile ? TEXT("Your progress") : Page == ETldmAboutPage::Guide ? TEXT("How to play")
+		: Page == ETldmAboutPage::Settings ? TEXT("Settings") : TEXT("Team and course");
 	UHorizontalBox* Header = MakeHBox();
-	AddH(Header, MakeGlassButton(MakeIconButton(TEXT("back"), TEXT("About"), 24, 36.f, TldmColors::Clear(), TldmColors::Heading(), FMargin(24.f, 14.f), 999.f,
-		[PC]() { if (PC) { PC->OpenAboutPage(ETldmAboutPage::Main); } }), 999.f, TldmColors::Bone()));
-	AddV(Column, Header, FMargin(36.f, 24.f, 36.f, 0.f));
+	AddH(Header, MakeBackButton(TldmColors::Page(), [PC]() { PC->OpenAboutPage(ETldmAboutPage::Main); }));
+	AddH(Header, MakeText(Title, 24.f, TldmColors::Ink(), ETldmFont::Title, false), FMargin(Dp(12.f), 0.f, 0.f, 0.f), true);
+	AddV(Column, Header, FMargin(Dp(16.f), Dp(8.f), Dp(20.f), Dp(4.f)));
 
-	UVerticalBox* Content = MakeScrollContent(Column, FMargin(36.f, 16.f, 36.f, 40.f + NavBarReserve));
+	UVerticalBox* Content = MakeScrollContent(Column, FMargin(Dp(20.f), Dp(8.f), Dp(20.f), NavBarReserve + Dp(12.f)));
 	switch (Page)
 	{
-	case ETldmAboutPage::Profile:
-		AddV(Content, MakeText(TEXT("Your profile"), 44, TldmColors::Heading(), true), FMargin(0.f, 0.f, 0.f, 20.f));
-		BuildProfile(Content);
-		break;
-	case ETldmAboutPage::Guide:
-		AddV(Content, MakeText(TEXT("How to play"), 44, TldmColors::Heading(), true), FMargin(0.f, 0.f, 0.f, 20.f));
-		BuildGuide(Content);
-		break;
-	case ETldmAboutPage::Settings:
-		AddV(Content, MakeText(TEXT("Settings"), 44, TldmColors::Heading(), true), FMargin(0.f, 0.f, 0.f, 20.f));
-		AddV(Content, MakeCard(MakeSettings()));
-		break;
-	case ETldmAboutPage::Team:
-		AddV(Content, MakeText(TEXT("Team and course"), 44, TldmColors::Heading(), true), FMargin(0.f, 0.f, 0.f, 20.f));
-		BuildTeam(Content);
-		break;
-	default:
-		break;
+	case ETldmAboutPage::Profile:  BuildProgress(Content); break;
+	case ETldmAboutPage::Guide:    BuildGuide(Content); break;
+	case ETldmAboutPage::Settings: BuildSettings(Content); break;
+	case ETldmAboutPage::Team:     BuildTeam(Content); break;
+	default: break;
 	}
 }
 
-void UTldmAboutScreen::BuildMain(UVerticalBox* Content)
+// ---------------------------------------------------------------------------
+// Main page
+// ---------------------------------------------------------------------------
+
+void UTldmAboutScreen::BuildMain(UCanvasPanel* Root)
 {
-	AddV(Content, MakeText(TEXT("ABOUT"), 17, TldmColors::BrassDark(), true, false), FMargin(0.f, 8.f, 0.f, 6.f));
-	AddV(Content, MakeText(TEXT("About this app"), 46, TldmColors::Heading(), true), FMargin(0.f, 0.f, 0.f, 24.f));
-
-	// ---- Intro (navy feature card) --------------------------------------------------
-	UHorizontalBox* Intro = MakeHBox();
-	AddH(Intro, MakeIconBadge(TEXT("museum"), 40.f, 76.f, 24.f, TldmColors::White(0.12f), TldmColors::Brass()), FMargin(0.f), false, VAlign_Top);
-	UVerticalBox* IntroText = MakeVBox();
-	AddV(IntroText, MakeText(TEXT("Museum exhibits, brought to life"), 27, TldmColors::White(), true));
-	AddV(IntroText, MakeText(TEXT("Place historic Royal Malaysian Navy ships and aircraft around you, learn their parts, and take the controls."),
-		22, TldmColors::White(0.8f)), FMargin(0.f, 8.f, 0.f, 0.f));
-	AddH(Intro, IntroText, FMargin(22.f, 0.f, 0.f, 0.f), true, VAlign_Top);
-	AddV(Content, MakeBox(TldmColors::Navy(), 30.f, FMargin(30.f), Intro), FMargin(0.f, 0.f, 0.f, 28.f));
-
-	// ---- Categories: each opens its own page -------------------------------------------
-	AddV(Content, MakeCategoryRow(TEXT("profile"), TEXT("Your profile"), TEXT("What you have learned, your points and what to try next."),
-		ETldmAboutPage::Profile), FMargin(0.f, 0.f, 0.f, 14.f));
-	AddV(Content, MakeCategoryRow(TEXT("tip"), TEXT("How to play"), TEXT("The three levels, points, skins and tips for good tracking."),
-		ETldmAboutPage::Guide), FMargin(0.f, 0.f, 0.f, 14.f));
-	AddV(Content, MakeCategoryRow(TEXT("settings"), TEXT("Settings"), TEXT("Theme, sound, game progress and updates."),
-		ETldmAboutPage::Settings), FMargin(0.f, 0.f, 0.f, 14.f));
-	AddV(Content, MakeCategoryRow(TEXT("team"), TEXT("Team and course"), TEXT("The JEVENGERS project team and the BITM3113 course."),
-		ETldmAboutPage::Team));
-}
-
-UWidget* UTldmAboutScreen::MakeCategoryRow(const FString& Icon, const FString& Title, const FString& Body, ETldmAboutPage Page)
-{
-	ATldmPlayerController* PC = GetAppController();
-	UHorizontalBox* Row = MakeHBox();
-	AddH(Row, MakeIconBadge(Icon, 34.f, 68.f, 20.f, TldmColors::BrassTint(), TldmColors::BrassDark()));
-	UVerticalBox* Text = MakeVBox();
-	AddV(Text, MakeText(Title, 25, TldmColors::Heading(), true));
-	AddV(Text, MakeText(Body, 20, TldmColors::Muted()), FMargin(0.f, 2.f, 0.f, 0.f));
-	AddH(Row, Text, FMargin(20.f, 0.f, 12.f, 0.f), true);
-	if (UImage* Arrow = MakeIcon(TEXT("next"), 30.f, TldmColors::BrassDark()))
-	{
-		AddH(Row, Arrow);
-	}
-	return MakeButton(Row, TldmColors::Paper(), 28.f, FMargin(24.f, 22.f),
-		[PC, Page]() { if (PC) { PC->OpenAboutPage(Page); } });
-}
-
-void UTldmAboutScreen::BuildProfile(UVerticalBox* Content)
-{
-	ATldmPlayerController* PC = GetAppController();
+	const ATldmPlayerController* PC = GetAppController();
+	const UTldmGameInstance* GI = GetTldmGameInstance();
 	const UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr;
+	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Page(), true);
+	UVerticalBox* Content = MakeScrollContent(Column, FMargin(0.f, 0.f, 0.f, NavBarReserve));
+	if (!GI || !Progress)
+	{
+		return;
+	}
+
+	int32 Parts = 0, Read = 0;
+	const FTldmExhibit* Ship = nullptr;
+	for (const FTldmExhibit& Exhibit : GI->GetExhibits())
+	{
+		Parts += Exhibit.Hotspots.Num();
+		Read += Progress->GetReadCount(Exhibit.Id);
+		Ship = !Ship && Exhibit.IsShip() ? &Exhibit : Ship;
+	}
+
+	// ---- The ship on its waterline -----------------------------------------------------------
+	UCanvasPanel* Picture = MakeScenery();
+	const FAnchors Wide(0.f, 0.f, 1.f, 0.f);
+	AddToCanvas(Picture, MakeGradient(TldmColors::SkyA(), TldmColors::SkyB()), Wide, FMargin(0.f, 0.f, 0.f, Dp(206.f)));
+	const FTldmSkin* Skin = Ship ? Progress->GetSelectedSkin(Ship->Id) : nullptr;
+	if (Skin)
+	{
+		if (UImage* Vehicle = MakePicture(FString::Printf(TEXT("vehicles/%s_%s_side"), *Ship->Id, *Skin->Id), Dp(360.f)))
+		{
+			Place(Picture, Vehicle, 24.f, 69.f);
+		}
+	}
+	AddToCanvas(Picture, MakeGradient(TldmColors::SeaTop(), TldmColors::Navy()), Wide, FMargin(0.f, Dp(206.f), 0.f, Dp(58.f)));
+	UOverlay* Head = MakeOverlay();
+	AddToOverlay(Head, MakeText(TEXT("About"), 32.f, TldmColors::Ink(), ETldmFont::Title, false), HAlign_Left, VAlign_Top, FMargin(Dp(20.f), Dp(12.f), 0.f, 0.f));
+	AddToCanvas(Picture, MakeSafe(Head, true, false), FAnchors(0.f, 0.f), FMargin(0.f), FVector2D::ZeroVector, true);
+	AddV(Content, MakeSizeBox(Picture, 0.f, Dp(264.f)), FMargin(0.f, 0.f, 0.f, Dp(12.f)));
+
+	AddV(Content, MakePageRow(TEXT("Your progress"), FString::Printf(TEXT("%s points, %d of %d parts read"), *Grouped(Progress->GetTotalPoints()), Read, Parts),
+		ETldmAboutPage::Profile), PageSides);
+	AddV(Content, MakeLine(), PageSides);
+	AddV(Content, MakePageRow(TEXT("How to play"), TEXT("Three levels, points and skins"), ETldmAboutPage::Guide), PageSides);
+	AddV(Content, MakeLine(), PageSides);
+	AddV(Content, MakePageRow(TEXT("Settings"), TEXT("Theme, sound and updates"), ETldmAboutPage::Settings), PageSides);
+	AddV(Content, MakeLine(), PageSides);
+	AddV(Content, MakePageRow(TEXT("Team and course"), TEXT("JEVENGERS, BITM3113"), ETldmAboutPage::Team), PageSides);
+}
+
+UWidget* UTldmAboutScreen::MakePageRow(const FString& Title, const FString& Text, ETldmAboutPage Page)
+{
+	ATldmPlayerController* PC = GetAppController();
+	UVerticalBox* Words = MakeVBox();
+	AddV(Words, MakeText(Title, 20.f, TldmColors::Ink(), ETldmFont::Title, false));
+	AddV(Words, MakeText(Text, 16.f, TldmColors::Mute(), ETldmFont::Text, false), FMargin(0.f, Dp(1.f), 0.f, 0.f));
+	UHorizontalBox* Row = MakeHBox();
+	AddH(Row, Words, FMargin(0.f), true);
+	if (UImage* Arrow = MakeIcon(TEXT("next"), Dp(28.f), TldmColors::Mute()))
+	{
+		AddH(Row, Arrow, FMargin(0.f, 0.f, Dp(-6.f), 0.f));
+	}
+	return MakeSizeBox(MakeButton(Row, TldmColors::Clear(), 0.f, FMargin(0.f), [PC, Page]() { PC->OpenAboutPage(Page); }), 0.f, Dp(74.f));
+}
+
+// ---------------------------------------------------------------------------
+// Your progress
+// ---------------------------------------------------------------------------
+
+void UTldmAboutScreen::BuildProgress(UVerticalBox* Content)
+{
+	const UTldmProgressSubsystem* Progress = GetAppController()->GetProgress();
 	const UTldmGameInstance* GI = GetTldmGameInstance();
 	if (!Progress || !GI)
 	{
 		return;
 	}
 	const TArray<FTldmExhibit>& Exhibits = GI->GetExhibits();
-
-	// ---- Summary over every vehicle ------------------------------------------------------
 	int32 Parts = 0, Read = 0, Correct = 0, Missions = 0, MissionsDone = 0;
 	for (const FTldmExhibit& Exhibit : Exhibits)
 	{
@@ -127,178 +142,137 @@ void UTldmAboutScreen::BuildProfile(UVerticalBox* Content)
 			MissionsDone += Progress->GetBestMissionScore(Exhibit.Id) > 0 ? 1 : 0;
 		}
 	}
-	UVerticalBox* Summary = MakeVBox();
-	UHorizontalBox* TotalRow = MakeHBox();
-	AddH(TotalRow, MakeText(TEXT("Points earned"), 26, TldmColors::White(), true, false), FMargin(0.f), true);
-	AddH(TotalRow, MakeChip(FString::Printf(TEXT("%d PTS"), Progress->GetTotalPoints()), TldmColors::Brass(), TldmColors::White()));
-	AddV(Summary, TotalRow);
-	AddV(Summary, MakeText(TEXT("All vehicles together. Each vehicle keeps its own points, and only those unlock its skins."), 19, TldmColors::White(0.75f)),
-		FMargin(0.f, 6.f, 0.f, 18.f));
+
+	UHorizontalBox* Total = MakeHBox();
+	AddH(Total, MakeText(Grouped(Progress->GetTotalPoints()), 64.f, TldmColors::Ink(), ETldmFont::Title, false), FMargin(0.f), false, VAlign_Bottom);
+	AddH(Total, MakeText(TEXT("points from\nthree vehicles"), 17.f, TldmColors::Ink(), ETldmFont::Text, false), FMargin(Dp(12.f), 0.f, 0.f, Dp(10.f)), false, VAlign_Bottom);
+	AddV(Content, Total);
+
 	UHorizontalBox* Stats = MakeHBox();
-	auto AddStat = [this, Stats](const FString& Label, const FString& Value)
+	auto AddStat = [this, Stats](const FString& Label, int32 Done, int32 Of)
 	{
 		UVerticalBox* Cell = MakeVBox();
-		AddV(Cell, MakeText(Value, 28, TldmColors::White(), true, false));
-		AddV(Cell, MakeText(Label, 18, TldmColors::White(0.75f), false, false), FMargin(0.f, 2.f, 0.f, 0.f));
-		AddH(Stats, Cell, FMargin(0.f, 0.f, 12.f, 0.f), true, VAlign_Top);
+		AddV(Cell, MakeText(FString::Printf(TEXT("%d of %d"), Done, Of), 22.f, TldmColors::Ink(), ETldmFont::Title, false));
+		AddV(Cell, MakeText(Label, 14.5f, TldmColors::Mute(), ETldmFont::Text, false));
+		AddH(Stats, Cell, FMargin(0.f), true, VAlign_Top);
 	};
-	AddStat(TEXT("Parts read"), FString::Printf(TEXT("%d / %d"), Read, Parts));
-	AddStat(TEXT("Answers right"), FString::Printf(TEXT("%d / %d"), Correct, Parts));
-	AddStat(TEXT("Missions done"), FString::Printf(TEXT("%d / %d"), MissionsDone, Missions));
-	AddV(Summary, Stats);
-	AddV(Content, MakeBox(TldmColors::Navy(), 28.f, FMargin(28.f), Summary));
+	AddStat(TEXT("Parts read"), Read, Parts);
+	AddStat(TEXT("Answers right"), Correct, Parts);
+	AddStat(TEXT("Missions"), MissionsDone, Missions);
+	AddV(Content, Stats, FMargin(0.f, Dp(12.f), 0.f, Dp(18.f)));
 
-	// ---- What to try next ------------------------------------------------------------------
-	TArray<FString> Suggestions;
-	for (const FTldmExhibit& Exhibit : Exhibits)
+	for (int32 i = 0; i < Exhibits.Num(); ++i)
 	{
-		const int32 Unread = Exhibit.Hotspots.Num() - Progress->GetReadCount(Exhibit.Id);
-		const int32 NotRight = Exhibit.Hotspots.Num() - Progress->GetCorrectCount(Exhibit);
-		const int32 Best = Progress->GetBestMissionScore(Exhibit.Id);
-		if (Unread > 0)
-		{
-			Suggestions.Add(FString::Printf(TEXT("Read the %d remaining %s %s in Level 1 Explore."), Unread, *Exhibit.ShortName, Unread == 1 ? TEXT("part") : TEXT("parts")));
-		}
-		else if (NotRight > 0)
-		{
-			Suggestions.Add(FString::Printf(TEXT("Find and answer %d more %s %s in Level 2 Discover."), NotRight, *Exhibit.ShortName, NotRight == 1 ? TEXT("part") : TEXT("parts")));
-		}
-		else if (Exhibit.Mission.IsValid() && Best < Exhibit.Mission.GetMaxScore())
-		{
-			Suggestions.Add(Best > 0
-				? FString::Printf(TEXT("Beat your best score of %d in the %s mission. Faster runs earn more."), Best, *Exhibit.Mission.Title)
-				: FString::Printf(TEXT("Play the %s mission in Level 3 Command for up to %d points."), *Exhibit.Mission.Title, Exhibit.Mission.GetMaxScore()));
-		}
-		if (const FTldmSkin* Next = Progress->GetNextLockedSkin(Exhibit.Id))
-		{
-			Suggestions.Add(FString::Printf(TEXT("Earn %d more %s points to unlock the %s skin."),
-				Next->Points - Progress->GetExhibitPoints(Exhibit.Id), *Exhibit.ShortName, *Next->Name));
-		}
-	}
-	AddV(Content, MakeSectionHeader(TEXT("Next steps"), TEXT("What to try next")), FMargin(0.f, SectionGap, 0.f, 18.f));
-	UVerticalBox* Next = MakeVBox();
-	if (Suggestions.Num() == 0)
-	{
-		Suggestions.Add(TEXT("You have done everything in the app. Well done. Visit the museum to see the real vehicles."));
-	}
-	for (int32 i = 0; i < Suggestions.Num(); ++i)
-	{
-		UHorizontalBox* Row = MakeHBox();
-		AddH(Row, MakeIconBadge(TEXT("tip"), 24.f, 44.f, 22.f, TldmColors::BrassTint(), TldmColors::BrassDark()), FMargin(0.f), false, VAlign_Top);
-		AddH(Row, MakeText(Suggestions[i], 21, TldmColors::Ink()), FMargin(16.f, 6.f, 0.f, 0.f), true, VAlign_Top);
-		AddV(Next, Row, FMargin(0.f, i > 0 ? 16.f : 0.f, 0.f, 0.f));
-	}
-	AddV(Content, MakeCard(Next));
-
-	// ---- One card per vehicle: what was learned and its own points ------------------------
-	AddV(Content, MakeSectionHeader(TEXT("By vehicle"), TEXT("What you have learned")), FMargin(0.f, SectionGap, 0.f, 18.f));
-	for (const FTldmExhibit& Exhibit : Exhibits)
-	{
-		UVerticalBox* Card = MakeVBox();
-		UHorizontalBox* Title = MakeHBox();
-		AddH(Title, MakeText(Exhibit.ShortName, 26, TldmColors::Heading(), true, false), FMargin(0.f), true);
-		AddH(Title, MakeChip(FString::Printf(TEXT("%d PTS"), Progress->GetExhibitPoints(Exhibit.Id)), TldmColors::Brass(), TldmColors::White()));
-		AddV(Card, Title, FMargin(0.f, 0.f, 0.f, 12.f));
-
-		TArray<FString> Learned;
-		for (int32 i = 0; i < Exhibit.Hotspots.Num(); ++i)
-		{
-			if (Progress->IsHotspotRead(Exhibit.Id, i))
-			{
-				Learned.Add(Exhibit.Hotspots[i].Title);
-			}
-		}
-		AddV(Card, MakeText(Learned.Num() > 0
-			? FString::Printf(TEXT("Learned: %s."), *FString::Join(Learned, TEXT(", ")))
-			: FString(TEXT("Not started. Open it in AR and read the brass pins.")), 20, TldmColors::Ink()));
-
-		const int32 Best = Progress->GetBestMissionScore(Exhibit.Id);
-		FString Line = FString::Printf(TEXT("%d of %d answers right"), Progress->GetCorrectCount(Exhibit), Exhibit.Hotspots.Num());
-		if (Exhibit.Mission.IsValid())
-		{
-			Line += Best > 0 ? FString::Printf(TEXT("  ·  mission best %d of %d"), Best, Exhibit.Mission.GetMaxScore())
-				: FString(TEXT("  ·  mission not played"));
-		}
-		Line += FString::Printf(TEXT("  ·  %d of %d skins"), Progress->GetUnlockedSkinCount(Exhibit.Id), Progress->GetSkins().Num());
-		AddV(Card, MakeText(Line, 19, TldmColors::Muted()), FMargin(0.f, 8.f, 0.f, 0.f));
-		AddV(Content, MakeCard(Card), FMargin(0.f, 0.f, 0.f, 14.f));
+		AddV(Content, MakeLine());
+		AddV(Content, MakeVehicleProgress(i, Exhibits[i]));
 	}
 }
+
+UWidget* UTldmAboutScreen::MakeVehicleProgress(int32 Index, const FTldmExhibit& Exhibit)
+{
+	ATldmPlayerController* PC = GetAppController();
+	const UTldmProgressSubsystem* Progress = PC->GetProgress();
+	const int32 Points = Progress->GetExhibitPoints(Exhibit.Id);
+	const int32 Best = Progress->GetBestMissionScore(Exhibit.Id);
+	const FTldmSkin* Skin = Progress->GetSelectedSkin(Exhibit.Id);
+	const FTldmSkin* Next = Progress->GetNextLockedSkin(Exhibit.Id);
+
+	UVerticalBox* Words = MakeVBox();
+	UHorizontalBox* Title = MakeHBox();
+	AddH(Title, MakeText(Exhibit.GetShortName(), 19.f, TldmColors::Ink(), ETldmFont::Title, false), FMargin(0.f), true);
+	AddH(Title, MakeText(FString::Printf(TEXT("%s pts"), *Grouped(Points)), 20.f, TldmColors::Ink(), ETldmFont::Title, false));
+	AddV(Words, Title);
+	const bool bStarted = Points > 0 || Progress->GetReadCount(Exhibit.Id) > 0;
+	AddV(Words, MakeText(Best > 0 ? FString::Printf(TEXT("Mission best %d of %d"), Best, Exhibit.Mission.GetMaxScore())
+		: bStarted ? FString(TEXT("Mission not played yet")) : FString(TEXT("Not started")), 14.5f, TldmColors::Mute()), FMargin(0.f, Dp(2.f), 0.f, 0.f));
+	UHorizontalBox* Top = MakeHBox();
+	if (UImage* Picture = MakePicture(FString::Printf(TEXT("vehicles/%s_%s_above"), *Exhibit.Id, Skin ? *Skin->Id : TEXT("navy-grey")), Dp(112.f)))
+	{
+		AddH(Top, Picture, FMargin(Dp(-10.f), Dp(-6.f), Dp(12.f), Dp(-6.f)));
+	}
+	AddH(Top, Words, FMargin(0.f), true);
+
+	// ---- Bar towards the last skin, cut where each skin unlocks ----------------------------------
+	int32 Goal = 1;
+	for (const FTldmSkin& Each : Progress->GetSkins())
+	{
+		Goal = FMath::Max(Goal, Each.Points);
+	}
+	UCanvasPanel* Bar = MakeCanvas();
+	const float Fraction = FMath::Clamp(static_cast<float>(Points) / Goal, 0.f, 1.f);
+	AddToCanvas(Bar, MakeBox(TldmColors::Line(), Dp(5.f), FMargin(0.f)), FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f, Dp(3.f)));
+	if (Fraction > 0.f)
+	{
+		AddToCanvas(Bar, MakeBox(TldmColors::Strong(), Dp(5.f), FMargin(0.f)), FAnchors(0.f, 0.f, Fraction, 1.f), FMargin(0.f, Dp(3.f)));
+	}
+	for (const FTldmSkin& Each : Progress->GetSkins())
+	{
+		if (Each.Points > 0 && Each.Points < Goal)
+		{
+			const float At = static_cast<float>(Each.Points) / Goal;
+			AddToCanvas(Bar, MakeBox(TldmColors::Page(), 0.f, FMargin(0.f)), FAnchors(At, 0.f, At, 1.f), FMargin(0.f, 0.f, Dp(3.f), 0.f), FVector2D(0.5f, 0.f));
+		}
+	}
+
+	UVerticalBox* Box = MakeVBox();
+	AddV(Box, Top);
+	AddV(Box, MakeSizeBox(Bar, 0.f, Dp(16.f)), FMargin(0.f, Dp(9.f), 0.f, 0.f));
+	AddV(Box, MakeText(Next ? FString::Printf(TEXT("%d more for %s"), Next->Points - Points, *Next->Name) : FString(TEXT("Every skin unlocked")), 14.5f, TldmColors::Ink()),
+		FMargin(0.f, Dp(3.f), 0.f, 0.f));
+	return MakeButton(Box, TldmColors::Clear(), 0.f, FMargin(0.f, Dp(14.f)), [PC, Index]() { PC->OpenExhibit(Index); });
+}
+
+// ---------------------------------------------------------------------------
+// How to play
+// ---------------------------------------------------------------------------
 
 void UTldmAboutScreen::BuildGuide(UVerticalBox* Content)
 {
-	UVerticalBox* Guide = MakeVBox();
-	AddV(Guide, MakeInfoRow(TEXT("camera"), TEXT("Camera"),
-		TEXT("Off: the exhibit appears in a virtual scene. On: aim at a floor, wait for the cyan ring, then tap to place.")));
-	AddV(Guide, MakeInfoRow(TEXT("explore"), TEXT("Level 1: Explore"),
-		TEXT("Learn and explore. Place the model, pinch to resize, drag or twist to turn it left and right. Tap the brass pins to read about each part.")),
-		FMargin(0.f, 24.f, 0.f, 0.f));
-	AddV(Guide, MakeInfoRow(TEXT("search"), TEXT("Level 2: Discover"),
-		TEXT("Test your memory. The pins are hidden and the app names a part. Tap it on the model, then answer its question. A first-try find earns 50 points and a correct answer earns 100. A miss costs nothing and brings a tip.")),
-		FMargin(0.f, 24.f, 0.f, 0.f));
-	AddV(Guide, MakeInfoRow(TEXT("operate"), TEXT("Level 3: Command"),
-		TEXT("Left thumb sets the throttle, right thumb turns the helm. Start the timed mission to earn points, or drive freely.")),
-		FMargin(0.f, 24.f, 0.f, 0.f));
-	AddV(Guide, MakeInfoRow(TEXT("palette"), TEXT("Points and skins"),
-		TEXT("Every level is open from the start. Each vehicle has its own points, so the quizzes and mission of a vehicle unlock that vehicle's skins. Tap the Skin button in AR to switch between unlocked skins.")),
-		FMargin(0.f, 24.f, 0.f, 0.f));
-	AddV(Guide, MakeInfoRow(TEXT("reset"), TEXT("Reset"),
-		TEXT("Clears the placement if tracking drifts. In the virtual scene it restores the original view. In Command it brings the vehicle back to centre. It never clears your progress.")),
-		FMargin(0.f, 24.f, 0.f, 0.f));
-	AddV(Content, MakeCard(Guide));
-
-	AddV(Content, MakeSectionHeader(TEXT("Tips"), TEXT("Best results")), FMargin(0.f, SectionGap, 0.f, 18.f));
-	UVerticalBox* Tips = MakeVBox();
-	AddV(Tips, MakeInfoRow(TEXT("tip"), TEXT("Good light, textured surface"),
-		TEXT("Wooden tables, rugs and tiled floors track well. Plain white tables, glass and mirrors are hard for the camera.")));
-	AddV(Tips, MakeInfoRow(TEXT("swipe"), TEXT("Move slowly"),
-		TEXT("Sweep the phone gently while scanning. Fast moves make tracking slip.")), FMargin(0.f, 24.f, 0.f, 0.f));
-	AddV(Content, MakeCard(Tips));
+	auto AddLevel = [this, Content](const TCHAR* Picture, int32 Number, const TCHAR* Title, const TCHAR* Text)
+	{
+		if (UImage* Image = MakePicture(Picture, Dp(320.f)))
+		{
+			AddV(Content, Image);
+		}
+		UVerticalBox* Words = MakeVBox();
+		AddV(Words, MakeText(Title, 19.f, TldmColors::Ink(), ETldmFont::Title, false));
+		AddV(Words, MakeText(Text, 16.f, TldmColors::Ink()), FMargin(0.f, Dp(2.f), 0.f, 0.f));
+		UHorizontalBox* Row = MakeHBox();
+		AddH(Row, MakeSizeBox(MakeText(FString::FromInt(Number), 44.f, TldmColors::Accent(), ETldmFont::Title, false), Dp(26.f), 0.f), FMargin(0.f), false, VAlign_Top);
+		AddH(Row, Words, FMargin(Dp(14.f), Dp(6.f), 0.f, 0.f), true, VAlign_Top);
+		AddV(Content, Row, FMargin(0.f, Dp(6.f), 0.f, Dp(22.f)));
+	};
+	AddLevel(TEXT("guide/explore"), 1, TEXT("Explore"), TEXT("Turn and resize the vehicle. Tap the gold pins to read about each part."));
+	AddLevel(TEXT("guide/discover"), 2, TEXT("Discover"), TEXT("The pins disappear. Find the part the app names, then answer a question. Up to 150 points for each part."));
+	AddLevel(TEXT("guide/command"), 3, TEXT("Command"), TEXT("Left thumb on the throttle, right thumb on the helm. Finish the mission in time for up to 500 points."));
 }
 
-void UTldmAboutScreen::BuildTeam(UVerticalBox* Content)
-{
-	AddV(Content, MakeSectionHeader(TEXT("JEVENGERS  ·  Section 1 Group 6"), TEXT("Project team")), FMargin(0.f, 0.f, 0.f, 18.f));
-	UVerticalBox* Team = MakeVBox();
-	AddV(Team, MakeMemberRow(TEXT("Team/uzair"), TEXT("MU"), TEXT("Muhammad Uzair bin Shamsulbaharin"), TEXT("Project Manager, XR Developer")));
-	AddV(Team, MakeMemberRow(TEXT("Team/dhiya"), TEXT("DM"), TEXT("Muhammad Dhiya Mirza bin Mohd Farish"), TEXT("Editor, Co-Animator")), FMargin(0.f, 20.f, 0.f, 0.f));
-	AddV(Team, MakeMemberRow(TEXT("Team/jeven"), TEXT("CJ"), TEXT("Capuras Jeven John Gelaga"), TEXT("Animator, 3D Modeller")), FMargin(0.f, 20.f, 0.f, 0.f));
-	AddV(Team, MakeMemberRow(TEXT("Team/daniel"), TEXT("DD"), TEXT("Daniel Dev bin Dev Anand"), TEXT("Technical Artist")), FMargin(0.f, 20.f, 0.f, 0.f));
-	AddV(Team, MakeMemberRow(TEXT("Team/xinhao"), TEXT("XH"), TEXT("Cheng Xin Hao"), TEXT("UI/UX Designer, 3D Generalist")), FMargin(0.f, 20.f, 0.f, 0.f));
-	AddV(Content, MakeCard(Team));
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
 
-	AddV(Content, MakeSectionHeader(TEXT("Course"), TEXT("Academic project")), FMargin(0.f, SectionGap, 0.f, 18.f));
-	AddV(Content, MakeCard(MakeInfoRow(TEXT("school"), TEXT("BITM3113 Interactive Media Project Management"),
-		TEXT("Faculty of Information and Communication Technology (FTMK), Universiti Teknikal Malaysia Melaka (UTeM)"))));
-
-	AddV(Content, MakeText(TEXT("Academic prototype. Not an official app of the Royal Malaysian Navy or the museum. Icons: Google Material Icons (Apache 2.0)."),
-		17, TldmColors::Muted(), false, true, ETextJustify::Center), FMargin(0.f, 32.f, 0.f, 0.f));
-}
-
-UWidget* UTldmAboutScreen::MakeSettings()
+void UTldmAboutScreen::BuildSettings(UVerticalBox* Content)
 {
 	ATldmPlayerController* PC = GetAppController();
 	UTldmGameInstance* GI = GetTldmGameInstance();
-	UVerticalBox* Box = MakeVBox();
+	if (!GI)
+	{
+		return;
+	}
+	auto AddTitle = [this, Content](const TCHAR* Title) { AddV(Content, MakeText(Title, 19.f, TldmColors::Ink(), ETldmFont::Title, false)); };
 
-	// Theme
-	AddV(Box, MakeText(TEXT("Theme"), 24, TldmColors::Heading(), true));
-	AddV(Box, MakeText(TEXT("Dark mode is easier on the eyes in dim museum halls."), 20, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 14.f));
-	AddV(Box, MakeSegmented({ TEXT("light"), TEXT("dark") }, { TEXT("Light"), TEXT("Dark") }, TldmColors::IsDark() ? 1 : 0, TldmColors::Paper(),
+	AddTitle(TEXT("Theme"));
+	AddV(Content, MakeSegmented({ TEXT("light"), TEXT("dark") }, { TEXT("Light"), TEXT("Dark") }, TldmColors::IsDark() ? 1 : 0,
 		[PC](int32 Index)
 		{
-			if (PC && (Index == 1) != TldmColors::IsDark())
+			if ((Index == 1) != TldmColors::IsDark())
 			{
 				PC->ToggleDarkMode();
 			}
-		}));
+		}), FMargin(0.f, Dp(10.f), 0.f, Dp(22.f)));
+	AddV(Content, MakeLine());
 
-	AddV(Box, MakeSizeBox(MakeBox(TldmColors::Line(), 0.f, FMargin(0.f)), 0.f, 2.f), FMargin(0.f, 28.f));
-
-	// Sound
-	AddV(Box, MakeText(TEXT("Sound"), 24, TldmColors::Heading(), true));
-	AddV(Box, MakeText(TEXT("Turn all sound on or off, or set the volume of each kind below."), 20, TldmColors::Muted()),
-		FMargin(0.f, 4.f, 0.f, 14.f));
+	// ---- Sound ---------------------------------------------------------------------------------
 	UVerticalBox* Sliders = MakeVBox();
 	TWeakObjectPtr<UVerticalBox> WeakSliders(Sliders);
 	auto ShowSliders = [WeakSliders](bool bSoundOn)
@@ -310,138 +284,118 @@ UWidget* UTldmAboutScreen::MakeSettings()
 			WeakSliders->SetVisibility(bSoundOn ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::HitTestInvisible);
 		}
 	};
-	AddV(Box, MakeSegmented({ FString(), FString() }, { TEXT("On"), TEXT("Off") }, (GI && GI->IsSoundEnabled()) ? 0 : 1, TldmColors::Paper(),
-		[GI, ShowSliders](int32 Index)
-		{
-			if (GI && GI->IsSoundEnabled() != (Index == 0))
-			{
-				GI->SetSoundEnabled(Index == 0);
-			}
-			ShowSliders(Index == 0);
-		}));
-	auto AddSlider = [this, GI, Sliders](ETldmVolume Group, const TCHAR* Title, const TCHAR* Body)
+	AddV(Content, MakeSwitchRow(TEXT("Sound"), GI->IsSoundEnabled(), [GI, ShowSliders](bool bOn)
 	{
-		AddV(Sliders, MakeSlider(Title, Body, GI ? GI->GetVolume(Group) : 1.f, TldmColors::Paper(),
-			[GI, Group](float Value, bool bDone)
+		GI->SetSoundEnabled(bOn);
+		ShowSliders(bOn);
+	}));
+	auto AddSlider = [this, GI, Sliders](ETldmVolume Group, const TCHAR* Title)
+	{
+		AddV(Sliders, MakeSlider(Title, GI->GetVolume(Group), [GI, Group](float Value, bool bDone)
+		{
+			GI->SetVolume(Group, Value, bDone);
+			if (bDone)
 			{
-				if (GI)
-				{
-					GI->SetVolume(Group, Value, bDone);
-					if (bDone)
-					{
-						GI->PreviewVolume(Group);
-					}
-				}
-			}), FMargin(0.f, 18.f, 0.f, 0.f));
+				GI->PreviewVolume(Group);
+			}
+		}), FMargin(0.f, Dp(8.f), 0.f, 0.f));
 	};
-	AddSlider(ETldmVolume::Music, TEXT("Background music"), TEXT("The quiet music that plays on every page."));
-	AddSlider(ETldmVolume::Vehicles, TEXT("Vehicle sounds"), TEXT("Engines, rotor and sonar."));
-	AddSlider(ETldmVolume::Effects, TEXT("Sound effects"), TEXT("Answers, pins, missions and unlocks."));
-	ShowSliders(GI && GI->IsSoundEnabled());
-	AddV(Box, Sliders, FMargin(0.f, 6.f, 0.f, 0.f));
+	AddSlider(ETldmVolume::Music, TEXT("Background music"));
+	AddSlider(ETldmVolume::Vehicles, TEXT("Vehicle sounds"));
+	AddSlider(ETldmVolume::Effects, TEXT("Sound effects"));
+	ShowSliders(GI->IsSoundEnabled());
+	AddV(Content, Sliders, FMargin(0.f, 0.f, 0.f, Dp(18.f)));
+	AddV(Content, MakeLine(), FMargin(0.f, 0.f, 0.f, Dp(26.f)));
 
-	AddV(Box, MakeSizeBox(MakeBox(TldmColors::Line(), 0.f, FMargin(0.f)), 0.f, 2.f), FMargin(0.f, 28.f));
+	// ---- Updates ---------------------------------------------------------------------------------
+	AddTitle(TEXT("Updates"));
+	AddV(Content, MakeSwitchRow(TEXT("Check when the app starts"), GI->IsAutoUpdateEnabled(), [GI](bool bOn) { GI->SetAutoUpdateEnabled(bOn); }));
+	UpdateArea = MakeVBox();
+	AddV(Content, UpdateArea);
+	RefreshUpdates();
+	AddV(Content, MakeLine(), FMargin(0.f, Dp(32.f), 0.f, Dp(26.f)));
 
-	// Game progress
-	AddV(Box, MakeText(TEXT("Game progress"), 24, TldmColors::Heading(), true));
-	AddV(Box, MakeText(TEXT("Points, level progress and skins are saved on this phone. Clearing them starts every exhibit again from Level 1."),
-		20, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 14.f));
-	// Two taps, so a stray touch cannot wipe a visitor's progress.
-	UTextBlock* ResetLabel = MakeText(TEXT("Reset progress"), 21, TldmColors::Danger(), true, false);
-	TWeakObjectPtr<UTextBlock> WeakLabel(ResetLabel);
-	TSharedRef<bool> bArmed = MakeShared<bool>(false);
-	AddV(Box, MakeGlassButton(MakeButton(ResetLabel, TldmColors::Clear(), 999.f, FMargin(24.f, 14.f),
-		[PC, WeakLabel, bArmed]()
+	// ---- Game progress -----------------------------------------------------------------------------
+	AddTitle(TEXT("Game progress"));
+	AddV(Content, MakeText(TEXT("Points and skins are saved on this phone only. Clearing them starts every vehicle from zero."), 16.f, TldmColors::Mute()),
+		FMargin(0.f, Dp(4.f), 0.f, Dp(16.f)));
+	ClearArea = MakeVBox();
+	AddV(Content, ClearArea);
+	RefreshClear(false, false);
+}
+
+void UTldmAboutScreen::RefreshUpdates()
+{
+	UTldmGameInstance* GI = GetTldmGameInstance();
+	SeenUpdateRevision = GI->GetUpdateRevision();
+	UpdateArea->ClearChildren();
+	const FString Message = GI->GetUpdateMessage().IsEmpty() ? FString::Printf(TEXT("Version %s is installed."), *UTldmGameInstance::GetAppVersion()) : GI->GetUpdateMessage();
+	AddV(UpdateArea, MakeText(Message, 16.f, TldmColors::Mute()), FMargin(0.f, 0.f, 0.f, Dp(12.f)));
+	if (GI->GetUpdateState() == ETldmUpdateState::Available)
+	{
+		AddV(UpdateArea, MakeMainButton(TEXT("download"), TEXT("Download"), [GI]() { GI->OpenUpdateDownload(); }), FMargin(0.f, 0.f, 0.f, Dp(12.f)));
+	}
+	AddV(UpdateArea, MakePlainButton(TEXT("update"), TEXT("Check now"), [GI]() { GI->CheckForUpdates(); }, TldmColors::Ink()));
+}
+
+void UTldmAboutScreen::RefreshClear(bool bArmed, bool bCleared)
+{
+	ClearArea->ClearChildren();
+	const TCHAR* Label = bCleared ? TEXT("Progress cleared") : bArmed ? TEXT("Tap again to clear it") : TEXT("Clear all progress");
+	const FLinearColor Color = bCleared ? TldmColors::Mute() : TldmColors::Red();
+	AddV(ClearArea, MakePlainButton(FString(), Label, [this, bArmed, bCleared]()
+	{
+		if (bCleared)
 		{
-			if (!*bArmed)
-			{
-				*bArmed = true;
-				if (WeakLabel.IsValid())
-				{
-					WeakLabel->SetText(FText::FromString(TEXT("Tap again to clear all progress")));
-				}
-				return;
-			}
-			if (UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr)
-			{
-				Progress->ResetAll();
-			}
-			if (PC)
-			{
-				PC->ShowScreen(ETldmScreen::About, ETldmTransition::None);
-			}
-		}), 999.f, TldmColors::Paper()), FMargin(0.f), HAlign_Left);
-
-	AddV(Box, MakeSizeBox(MakeBox(TldmColors::Line(), 0.f, FMargin(0.f)), 0.f, 2.f), FMargin(0.f, 28.f));
-
-	// Updates
-	AddV(Box, MakeText(TEXT("Updates"), 24, TldmColors::Heading(), true));
-	AddV(Box, MakeText(FString::Printf(TEXT("Installed version %s. New versions are published on GitHub."), *UTldmGameInstance::GetAppVersion()),
-		20, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 14.f));
-	AddV(Box, MakeText(TEXT("Check automatically when the app starts"), 21, TldmColors::Ink()), FMargin(0.f, 0.f, 0.f, 10.f));
-	AddV(Box, MakeSegmented({ FString(), FString() }, { TEXT("On"), TEXT("Off") }, (GI && GI->IsAutoUpdateEnabled()) ? 0 : 1, TldmColors::Paper(),
-		[GI](int32 Index)
+			return;
+		}
+		UTldmProgressSubsystem* Progress = GetAppController()->GetProgress();
+		if (bArmed && Progress)
 		{
-			if (GI)
-			{
-				GI->SetAutoUpdateEnabled(Index == 0);
-			}
-		}));
+			Progress->ResetAll();
+		}
+		RefreshClear(!bArmed, bArmed);
+	}, Color));
+}
 
-	UpdateStatus = MakeText(TEXT(""), 20, TldmColors::BrassDark(), true);
-	AddV(Box, UpdateStatus, FMargin(0.f, 18.f, 0.f, 14.f));
+// ---------------------------------------------------------------------------
+// Team
+// ---------------------------------------------------------------------------
 
-	UHorizontalBox* Buttons = MakeHBox();
-	AddH(Buttons, MakeGlassButton(MakeIconButton(TEXT("update"), TEXT("Check now"), 21, 30.f, TldmColors::Clear(), TldmColors::Heading(), FMargin(24.f, 14.f), 999.f,
-		[GI]() { if (GI) { GI->CheckForUpdates(); } }), 999.f, TldmColors::Paper()));
-	UWidget* Download = MakeGlassButton(MakeIconButton(TEXT("download"), TEXT("Download"), 21, 30.f, TldmColors::Clear(), TldmColors::White(), FMargin(24.f, 14.f), 999.f,
-		[GI]() { if (GI) { GI->OpenUpdateDownload(); } }), 999.f, TldmColors::Paper(), BrassGlass());
-	DownloadButton = Download;
-	AddH(Buttons, Download, FMargin(12.f, 0.f, 0.f, 0.f));
-	AddV(Box, Buttons, FMargin(0.f), HAlign_Left);
-	return Box;
+void UTldmAboutScreen::BuildTeam(UVerticalBox* Content)
+{
+	AddV(Content, MakeText(TEXT("JEVENGERS, Section 1 Group 6"), 17.f, TldmColors::Ink()), FMargin(0.f, 0.f, 0.f, Dp(4.f)));
+	auto AddMember = [this, Content](const TCHAR* Photo, const TCHAR* Name, const TCHAR* Role)
+	{
+		UVerticalBox* Words = MakeVBox();
+		AddV(Words, MakeText(Name, 17.f, TldmColors::Ink(), ETldmFont::TextBold));
+		AddV(Words, MakeText(Role, 14.5f, TldmColors::Mute()));
+		UHorizontalBox* Row = MakeHBox();
+		if (UImage* Picture = MakePicture(Photo, Dp(64.f)))
+		{
+			AddH(Row, Picture, FMargin(0.f, 0.f, Dp(16.f), 0.f));
+		}
+		AddH(Row, Words, FMargin(0.f), true);
+		AddV(Content, Row, FMargin(0.f, Dp(9.f)));
+	};
+	AddMember(TEXT("Team/uzair"), TEXT("Muhammad Uzair bin Shamsulbaharin"), TEXT("Project Manager, XR Developer"));
+	AddMember(TEXT("Team/dhiya"), TEXT("Muhammad Dhiya Mirza bin Mohd Farish"), TEXT("Editor, Co-Animator"));
+	AddMember(TEXT("Team/jeven"), TEXT("Capuras Jeven John Gelaga"), TEXT("Animator, 3D Modeller"));
+	AddMember(TEXT("Team/daniel"), TEXT("Daniel Dev bin Dev Anand"), TEXT("Technical Artist"));
+	AddMember(TEXT("Team/xinhao"), TEXT("Cheng Xin Hao"), TEXT("UI/UX Designer, 3D Generalist"));
+	AddV(Content, MakeLine(), FMargin(0.f, Dp(12.f), 0.f, Dp(14.f)));
+	AddV(Content, MakeText(TEXT("BITM3113 Interactive Media Project Management"), 19.f, TldmColors::Ink(), ETldmFont::Title));
+	AddV(Content, MakeText(TEXT("FTMK, Universiti Teknikal Malaysia Melaka"), 16.f, TldmColors::Mute()), FMargin(0.f, Dp(4.f), 0.f, 0.f));
+	AddV(Content, MakeText(TEXT("Student project, not an official app of the Royal Malaysian Navy or the museum. Icons: Google Material Icons (Apache 2.0). Fonts: Saira and Overpass (SIL Open Font License)."),
+		14.5f, TldmColors::Mute()), FMargin(0.f, Dp(20.f), 0.f, 0.f));
 }
 
 void UTldmAboutScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	const UTldmGameInstance* GI = GetTldmGameInstance();
-	if (!GI || !UpdateStatus || GI->GetUpdateRevision() == SeenUpdateRevision)
+	if (GI && UpdateArea && GI->GetUpdateRevision() != SeenUpdateRevision)
 	{
-		return;
+		RefreshUpdates();
 	}
-	SeenUpdateRevision = GI->GetUpdateRevision();
-	const FString Message = GI->GetUpdateMessage().IsEmpty() ? FString(TEXT("Not checked yet.")) : GI->GetUpdateMessage();
-	UpdateStatus->SetText(FText::FromString(Message));
-	if (DownloadButton)
-	{
-		DownloadButton->SetVisibility(GI->GetUpdateState() == ETldmUpdateState::Available ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	}
-}
-
-UWidget* UTldmAboutScreen::MakeCard(UWidget* Content)
-{
-	return MakeBox(TldmColors::Paper(), 28.f, FMargin(28.f), Content);
-}
-
-UWidget* UTldmAboutScreen::MakeMemberRow(const FString& Photo, const FString& Initials, const FString& Name, const FString& Role)
-{
-	// Round photo from Content/UI/Icons/Team. Without the file, the initials take its place.
-	UWidget* Avatar = MakeIcon(Photo, AvatarSize, TldmColors::White());
-	if (!Avatar)
-	{
-		UBorder* Circle = MakeBox(TldmColors::Brass(), AvatarSize * 0.5f, FMargin(0.f));
-		Circle->SetHorizontalAlignment(HAlign_Center); // before the content: a border hands these to its slot when it is filled
-		Circle->SetVerticalAlignment(VAlign_Center);
-		Circle->SetContent(MakeText(Initials, 26, TldmColors::White(), true, false, ETextJustify::Center));
-		Avatar = Circle;
-	}
-
-	UHorizontalBox* Row = MakeHBox();
-	AddH(Row, MakeSizeBox(Avatar, AvatarSize, AvatarSize));
-	UVerticalBox* Text = MakeVBox();
-	AddV(Text, MakeText(Name, 23, TldmColors::Heading(), true));
-	AddV(Text, MakeText(Role, 20, TldmColors::Muted()), FMargin(0.f, 2.f, 0.f, 0.f));
-	AddH(Row, Text, FMargin(20.f, 0.f, 0.f, 0.f), true);
-	return Row;
 }

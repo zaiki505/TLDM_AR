@@ -44,7 +44,7 @@ ATldmReticle::ATldmReticle()
 		const FVector Dir = FRotator(0.f, Angle, 0.f).Vector();
 		Dash->SetRelativeLocation(Dir * RingRadius);
 		Dash->SetRelativeRotation(FRotator(0.f, Angle + 90.f, 0.f));
-		Dash->SetRelativeScale3D(FVector(0.035f, 0.012f, 0.004f));
+		Dash->SetRelativeScale3D(FVector(0.038f, 0.008f, 0.0005f));
 		SetupMesh(Dash);
 		Dashes.Add(Dash);
 	}
@@ -52,7 +52,7 @@ ATldmReticle::ATldmReticle()
 	Dot = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Dot"));
 	Dot->SetupAttachment(Root);
 	Dot->SetStaticMesh(CylinderFinder.Object);
-	Dot->SetRelativeScale3D(FVector(0.025f, 0.025f, 0.003f));
+	Dot->SetRelativeScale3D(FVector(0.02f, 0.02f, 0.0005f));
 	SetupMesh(Dot);
 }
 
@@ -82,7 +82,7 @@ void ATldmReticle::SetValid(bool bInValid)
 	bValid = bInValid;
 	if (RingMaterial)
 	{
-		RingMaterial->SetVectorParameterValue(TEXT("Color"), bValid ? TldmColors::Cyan() : TldmColors::Amber());
+		RingMaterial->SetVectorParameterValue(TEXT("Color"), bValid ? TldmColors::Brass() : TldmColors::White());
 	}
 }
 

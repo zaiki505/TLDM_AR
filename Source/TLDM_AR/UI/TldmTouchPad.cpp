@@ -33,7 +33,13 @@ void UTldmTouchPad::Emit(ETldmPadEvent Type, const FGeometry& Geometry, const FP
 
 FReply UTldmTouchPad::Begin(const FGeometry& Geometry, const FPointerEvent& Event)
 {
+	const int32 Index = static_cast<int32>(Event.GetPointerIndex());
+	if (bPressed && Index != Pointer)
+	{
+		return FReply::Handled(); // a second finger. Mixing the two would make the value jump between them.
+	}
 	bPressed = true;
+	Pointer = Index;
 	Emit(ETldmPadEvent::Pressed, Geometry, Event);
 	const TSharedPtr<SWidget> Cached = GetCachedWidget();
 	return Cached.IsValid() ? FReply::Handled().CaptureMouse(Cached.ToSharedRef()) : FReply::Handled();
@@ -45,6 +51,10 @@ FReply UTldmTouchPad::Move(const FGeometry& Geometry, const FPointerEvent& Event
 	{
 		return FReply::Unhandled();
 	}
+	if (static_cast<int32>(Event.GetPointerIndex()) != Pointer)
+	{
+		return FReply::Handled(); // the second finger must not reach a scroll box around the pad
+	}
 	Emit(ETldmPadEvent::Moved, Geometry, Event);
 	return FReply::Handled();
 }
@@ -54,6 +64,10 @@ FReply UTldmTouchPad::End(const FGeometry& Geometry, const FPointerEvent& Event)
 	if (!bPressed)
 	{
 		return FReply::Unhandled();
+	}
+	if (static_cast<int32>(Event.GetPointerIndex()) != Pointer)
+	{
+		return FReply::Handled(); // the second finger must not reach a scroll box around the pad
 	}
 	bPressed = false;
 	Emit(ETldmPadEvent::Released, Geometry, Event);
@@ -70,7 +84,7 @@ FReply UTldmTouchPad::NativeOnTouchEnded(const FGeometry& Geometry, const FPoint
 void UTldmTouchPad::NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 {
 	Super::NativeOnMouseCaptureLost(CaptureLostEvent);
-	if (bPressed)
+	if (bPressed && CaptureLostEvent.PointerIndex == Pointer)
 	{
 		bPressed = false;
 		if (OnPad)

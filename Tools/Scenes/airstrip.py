@@ -16,6 +16,12 @@ APRON = (-86.0, -22.0, 26.0, 52.0)     # x0, x1, y0, y1
 TAXI = (-46.0, -36.0)
 
 
+def view_limit(x, y):
+    """How high a plant or the forest may stand here, in metres. Higher ones would hide the mission markers and the
+    plane, because the mission camera looks across the forest edge from 6 to 8 metres away, whichever way the scene turns."""
+    return 3.1 + max(math.hypot(x, y) - 25.6, 0) * .27
+
+
 def clearing(x, y):
     """How far a point is outside the open ground, in metres. Negative inside."""
     a = np.maximum(np.abs(x - 6) - 142, np.abs(y) - 34)
@@ -78,6 +84,7 @@ def forest(x, y):
     ridge = 13 + 9 * math.sin(2 * a + .6) + 6 * math.sin(5 * a + 2) + 3 * math.sin(11 * a)
     rise = max(0.0, min(1.0, (r - 210) / 620))
     second = max(0.0, min(1.0, (r - 620) / 420))
+    top = min(top, view_limit(x, y))
     return top + rise * rise * (3 - 2 * rise) * max(ridge, 2) + second**1.5 * (24 + 17 * math.sin(3 * a + 1.2) + 7 * math.sin(9 * a))
 
 
@@ -280,6 +287,10 @@ def build():
             k.drum(.22, .4, (-105 + 19 * i, s * 9.8, 0), "yellow", 6, .12)
 
 
+# Height of each plant at size 1, a little over the real one because a crown also reaches towards the plane.
+TALL = {"tree1": 15.0, "tree2": 17.2, "tree3": 12.4, "palm1": 13.2, "palm2": 10.5, "bush": 1.7}
+
+
 def plants():
     rng = random.Random(4)
     out = []
@@ -305,6 +316,7 @@ def plants():
         if 2.5 < float(clearing(np.float64(x), np.float64(y))) < 7 and all((x - h[1])**2 + (y - h[2])**2 > 22 for h in hedge):
             hedge.append(("bush", x, y, -.3, rng.uniform(2.0, 3.3), rng.uniform(0, 6.28)))
     out += hedge
+    out = [(kind, x, y, z, min(size, (view_limit(x, y) - z) / TALL[kind]), turn) for kind, x, y, z, size, turn in out]
     for _ in range(46):
         x, y = rng.uniform(-140, 150), rng.choice((rng.uniform(-36, -20), rng.uniform(16, 24)))
         if -4 < float(clearing(np.float64(x), np.float64(y))) and free(x, y):

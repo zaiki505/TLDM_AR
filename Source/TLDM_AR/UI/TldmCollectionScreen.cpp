@@ -1,73 +1,67 @@
 #include "UI/TldmCollectionScreen.h"
+#include "UI/TldmTextField.h"
 #include "AR/TldmColors.h"
-#include "Core/TldmPlayerController.h"
 #include "Core/TldmGameInstance.h"
+#include "Core/TldmPlayerController.h"
+#include "Core/TldmProgress.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
-#include "UI/TldmTextField.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/SizeBox.h"
-#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 
 namespace
 {
-	constexpr float CardHeight = 600.f;    // every card is exactly this tall
-	constexpr float PictureHeight = 320.f;
-	constexpr float CardGap = 28.f;
+	constexpr float BandHeight = 180.f;   // dp
+	constexpr float BandFloor = 143.f;    // where the ground begins below an aircraft
+	constexpr float BandWater = 131.f;    // the waterline of the ship's band
 }
 
 void UTldmCollectionScreen::BuildUI(UCanvasPanel* Root)
 {
-	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Bone());
-	UVerticalBox* Content = MakeScrollContent(Column, FMargin(32.f, 24.f, 32.f, 40.f + NavBarReserve));
+	UVerticalBox* Column = MakePageColumn(Root, TldmColors::Page());
+	UVerticalBox* Content = MakeScrollContent(Column, FMargin(0.f, Dp(12.f), 0.f, NavBarReserve));
+	const FMargin Sides(Dp(20.f), 0.f);
 
-	// ---- Header -------------------------------------------------------------------
-	AddV(Content, MakeText(TEXT("THE FLEET"), 17, TldmColors::BrassDark(), true, false), FMargin(4.f, 8.f, 0.f, 6.f));
-	UHorizontalBox* TitleRow = MakeHBox();
-	AddH(TitleRow, MakeText(TEXT("Collection"), 46, TldmColors::Heading(), true, false), FMargin(0.f), true, VAlign_Bottom);
-	CountText = MakeText(TEXT(""), 20, TldmColors::Muted(), true, false);
-	AddH(TitleRow, MakeBox(TldmColors::Paper(), 999.f, FMargin(16.f, 8.f), CountText), FMargin(0.f), false, VAlign_Center);
-	AddV(Content, TitleRow, FMargin(4.f, 0.f, 4.f, 24.f));
+	AddV(Content, MakeText(TEXT("Collection"), 32.f, TldmColors::Ink(), ETldmFont::Title, false), Sides);
 
-	// ---- Search -------------------------------------------------------------------
-	// Custom field: no grey box of its own, and text, hint and caret colours from the palette in both themes.
-	UTldmTextField* Search = WidgetTree->ConstructWidget<UTldmTextField>(UTldmTextField::StaticClass());
-	Search->Setup(FText::FromString(TEXT("Search the fleet")), 26, TldmColors::Heading(), TldmColors::Muted(),
-		TldmColors::BrassDark(), TldmColors::BrassTint());
+	// ---- Search ---------------------------------------------------------------------------
+	Search = WidgetTree->ConstructWidget<UTldmTextField>(UTldmTextField::StaticClass());
+	Search->Setup(FText::FromString(TEXT("Search ships and aircraft")), 16.f, TldmColors::Ink(), TldmColors::Mute(), TldmColors::Accent(), TldmColors::Line());
 	Search->OnChanged = [this](const FText& Text)
 	{
 		Query = Text.ToString().TrimStartAndEnd();
-		RefreshGrid();
+		RefreshList();
 	};
-
+	ClearButton = MakeSizeBox(MakeButton(MakeLabel(TEXT("close"), FString(), 0.f, TldmColors::Ink(), Dp(24.f)), TldmColors::Clear(), Dp(24.f), FMargin(0.f),
+		[this]() { Search->Clear(); }), Dp(48.f), Dp(48.f));
 	UHorizontalBox* SearchRow = MakeHBox();
-	if (UImage* SearchIcon = MakeIcon(TEXT("search"), 40.f, TldmColors::BrassDark()))
+	if (UImage* Icon = MakeIcon(TEXT("search"), Dp(26.f), TldmColors::Mute()))
 	{
-		AddH(SearchRow, SearchIcon, FMargin(4.f, 0.f, 16.f, 0.f));
+		AddH(SearchRow, Icon, FMargin(0.f, 0.f, Dp(12.f), 0.f));
 	}
-	AddH(SearchRow, MakeSizeBox(Search, 0.f, 56.f), FMargin(0.f), true, VAlign_Center);
-	AddV(Content, MakeOutlineBox(TldmColors::Paper(), TldmColors::Line(), 30.f, FMargin(22.f, 14.f), SearchRow));
+	AddH(SearchRow, MakeSizeBox(Search, 0.f, Dp(48.f)), FMargin(0.f), true); // the whole height takes the tap
+	AddH(SearchRow, ClearButton);
+	AddV(Content, MakeSizeBox(MakeOutlineBox(TldmColors::Plate(), TldmColors::Line(), Dp(14.f), FMargin(Dp(18.f), 0.f, Dp(4.f), 0.f), SearchRow), 0.f, Dp(48.f)),
+		FMargin(Dp(20.f), Dp(12.f), Dp(20.f), 0.f));
 
-	// ---- Category filter: one segmented control ------------------------------------
+	// ---- Kind ---------------------------------------------------------------------------------
 	const TArray<FString> Filters = { TEXT("All"), TEXT("Ships"), TEXT("Aviation") };
-	AddV(Content, MakeSegmented({ TEXT("all"), TEXT("ship"), TEXT("air") }, Filters, FMath::Max(Filters.IndexOfByKey(Filter), 0), TldmColors::Bone(),
+	AddV(Content, MakeSegmented({}, Filters, FMath::Max(Filters.IndexOfByKey(Filter), 0),
 		[this, Filters](int32 Index)
 		{
 			Filter = Filters[Index];
-			RefreshGrid();
-		}), FMargin(0.f, 20.f, 0.f, 28.f));
+			RefreshList();
+		}), FMargin(Dp(20.f), Dp(12.f), Dp(20.f), Dp(24.f)));
 
-	// ---- Cards -----------------------------------------------------------------------
 	List = MakeVBox();
 	AddV(Content, List);
-	RefreshGrid();
-
+	RefreshList();
 }
 
 bool UTldmCollectionScreen::PassesFilter(const FTldmExhibit& Exhibit) const
@@ -76,87 +70,76 @@ bool UTldmCollectionScreen::PassesFilter(const FTldmExhibit& Exhibit) const
 	{
 		return false;
 	}
-	if (Query.IsEmpty())
-	{
-		return true;
-	}
-	return Exhibit.Name.Contains(Query) || Exhibit.Role.Contains(Query) || Exhibit.Category.Contains(Query) || Exhibit.Era.Contains(Query);
+	return Query.IsEmpty() || Exhibit.Name.Contains(Query) || Exhibit.Role.Contains(Query) || Exhibit.Category.Contains(Query)
+		|| Exhibit.Era.Contains(Query) || Exhibit.Summary.Contains(Query);
 }
 
-void UTldmCollectionScreen::RefreshGrid()
+void UTldmCollectionScreen::RefreshList()
 {
-	List->ClearChildren();
 	const UTldmGameInstance* GI = GetTldmGameInstance();
-	if (!GI)
+	if (!GI || !List)
 	{
 		return;
 	}
-
-	int32 Shown = 0;
+	ClearButton->SetVisibility(Query.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	List->ClearChildren();
 	const TArray<FTldmExhibit>& Exhibits = GI->GetExhibits();
+	bool bFound = false;
 	for (int32 i = 0; i < Exhibits.Num(); ++i)
 	{
-		if (!PassesFilter(Exhibits[i]))
+		if (PassesFilter(Exhibits[i]))
 		{
-			continue;
+			AddV(List, MakeBand(i, Exhibits[i]));
+			bFound = true;
 		}
-		AddV(List, MakeCard(i, Exhibits[i]), FMargin(0.f, Shown == 0 ? 0.f : CardGap, 0.f, 0.f));
-		++Shown;
 	}
-
-	if (Shown == 0)
+	if (!bFound)
 	{
-		// Empty state explains what happened and what to try next.
+		ATldmPlayerController* PC = GetAppController();
 		UVerticalBox* Empty = MakeVBox();
-		if (UWidget* Icon = MakeIconBadge(TEXT("search"), 44.f, 96.f, 48.f, TldmColors::Paper(), TldmColors::Muted()))
-		{
-			AddV(Empty, Icon, FMargin(0.f, 40.f, 0.f, 16.f), HAlign_Center);
-		}
-		AddV(Empty, MakeText(TEXT("No exhibits match"), 26, TldmColors::Heading(), true, false, ETextJustify::Center), FMargin(0.f), HAlign_Center);
-		AddV(Empty, MakeText(TEXT("Try another name or switch the filter to All."), 21, TldmColors::Muted(), false, true, ETextJustify::Center),
-			FMargin(0.f, 6.f, 0.f, 0.f), HAlign_Center);
-		AddV(List, Empty);
+		AddV(Empty, MakeText(FString::Printf(TEXT("No exhibit called \u201C%s\u201D"), *Query), 24.f, TldmColors::Ink(), ETldmFont::Title));
+		AddV(Empty, MakeText(TEXT("The app has one ship, one helicopter and one aeroplane."), 17.f, TldmColors::Mute()), FMargin(0.f, Dp(10.f), 0.f, Dp(24.f)));
+		AddV(Empty, MakePlainButton(FString(), TEXT("Show all three"), [PC]() { PC->ShowScreen(ETldmScreen::Collection, ETldmTransition::None); },
+			TldmColors::Ink()));
+		AddV(List, Empty, FMargin(Dp(20.f), 0.f));
 	}
-	CountText->SetText(FText::FromString(FString::Printf(TEXT("%d of %d"), Shown, Exhibits.Num())));
 }
 
-UWidget* UTldmCollectionScreen::MakeCard(int32 Index, const FTldmExhibit& Exhibit)
+UWidget* UTldmCollectionScreen::MakeBand(int32 Index, const FTldmExhibit& Exhibit)
 {
 	ATldmPlayerController* PC = GetAppController();
+	const UTldmProgressSubsystem* Progress = PC ? PC->GetProgress() : nullptr;
+	const FTldmSkin* Skin = Progress ? Progress->GetSelectedSkin(Exhibit.Id) : nullptr;
 	const bool bShip = Exhibit.IsShip();
+	const bool bPlane = Exhibit.IsPlane();
+	const FAnchors Wide(0.f, 0.f, 1.f, 0.f);
 
-	// ---- Picture: category mark until the team adds photos ------------------------
-	UOverlay* Picture = MakeOverlay();
-	AddToOverlay(Picture, MakeBox(bShip ? TldmColors::Navy() : TldmColors::NavySoft(), 24.f, FMargin(0.f)), HAlign_Fill, VAlign_Fill);
-	if (UImage* CategoryIcon = MakeIcon(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("helicopter")), 150.f, TldmColors::White(0.85f)))
+	UCanvasPanel* Band = MakeScenery();
+	const float Ground = bShip ? BandWater : BandFloor;
+	UWidget* Sky = bShip ? MakeGradient(TldmColors::SkyA(), TldmColors::SkyB())
+		: MakeBox(bPlane ? TldmColors::Pick(0xAFC6D6, 0x2C4B66) : TldmColors::Pick(0x8795A1, 0x33424F), 0.f, FMargin(0.f));
+	UWidget* Floor = bShip ? MakeGradient(TldmColors::SeaTop(), TldmColors::Navy()) : MakeBox(TldmColors::Hex(bPlane ? 0x6E8494 : 0x4D5B67), 0.f, FMargin(0.f));
+	AddToCanvas(Band, Sky, Wide, FMargin(0.f, 0.f, 0.f, Dp(Ground)));
+	UImage* Picture = MakePicture(FString::Printf(TEXT("vehicles/%s_%s_side"), *Exhibit.Id, Skin ? *Skin->Id : TEXT("navy-grey")), Dp(bShip ? 330.f : bPlane ? 270.f : 300.f));
+	auto AddPicture = [this, Band, Picture, bShip, bPlane]()
 	{
-		AddToOverlay(Picture, CategoryIcon, HAlign_Center, VAlign_Center);
-	}
-	AddToOverlay(Picture, MakeIconChip(TEXT("check"), TEXT("AR READY"), TldmColors::Cyan(), TldmColors::OnAccent(), 17),
-		HAlign_Left, VAlign_Top, FMargin(20.f));
-	AddToOverlay(Picture, MakeIconChip(bShip ? TEXT("ship") : (Exhibit.IsPlane() ? TEXT("plane") : TEXT("helicopter")), Exhibit.Category, TldmColors::White(0.16f), TldmColors::White(), 17),
-		HAlign_Right, VAlign_Top, FMargin(20.f));
+		if (Picture)
+		{
+			// Runs a little off the right edge.
+			AddToCanvas(Band, Picture, FAnchors(1.f, 0.f), FMargin(Dp(bShip ? 26.f : bPlane ? 22.f : 34.f), Dp(bShip ? 6.f : bPlane ? 38.f : 30.f), 0.f, 0.f),
+				FVector2D(1.f, 0.f), true);
+		}
+	};
+	if (bShip) { AddPicture(); } // the sea covers the hull below the waterline
+	AddToCanvas(Band, Floor, Wide, FMargin(0.f, Dp(Ground), 0.f, Dp(BandHeight - Ground)));
+	if (!bShip) { AddPicture(); }
 
-	// ---- Text ------------------------------------------------------------------------
-	UVerticalBox* Body = MakeVBox();
-	AddV(Body, MakeSizeBox(Picture, 0.f, PictureHeight));
-	AddV(Body, MakeText(Exhibit.Name, 30, TldmColors::Heading(), true, false), FMargin(12.f, 24.f, 12.f, 4.f));
-	AddV(Body, MakeText(Exhibit.Era.ToUpper(), 18, TldmColors::BrassDark(), true, false), FMargin(12.f, 0.f, 12.f, 10.f));
-	AddV(Body, MakeText(Exhibit.Role, 21, TldmColors::Muted()), FMargin(12.f, 0.f, 12.f, 0.f));
+	const FLinearColor Ink = bShip ? TldmColors::Ink() : bPlane ? TldmColors::Pick(0x10213D, 0xFFFFFF) : TldmColors::White();
+	UVerticalBox* Words = MakeVBox();
+	AddV(Words, MakeText(Exhibit.Name, 24.f, Ink, ETldmFont::Title, false));
+	AddV(Words, MakeText(Exhibit.Era, 15.f, Ink, ETldmFont::Text, false), FMargin(0.f, Dp(1.f), 0.f, 0.f));
+	AddToCanvas(Band, Words, FAnchors(0.f, 0.f), FMargin(Dp(20.f), Dp(14.f), 0.f, 0.f), FVector2D::ZeroVector, true);
 
-	// Spacer takes the leftover height, which pins the footer to the bottom of every card.
-	AddV(Body, MakeSpacer(0.f, 0.f), FMargin(0.f), HAlign_Fill, true);
-
-	// ---- Footer ----------------------------------------------------------------------
-	UHorizontalBox* Footer = MakeHBox();
-	AddH(Footer, MakeText(TEXT("View profile"), 22, TldmColors::BrassDark(), true, false), FMargin(0.f), true, VAlign_Center);
-	AddH(Footer, MakeIconBadge(TEXT("arrow"), 28.f, 60.f, 30.f, TldmColors::Brass(), TldmColors::White()));
-	AddV(Body, Footer, FMargin(12.f, 12.f, 8.f, 4.f));
-
-	// Fixed height and clipping keep all cards identical, even if a role line runs long.
-	USizeBox* Sized = MakeSizeBox(MakeBox(TldmColors::Paper(), 32.f, FMargin(16.f), Body), 0.f, CardHeight);
-	Sized->SetClipping(EWidgetClipping::ClipToBounds);
-
-	return MakeButton(Sized, TldmColors::Clear(), 32.f, FMargin(0.f),
+	return MakeButton(MakeSizeBox(Band, 0.f, Dp(BandHeight)), TldmColors::Clear(), 0.f, FMargin(0.f),
 		[PC, Index]() { if (PC) { PC->OpenExhibit(Index); } });
 }

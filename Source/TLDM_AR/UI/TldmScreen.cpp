@@ -30,13 +30,20 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Layout/ArrangedChildren.h"
 #include "Framework/Application/SlateUser.h"
+#include "Fonts/CompositeFont.h"
+#include "Fonts/SlateFontInfo.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 
 namespace
 {
 	/** Radius at or above this means "pill": fully rounded ends whatever the widget's height. */
+	constexpr int32 CopyFrames = 3;          // a copy of the screen is ready this many frames after it is switched on
 	constexpr float PillRadius = 999.f;
 
 	/**
@@ -68,6 +75,26 @@ namespace
 	}
 }
 
+FSlateFontInfo TldmUI::Font(ETldmFont Face, float Px)
+{
+	// Read straight from the .ttf files, the way the engine reads its own fonts, so no font assets are needed.
+	static const TCHAR* const Files[] = { TEXT("Text"), TEXT("TextBold"), TEXT("Title"), TEXT("Number") };
+	static TSharedPtr<const FCompositeFont> Loaded[UE_ARRAY_COUNT(Files)];
+	const int32 Index = static_cast<int32>(Face);
+	const float Size = FMath::RoundToFloat(Px * UnitsPerDp * 72.f / 96.f); // Slate counts letters at 96 dpi
+	if (!Loaded[Index].IsValid())
+	{
+		const FString Path = FPaths::ProjectContentDir() / TEXT("UI/Fonts") / (FString(Files[Index]) + TEXT(".ttf"));
+		if (!IFileManager::Get().FileExists(*Path))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Font not found: %s"), *Path);
+			return FCoreStyle::GetDefaultFontStyle(Face == ETldmFont::Text ? "Regular" : "Bold", Size);
+		}
+		Loaded[Index] = MakeShared<FStandaloneCompositeFont>(NAME_None, Path, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+	}
+	return FSlateFontInfo(Loaded[Index], Size);
+}
+
 void UTldmScreen::InitScreen(ATldmPlayerController* InController)
 {
 	AppController = InController;
@@ -85,7 +112,9 @@ namespace
 	constexpr float ElasticStiffness = 420.f;
 	constexpr float ElasticDamping = 16.f;    // about 0.4 of critical: two or three visible swings
 	constexpr float ElasticMinHold = 0.09f;   // seconds, so that a quick tap still shows
-	constexpr float SegmentedHeight = 80.f;
+	constexpr float SegmentedHeight = Dp(52.f);
+	constexpr float SegmentedRadius = Dp(16.f);
+	constexpr float SegmentedInset = Dp(2.f);
 	constexpr float ScrollEdgeHeight = 72.f;
 
 	constexpr float GlassBlurStrength = 14.f;
@@ -245,7 +274,8 @@ void UTldmScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	TickElastic(InDeltaTime);
 	TickSprings(InDeltaTime);
-	TickSegmented(InDeltaTime); // before the glass, which sends the lens to the material
+	TickSegmented(InDeltaTime);
+	TickSliders(InDeltaTime); // before the glass, which sends the lens to the material
 	TickGlass(InDeltaTime);
 	TickScrollEdges();
 
@@ -503,10 +533,10 @@ void UTldmScreen::TickElastic(float DeltaTime)
 	}
 }
 
-UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget)
+UWidget* UTldmScreen::MakeLiquid(UWidget* Visual, UButton* ClickTarget, const FMargin& Inset)
 {
 	UOverlay* Stack = MakeOverlay();
-	AddToOverlay(Stack, Visual, HAlign_Fill, VAlign_Fill);
+	AddToOverlay(Stack, Visual, HAlign_Fill, VAlign_Fill, Inset);
 	if (ClickTarget)
 	{
 		ClickTarget->SetVisibility(ESlateVisibility::HitTestInvisible); // The pad takes the input instead.
@@ -613,7 +643,7 @@ UWidget* UTldmScreen::MakeLiquidGlass(UWidget* Content, float Radius, const FMar
 		if (Kind == ETldmGlassKind::Inset || Tint.A > 0.f)
 		{
 			// A plain fill. The neutral one matches the round buttons the app shipped with.
-			const FLinearColor Neutral = bDarkTone ? TldmColors::White(0.14f) : TldmColors::GlassPill();
+			const FLinearColor Neutral = bDarkTone ? TldmColors::GlassButton() : TldmColors::GlassPill();
 			return MakeBox(Tint.A > 0.f ? Tint.CopyWithNewOpacity(1.f) : Neutral, Radius, InPadding, Content);
 		}
 		return MakeGlass(Content, Radius, InPadding, bDarkTone);
@@ -639,6 +669,7 @@ UWidget* UTldmScreen::BuildGlass(UWidget* Content, float Radius, const FMargin& 
 	}
 
 	FTldmGlassPiece& Piece = GlassPieces.AddDefaulted_GetRef();
+	bNewGlass = true;
 	Piece.Root = Layers;
 	Piece.Image = Image;
 	Piece.Material = Material;
@@ -649,19 +680,13 @@ UWidget* UTldmScreen::BuildGlass(UWidget* Content, float Radius, const FMargin& 
 	return Layers;
 }
 
-FLinearColor UTldmScreen::BrassGlass()
-{
-	return TldmColors::Brass().CopyWithNewOpacity(0.85f);
-}
-
 UWidget* UTldmScreen::MakePageGlass(UWidget* Content, float Radius, const FLinearColor& Page, const FLinearColor& Tint)
 {
 	if (!TldmGlass::LoadMaterial())
 	{
-		return MakeOutlineBox(Tint.A > 0.f ? Tint.CopyWithNewOpacity(1.f) : TldmColors::Paper(), TldmColors::Line(), Radius, FMargin(0.f), Content);
+		return MakeOutlineBox(Tint.A > 0.f ? Tint.CopyWithNewOpacity(1.f) : TldmColors::Plate(), TldmColors::Line(), Radius, FMargin(0.f), Content);
 	}
-	// Coloured glass carries white words, so it is always the dark kind.
-	UWidget* Root = BuildGlass(Content, Radius, FMargin(0.f), ETldmGlassKind::Control, TldmColors::IsDark() || Tint.A > 0.f, Tint);
+	UWidget* Root = BuildGlass(Content, Radius, FMargin(0.f), ETldmGlassKind::Control, TldmColors::IsDark(), Tint);
 	FindGlass(Root)->Page = Page.CopyWithNewOpacity(1.f);
 	return Root;
 }
@@ -669,14 +694,26 @@ UWidget* UTldmScreen::MakePageGlass(UWidget* Content, float Radius, const FLinea
 UWidget* UTldmScreen::MakeGlassButton(UButton* Button, float Radius, const FLinearColor& Page, const FLinearColor& Tint)
 {
 	UWidget* Root = MakePageGlass(Button, Radius, Page, Tint);
+	SetElasticVisual(Button, Root); // the glass moves, and the button inside it moves along
+	return Root;
+}
+
+UWidget* UTldmScreen::MakeLiquidButton(UButton* Button, float Radius, const FLinearColor& Tint)
+{
+	UWidget* Root = MakeLiquidGlass(Button, Radius, FMargin(0.f), ETldmGlassKind::Control, Tint.A <= 0.f, Tint);
+	SetElasticVisual(Button, Root);
+	return Root;
+}
+
+void UTldmScreen::SetElasticVisual(const UButton* Button, UWidget* Visual)
+{
 	for (FTldmElastic& Entry : Elastics)
 	{
 		if (Entry.Button.Get() == Button)
 		{
-			Entry.Visual = Root; // the glass moves, and the button inside it moves along
+			Entry.Visual = Visual;
 		}
 	}
-	return Root;
 }
 
 UTldmBackdropCapture* UTldmScreen::AddBackdropCapture(UCanvasPanel* Root)
@@ -690,6 +727,66 @@ UTldmBackdropCapture* UTldmScreen::AddBackdropCapture(UCanvasPanel* Root)
 FTldmGlassPiece* UTldmScreen::FindGlass(const UWidget* Root)
 {
 	return Root ? GlassPieces.FindByPredicate([Root](const FTldmGlassPiece& Piece) { return Piece.Root.Get() == Root; }) : nullptr;
+}
+
+FTldmLensTop UTldmScreen::MakeLensTop(UOverlay* Layers, bool bDarkTone)
+{
+	FTldmLensTop Top;
+	if (Layers && TldmGlass::CanBend())
+	{
+		// The copy reaches as far as a lifted lens. The lens only looks inward, so nothing further out is needed.
+		UTldmBackdropCapture* Capture = WidgetTree->ConstructWidget<UTldmBackdropCapture>(UTldmBackdropCapture::StaticClass());
+		Capture->SetVisibility(ESlateVisibility::Collapsed);
+		AddToOverlay(Layers, Capture, HAlign_Fill, VAlign_Fill, FMargin(-32.f));
+		UWidget* Glass = BuildGlass(nullptr, 999.f, FMargin(0.f), ETldmGlassKind::Control, bDarkTone, TldmColors::Clear());
+		Glass->SetVisibility(ESlateVisibility::Collapsed);
+		AddToOverlay(Layers, Glass, HAlign_Fill, VAlign_Fill);
+		FTldmGlassPiece* Piece = FindGlass(Glass);
+		Piece->bFreeShape = true;
+		Piece->LensPart = ETldmLensPart::Lens;
+		Piece->LensZoom = 0.14f;
+		Top.Capture = Capture;
+		Top.Glass = Glass;
+	}
+	return Top;
+}
+
+void UTldmScreen::AddLensTop(UWidget* Bar)
+{
+	const FTldmGlassPiece* Piece = FindGlass(Bar);
+	if (!Piece)
+	{
+		return;
+	}
+	FTldmLensTop Top = MakeLensTop(Cast<UOverlay>(Bar), Piece->bDark);
+	if (Top.Glass.IsValid())
+	{
+		Top.Bar = Bar;
+		LensTops.Add(Top);
+	}
+}
+
+void UTldmScreen::UpdateLensTop(FTldmLensTop& Top, FTldmGlassPiece& Bar, const FLinearColor& Tint)
+{
+	FTldmGlassPiece* Lens = FindGlass(Top.Glass.Get());
+	if (!Lens || !Top.Capture.IsValid())
+	{
+		return;
+	}
+	const bool bLifted = Bar.LensLift > 0.01f && Bar.Lens.Z > 0.0;
+	Top.Copies = bLifted ? Top.Copies + 1 : 0;
+	const bool bReady = Top.Copies > CopyFrames;
+	Top.Capture->SetVisibility(bLifted ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	Top.Glass->SetVisibility(bLifted ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	Top.Glass->SetRenderOpacity(bReady ? 1.f : 0.f);
+	Bar.LensPart = bReady ? ETldmLensPart::Bar : ETldmLensPart::Both;
+	Lens->Shape = Bar.Lens;
+	Lens->Lens = Bar.Lens;
+	Lens->LensCorner = Bar.LensCorner;
+	Lens->LensLift = Bar.LensLift;
+	Lens->LensTint = Tint;
+	Lens->bDark = Bar.bDark;
+	Lens->PushToMaterial();
 }
 
 void UTldmScreen::ShowPanel(UWidget* Panel, bool bShow, ESlateVisibility ShownAs)
@@ -712,13 +809,82 @@ void UTldmScreen::ShowPanel(UWidget* Panel, bool bShow, ESlateVisibility ShownAs
 	}
 }
 
+void UTldmScreen::LayOutNewGlass()
+{
+	const TSharedPtr<SWidget> Root = GetCachedWidget();
+	if (!Root)
+	{
+		return;
+	}
+	TMap<const SWidget*, FVector2D> Sizes;
+	TFunction<void(const TSharedRef<SWidget>&, const FGeometry&)> Arrange = [&](const TSharedRef<SWidget>& Widget, const FGeometry& Geometry)
+	{
+		Sizes.Add(&Widget.Get(), FVector2D(Geometry.GetLocalSize()));
+		FArrangedChildren Children(EVisibility::Visible);
+		Widget->ArrangeChildren(Geometry, Children, true);
+		for (int32 i = 0; i < Children.Num(); ++i)
+		{
+			Arrange(Children[i].Widget, Children[i].Geometry);
+		}
+	};
+	const auto SizeOf = [&Sizes](const UWidget* Widget)
+	{
+		const TSharedPtr<SWidget> Slate = Widget ? Widget->GetCachedWidget() : nullptr;
+		const FVector2D* Size = Slate ? Sizes.Find(Slate.Get()) : nullptr;
+		return Size ? *Size : FVector2D::ZeroVector;
+	};
+
+	ForceLayoutPrepass();
+	Arrange(Root.ToSharedRef(), GetCachedGeometry());
+	for (const TWeakObjectPtr<UTextBlock>& Text : NewTexts)
+	{
+		const double Width = SizeOf(Text.Get()).X;
+		if (Width > 0.0 && Text->GetCachedGeometry().GetLocalSize().X <= 0.0)
+		{
+			Text->SetWrapTextAt(static_cast<float>(Width));
+			FixedTexts.Add(Text);
+		}
+	}
+	NewTexts.Reset();
+	if (FixedTexts.Num() > 0) // the line breaks change the heights
+	{
+		ForceLayoutPrepass();
+		Sizes.Reset();
+		Arrange(Root.ToSharedRef(), GetCachedGeometry());
+	}
+	for (FTldmGlassPiece& Piece : GlassPieces)
+	{
+		Piece.FirstSize = SizeOf(Piece.Image.Get());
+	}
+}
+
 void UTldmScreen::TickGlass(float DeltaTime)
 {
 	GlassPieces.RemoveAll([](const FTldmGlassPiece& Piece) { return !Piece.Root.IsValid() || !Piece.Image.IsValid(); });
+	LensTops.RemoveAll([](const FTldmLensTop& Top) { return !Top.Bar.IsValid() || !Top.Glass.IsValid(); });
+	for (FTldmLensTop& Top : LensTops)
+	{
+		if (FTldmGlassPiece* Bar = FindGlass(Top.Bar.Get()))
+		{
+			// Paint (alpha 1) would hide the words under the lens.
+			UpdateLensTop(Top, *Bar, Bar->LensTint.CopyWithNewOpacity(Bar->LensTint.A >= 1.f && Bar->Page.A >= 1.f ? 0.f : Bar->LensTint.A * 0.12f));
+		}
+	}
+	for (const TWeakObjectPtr<UTextBlock>& Text : FixedTexts)
+	{
+		if (Text.IsValid()) { Text->SetWrapTextAt(0.f); } // laid out by now, so it follows its own width again
+	}
+	FixedTexts.Reset();
+	if (bNewGlass && GetCachedGeometry().GetLocalSize().X > 0.0)
+	{
+		bNewGlass = false;
+		LayOutNewGlass();
+	}
+	const float ScreenScale = static_cast<float>(GetCachedGeometry().GetAccumulatedLayoutTransform().GetScale());
 	for (FTldmGlassPiece& Piece : GlassPieces)
 	{
 		Piece.Glow.Step(Piece.Glow.Target > 0.f ? 0.1f : 0.5f, 1.f, DeltaTime);
-		Piece.PushToMaterial();
+		Piece.PushToMaterial(ScreenScale);
 	}
 
 	GlassBlurs.RemoveAll([](const FTldmGlassBlur& Entry) { return !Entry.Blur.IsValid(); });
@@ -777,17 +943,18 @@ TSharedRef<SWidget> UTldmScreen::RebuildWidget()
 // Builders
 // ---------------------------------------------------------------------------
 
-UTextBlock* UTldmScreen::MakeText(const FString& Text, int32 Size, const FLinearColor& Color, bool bBold, bool bWrap, ETextJustify::Type Justify)
+UTextBlock* UTldmScreen::MakeText(const FString& Text, float Px, const FLinearColor& Color, ETldmFont Face, bool bWrap, ETextJustify::Type Justify)
 {
 	UTextBlock* Block = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	Block->SetText(FText::FromString(Text));
-	FSlateFontInfo Font = Block->GetFont();
-	Font.Size = Size;
-	Font.TypefaceFontName = bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular"));
-	Block->SetFont(Font);
+	Block->SetFont(TldmUI::Font(Face, Px));
 	Block->SetColorAndOpacity(FSlateColor(Color));
 	Block->SetJustification(Justify);
 	Block->SetAutoWrapText(bWrap);
+	if (bWrap)
+	{
+		NewTexts.Add(Block);
+	}
 	return Block;
 }
 
@@ -803,10 +970,12 @@ UBorder* UTldmScreen::MakeBox(const FLinearColor& Background, float Radius, cons
 	return Box;
 }
 
-UBorder* UTldmScreen::MakeOutlineBox(const FLinearColor& Background, const FLinearColor& Outline, float Radius, const FMargin& InPadding, UWidget* Content)
+UBorder* UTldmScreen::MakeOutlineBox(const FLinearColor& Background, const FLinearColor& Outline, float Radius, const FMargin& InPadding, UWidget* Content,
+	float LineWidth)
 {
 	UBorder* Box = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	FSlateBrush Brush = FSlateRoundedBoxBrush(Background, Radius >= PillRadius ? 0.f : Radius, Outline, 2.f);
+	FSlateBrush Brush = FSlateRoundedBoxBrush(Background, Radius >= PillRadius ? 0.f : Radius, Outline, LineWidth);
+	Brush.OutlineSettings.bUseBrushTransparency = Background.A >= 1.f && Outline.A >= 1.f; // otherwise the line stays when the box fades
 	if (Radius >= PillRadius)
 	{
 		MakePill(Brush);
@@ -873,13 +1042,6 @@ UButton* UTldmScreen::MakeButton(UWidget* Content, const FLinearColor& Backgroun
 	return Button;
 }
 
-UButton* UTldmScreen::MakeTextButton(const FString& Label, int32 Size, const FLinearColor& Background, const FLinearColor& Foreground,
-	const FMargin& InPadding, float Radius, TFunction<void()> OnClick)
-{
-	UTextBlock* Text = MakeText(Label, Size, Foreground, true, false, ETextJustify::Center);
-	return MakeButton(Text, Background, Radius, InPadding, MoveTemp(OnClick));
-}
-
 UImage* UTldmScreen::MakeIcon(const FString& Icon, float Size, const FLinearColor& Color)
 {
 	if (Icon.IsEmpty())
@@ -901,35 +1063,87 @@ UImage* UTldmScreen::MakeIcon(const FString& Icon, float Size, const FLinearColo
 	return Image;
 }
 
-UButton* UTldmScreen::MakeIconButton(const FString& Icon, const FString& Label, int32 FontSize, float IconSize,
-	const FLinearColor& Background, const FLinearColor& Foreground, const FMargin& InPadding, float Radius,
-	TFunction<void()> OnClick, bool bStacked)
+UImage* UTldmScreen::MakePicture(const FString& Name, float Width, const FLinearColor& Tint)
 {
-	UImage* IconImage = MakeIcon(Icon, IconSize, Foreground);
-	UTextBlock* Text = Label.IsEmpty() ? nullptr : MakeText(Label, FontSize, Foreground, true, false, ETextJustify::Center);
+	UTldmGameInstance* GI = GetTldmGameInstance();
+	UTexture2D* Texture = GI ? GI->GetIcon(Name) : nullptr;
+	if (!Texture)
+	{
+		return nullptr;
+	}
+	UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+	FSlateBrush Brush;
+	Brush.SetResourceObject(Texture);
+	Brush.ImageSize = FVector2D(Width, Width * Texture->GetSizeY() / FMath::Max(Texture->GetSizeX(), 1));
+	Brush.TintColor = FSlateColor(Tint);
+	Image->SetBrush(Brush);
+	Image->SetVisibility(ESlateVisibility::HitTestInvisible);
+	return Image;
+}
 
-	UWidget* Content = nullptr;
-	if (bStacked)
+UWidget* UTldmScreen::MakeGradient(const FLinearColor& Top, const FLinearColor& Bottom)
+{
+	UOverlay* Area = MakeOverlay();
+	Area->SetVisibility(ESlateVisibility::HitTestInvisible);
+	AddToOverlay(Area, MakeBox(Bottom, 0.f, FMargin(0.f)), HAlign_Fill, VAlign_Fill);
+	if (UImage* Ramp = MakePicture(TEXT("ui/ramp"), 1.f, Top))
 	{
-		UVerticalBox* Box = MakeVBox();
-		if (IconImage) { AddV(Box, IconImage, FMargin(0.f), HAlign_Center); }
-		if (Text) { AddV(Box, Text, FMargin(0.f, IconImage ? 6.f : 0.f, 0.f, 0.f), HAlign_Center); }
-		Content = Box;
+		AddToOverlay(Area, Ramp, HAlign_Fill, VAlign_Fill);
 	}
-	else
-	{
-		UHorizontalBox* Box = MakeHBox();
-		if (IconImage) { AddH(Box, IconImage); }
-		if (Text) { AddH(Box, Text, FMargin(IconImage ? 12.f : 0.f, 0.f, 0.f, 0.f)); }
-		Content = Box;
-	}
+	return Area;
+}
 
-	UButton* Button = MakeButton(Content, Background, Radius, InPadding, MoveTemp(OnClick));
-	if (UButtonSlot* ButtonSlot = Cast<UButtonSlot>(Content->Slot))
+UWidget* UTldmScreen::MakeLabel(const FString& Icon, const FString& Label, float Px, const FLinearColor& Color, float IconSize)
+{
+	UHorizontalBox* Row = MakeHBox();
+	UImage* IconImage = MakeIcon(Icon, IconSize, Color);
+	if (IconImage)
 	{
-		ButtonSlot->SetHorizontalAlignment(HAlign_Center);
+		AddH(Row, IconImage);
 	}
-	return Button;
+	if (!Label.IsEmpty())
+	{
+		AddH(Row, MakeText(Label, Px, Color, ETldmFont::TextBold, false), FMargin(IconImage ? Dp(8.f) : 0.f, 0.f, 0.f, 0.f));
+	}
+	UOverlay* Middle = MakeOverlay();
+	AddToOverlay(Middle, Row, HAlign_Center, VAlign_Center);
+	return Middle;
+}
+
+UWidget* UTldmScreen::MakeStackedLabel(const FString& Icon, const FString& Label, float Px, float IconSize, const FLinearColor& Color,
+	UImage** OutIcon, UTextBlock** OutLabel)
+{
+	UVerticalBox* Box = MakeVBox();
+	UImage* IconImage = MakeIcon(Icon, IconSize, FLinearColor::White); // the colour is multiplied on, so it can change later
+	if (IconImage)
+	{
+		IconImage->SetColorAndOpacity(Color);
+		AddV(Box, IconImage, FMargin(0.f), HAlign_Center);
+	}
+	UTextBlock* Text = MakeText(Label, Px, Color, ETldmFont::TextBold, false, ETextJustify::Center);
+	AddV(Box, Text, FMargin(0.f), HAlign_Center);
+	if (OutIcon) { *OutIcon = IconImage; }
+	if (OutLabel) { *OutLabel = Text; }
+	return Box;
+}
+
+UWidget* UTldmScreen::MakeMainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, bool bOverPicture)
+{
+	UButton* Button = MakeButton(MakeLabel(Icon, Label, 16.5f, TldmColors::OnBrass()), TldmColors::Clear(), Dp(14.f), FMargin(Dp(12.f), 0.f), MoveTemp(OnClick));
+	return MakeSizeBox(bOverPicture ? MakeLiquidButton(Button, Dp(14.f), TldmColors::BrassGlass())
+		: MakeGlassButton(Button, Dp(14.f), TldmColors::Page(), TldmColors::BrassGlass()), 0.f, Dp(50.f));
+}
+
+UWidget* UTldmScreen::MakePlainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, const FLinearColor& Ink)
+{
+	UButton* Button = MakeButton(MakeLabel(Icon, Label, 16.5f, Ink), TldmColors::Clear(), Dp(14.f), FMargin(Dp(12.f), 0.f), MoveTemp(OnClick));
+	return MakeSizeBox(MakeGlassButton(Button, Dp(14.f), TldmColors::Page()), 0.f, Dp(50.f));
+}
+
+UWidget* UTldmScreen::MakeBackButton(const FLinearColor& Page, TFunction<void()> OnClick)
+{
+	UButton* Button = MakeButton(MakeLabel(TEXT("back"), FString(), 0.f, TldmColors::Ink(), Dp(24.f)), TldmColors::Clear(), Dp(24.f), FMargin(0.f), MoveTemp(OnClick));
+	return MakeSizeBox(MakeGlassButton(Button, 999.f, Page), Dp(48.f), Dp(48.f));
 }
 
 UVerticalBox* UTldmScreen::MakeVBox()
@@ -992,6 +1206,15 @@ UHorizontalBoxSlot* UTldmScreen::AddH(UHorizontalBox* Box, UWidget* Child, const
 	return NewSlot;
 }
 
+UHorizontalBoxSlot* UTldmScreen::AddShare(UHorizontalBox* Box, UWidget* Child, float Share, const FMargin& InPadding)
+{
+	UHorizontalBoxSlot* NewSlot = AddH(Box, Child, InPadding, true);
+	FSlateChildSize Size(ESlateSizeRule::Fill);
+	Size.Value = Share;
+	NewSlot->SetSize(Size);
+	return NewSlot;
+}
+
 UCanvasPanelSlot* UTldmScreen::AddToCanvas(UCanvasPanel* Canvas, UWidget* Child, const FAnchors& Anchors, const FMargin& Offsets,
 	const FVector2D& Alignment, bool bAutoSize)
 {
@@ -1001,6 +1224,16 @@ UCanvasPanelSlot* UTldmScreen::AddToCanvas(UCanvasPanel* Canvas, UWidget* Child,
 	NewSlot->SetAlignment(Alignment);
 	NewSlot->SetAutoSize(bAutoSize);
 	return NewSlot;
+}
+
+UCanvasPanelSlot* UTldmScreen::Place(UCanvasPanel* Canvas, UWidget* Child, float X, float Y, float Width, float Height)
+{
+	return AddToCanvas(Canvas, Child, FAnchors(0.f, 0.f), FMargin(Dp(X), Dp(Y), Dp(Width), Dp(Height)), FVector2D::ZeroVector, Width <= 0.f);
+}
+
+UCanvasPanel* UTldmScreen::MakeCanvas()
+{
+	return WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass());
 }
 
 void UTldmScreen::AddToOverlay(UOverlay* Overlay, UWidget* Child, EHorizontalAlignment HAlign, EVerticalAlignment VAlign, const FMargin& InPadding)
@@ -1015,11 +1248,18 @@ void UTldmScreen::AddToOverlay(UOverlay* Overlay, UWidget* Child, EHorizontalAli
 // Page scaffolding
 // ---------------------------------------------------------------------------
 
-UVerticalBox* UTldmScreen::MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background)
+UVerticalBox* UTldmScreen::MakePageColumn(UCanvasPanel* Root, const FLinearColor& Background, bool bFullScreen)
 {
 	PageColor = Background;
 	UBorder* BackgroundBox = MakeBox(Background, 0.f, FMargin(0.f));
 	AddToCanvas(Root, BackgroundBox, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+
+	if (bFullScreen)
+	{
+		UVerticalBox* Full = MakeVBox();
+		AddToCanvas(Root, Full, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+		return Full;
+	}
 
 	// Safe zone keeps content clear of notches, punch-hole cameras and gesture bars.
 	USafeZone* Safe = WidgetTree->ConstructWidget<USafeZone>(USafeZone::StaticClass());
@@ -1028,6 +1268,22 @@ UVerticalBox* UTldmScreen::MakePageColumn(UCanvasPanel* Root, const FLinearColor
 	UVerticalBox* Column = MakeVBox();
 	Safe->AddChild(Column);
 	return Column;
+}
+
+UWidget* UTldmScreen::MakeSafe(UWidget* Content, bool bTop, bool bBottom)
+{
+	USafeZone* Safe = WidgetTree->ConstructWidget<USafeZone>(USafeZone::StaticClass());
+	Safe->SetSidesToPad(false, false, bTop, bBottom);
+	Safe->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	Safe->AddChild(Content);
+	return Safe;
+}
+
+UCanvasPanel* UTldmScreen::MakeScenery()
+{
+	UCanvasPanel* Canvas = MakeCanvas();
+	Canvas->SetClipping(EWidgetClipping::ClipToBounds);
+	return Canvas;
 }
 
 UVerticalBox* UTldmScreen::MakeScrollContent(UVerticalBox* Column, const FMargin& InPadding)
@@ -1124,102 +1380,47 @@ void UTldmScreen::TickScrollEdges()
 	}
 }
 
-UImage* UTldmScreen::MakeCardPicture(UTexture* Picture, float InCardHeight, float PictureSize, float MiddleY, float Radius)
-{
-	UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-	FSlateBrush Brush;
-	Brush.SetResourceObject(Picture);
-	if (UMaterialInterface* Material = TldmGlass::LoadMaterial(TEXT("M_TldmCardPicture")))
-	{
-		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
-		Instance->SetTextureParameterValue(TEXT("Picture"), Picture);
-		Instance->SetVectorParameterValue(TEXT("Place"),
-			FLinearColor(PictureSize / InCardHeight, MiddleY / InCardHeight, Radius / InCardHeight, 0.f));
-		Brush.SetResourceObject(Instance);
-	}
-	Brush.ImageSize = FVector2D(1.f, 1.f); // the card decides the size
-	Image->SetBrush(Brush);
-	return Image;
-}
-
-UWidget* UTldmScreen::MakeChip(const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, int32 Size)
-{
-	return MakeBox(Background, 999.f, FMargin(18.f, 8.f), MakeText(Label, Size, Foreground, true, false));
-}
-
-UWidget* UTldmScreen::MakeIconChip(const FString& Icon, const FString& Label, const FLinearColor& Background, const FLinearColor& Foreground, int32 Size)
+UWidget* UTldmScreen::MakeTicks(int32 Done, int32 Total, const FLinearColor& Fill, const FLinearColor& Rest)
 {
 	UHorizontalBox* Row = MakeHBox();
-	if (UImage* IconImage = MakeIcon(Icon, Size * 1.3f, Foreground))
+	for (int32 i = 0; i < Total; ++i)
 	{
-		AddH(Row, IconImage, FMargin(0.f, 0.f, 8.f, 0.f));
-	}
-	AddH(Row, MakeText(Label, Size, Foreground, true, false));
-	return MakeBox(Background, 999.f, FMargin(16.f, 8.f, 20.f, 8.f), Row);
-}
-
-UWidget* UTldmScreen::MakeIconBadge(const FString& Icon, float IconSize, float BoxSize, float Radius, const FLinearColor& Background, const FLinearColor& Foreground)
-{
-	// The icon fills its box: the alignment is set after the content, which is too late for the border's slot.
-	// The whole app is drawn around these larger icons, so leave the order as it is.
-	UBorder* Box = MakeBox(Background, Radius, FMargin(0.f), MakeIcon(Icon, IconSize, Foreground));
-	Box->SetHorizontalAlignment(HAlign_Center);
-	Box->SetVerticalAlignment(VAlign_Center);
-	return MakeSizeBox(Box, BoxSize, BoxSize);
-}
-
-UWidget* UTldmScreen::MakeSectionHeader(const FString& Overline, const FString& Title, const FString& ActionLabel, TFunction<void()> OnAction)
-{
-	UVerticalBox* Text = MakeVBox();
-	AddV(Text, MakeText(Overline.ToUpper(), 17, TldmColors::BrassDark(), true, false));
-	AddV(Text, MakeText(Title, 32, TldmColors::Heading(), true), FMargin(0.f, 4.f, 0.f, 0.f));
-
-	UHorizontalBox* Row = MakeHBox();
-	AddH(Row, Text, FMargin(0.f), true, VAlign_Bottom);
-	if (!ActionLabel.IsEmpty() && OnAction)
-	{
-		UHorizontalBox* Link = MakeHBox();
-		AddH(Link, MakeText(ActionLabel, 21, TldmColors::BrassDark(), true, false));
-		if (UImage* Arrow = MakeIcon(TEXT("arrow"), 26.f, TldmColors::BrassDark()))
-		{
-			AddH(Link, Arrow, FMargin(6.f, 0.f, 0.f, 0.f));
-		}
-		AddH(Row, MakeButton(Link, TldmColors::Clear(), 999.f, FMargin(12.f, 8.f), MoveTemp(OnAction)), FMargin(0.f), false, VAlign_Bottom);
+		AddH(Row, MakeSizeBox(MakeBox(i < Done ? Fill : Rest, Dp(2.5f), FMargin(0.f)), 0.f, Dp(5.f)),
+			FMargin(i > 0 ? Dp(4.f) : 0.f, 0.f, 0.f, 0.f), true);
 	}
 	return Row;
 }
 
-UWidget* UTldmScreen::MakeInfoRow(const FString& Icon, const FString& Title, const FString& Body)
+UWidget* UTldmScreen::MakeLine()
 {
-	UHorizontalBox* Row = MakeHBox();
-	AddH(Row, MakeIconBadge(Icon, 34.f, 64.f, 20.f, TldmColors::BrassTint(), TldmColors::BrassDark()), FMargin(0.f), false, VAlign_Top);
-	UVerticalBox* Text = MakeVBox();
-	AddV(Text, MakeText(Title, 25, TldmColors::Heading(), true));
-	AddV(Text, MakeText(Body, 22, TldmColors::Muted()), FMargin(0.f, 4.f, 0.f, 0.f));
-	AddH(Row, Text, FMargin(22.f, 0.f, 0.f, 0.f), true, VAlign_Top);
-	return Row;
+	return MakeSizeBox(MakeBox(TldmColors::Line(), 0.f, FMargin(0.f)), 0.f, Dp(1.5f));
 }
 
-UWidget* UTldmScreen::MakeSegmented(const TArray<FString>& Icons, const TArray<FString>& Labels, int32 Selected, const FLinearColor& Page,
+UWidget* UTldmScreen::MakeSegmented(const TArray<FString>& Icons, const TArray<FString>& Labels, int32 Selected,
 	TFunction<void(int32)> OnSelect)
 {
+	TSharedPtr<FTldmSegmented> Control = MakeShared<FTldmSegmented>();
 	UHorizontalBox* Row = MakeHBox();
 	for (int32 i = 0; i < Labels.Num(); ++i)
 	{
 		UHorizontalBox* Content = MakeHBox();
-		if (UImage* Icon = MakeIcon(Icons.IsValidIndex(i) ? Icons[i] : FString(), 30.f, TldmColors::Heading()))
+		UImage* Icon = MakeIcon(Icons.IsValidIndex(i) ? Icons[i] : FString(), Dp(24.f), FLinearColor::White); // coloured in TickSegmented
+		if (Icon)
 		{
-			AddH(Content, Icon, FMargin(0.f, 0.f, 12.f, 0.f));
+			AddH(Content, Icon, FMargin(0.f, 0.f, Dp(8.f), 0.f));
 		}
-		AddH(Content, MakeText(Labels[i], 21, TldmColors::Heading(), true, false));
+		UTextBlock* Label = MakeText(Labels[i], 16.f, TldmColors::Ink(), ETldmFont::TextBold, false);
+		AddH(Content, Label);
 		UOverlay* Cell = MakeOverlay();
 		AddToOverlay(Cell, Content, HAlign_Center, VAlign_Center);
 		AddH(Row, Cell, FMargin(0.f), true, VAlign_Fill);
+		Control->Icons.Add(Icon);
+		Control->Labels.Add(Label);
 	}
-	UWidget* Glass = MakePageGlass(Row, 999.f, Page);
+	UWidget* Glass = MakePageGlass(Row, SegmentedRadius, TldmColors::Plate());
+	AddLensTop(Glass);
 	SetSpringFeel(Glass, 305.f, 21.f); // same small bounce as the navigation bar
 
-	TSharedPtr<FTldmSegmented> Control = MakeShared<FTldmSegmented>();
 	Control->Glass = Glass;
 	Control->Lens.Count = Labels.Num();
 	Control->Lens.Grow = 0.65f;
@@ -1304,23 +1505,46 @@ UWidget* UTldmScreen::MakeSegmented(const TArray<FString>& Icons, const TArray<F
 	return MakeSizeBox(Stack, 0.f, SegmentedHeight);
 }
 
-UWidget* UTldmScreen::MakeSlider(const FString& Title, const FString& Body, float Value, const FLinearColor& Page,
-	TFunction<void(float, bool)> OnChange)
+UWidget* UTldmScreen::MakeSlider(const FString& Title, float Value, TFunction<void(float, bool)> OnChange)
 {
-	constexpr float ThumbSize = 48.f;
-	constexpr float TrackHeight = 14.f;
-	constexpr float TouchHeight = 84.f;
+	constexpr float ThumbSize = Dp(36.f);
+	constexpr float TrackHeight = Dp(10.f);
 
-	UTextBlock* Percent = MakeText(FString(), 21, TldmColors::BrassDark(), true, false, ETextJustify::Right);
+	UTextBlock* Percent = MakeText(FString(), 16.f, TldmColors::Mute(), ETldmFont::Text, false, ETextJustify::Right);
 	UHorizontalBox* Head = MakeHBox();
-	AddH(Head, MakeText(Title, 21, TldmColors::Heading(), true, false), FMargin(0.f), true);
+	AddH(Head, MakeText(Title, 17.f, TldmColors::Ink(), ETldmFont::TextBold, false), FMargin(0.f), true);
 	AddH(Head, Percent);
 
-	// The brass part and the rest share the width left over by the thumb, so no size has to be measured.
-	UWidget* Thumb = MakePageGlass(MakeSpacer(1.f, 1.f), 999.f, Page, BrassGlass());
+	// The filled part and the rest share the width left over by the thumb, so no size has to be measured.
+	UWidget* Thumb = MakeOutlineBox(TldmColors::IsDark() ? TldmColors::White() : TldmColors::Plate(), TldmColors::Strong(), 999.f, FMargin(0.f), nullptr, Dp(3.f));
+	// Fill and thumb have a row each, so the thumb is always drawn on top. Both rows split the width in the same place.
+	UHorizontalBox* FillRow = MakeHBox();
+	UHorizontalBoxSlot* FillBefore = AddH(FillRow, MakeSizeBox(MakeBox(TldmColors::Strong(), TrackHeight * 0.5f, FMargin(0.f)), 0.f, TrackHeight),
+		FMargin(0.f, 0.f, -ThumbSize * 0.5f, 0.f), true); // runs on under the thumb
+	AddH(FillRow, MakeSpacer(ThumbSize, 1.f));
+	UHorizontalBoxSlot* FillAfter = AddH(FillRow, MakeSpacer(0.f, 1.f), FMargin(0.f), true);
 	UHorizontalBox* Row = MakeHBox();
-	UHorizontalBoxSlot* Before = AddH(Row, MakeSizeBox(MakeBox(TldmColors::Brass(), TrackHeight * 0.5f, FMargin(0.f)), 0.f, TrackHeight), FMargin(0.f), true);
-	AddH(Row, MakeSizeBox(Thumb, ThumbSize, ThumbSize));
+	UHorizontalBoxSlot* Before = AddH(Row, MakeSpacer(0.f, 1.f), FMargin(0.f), true);
+	UOverlay* Knob = MakeOverlay();
+	TSharedPtr<FTldmSliderKnob> Liquid;
+	if (TldmGlass::CanBend())
+	{
+		Liquid = SliderKnobs.Add_GetRef(MakeShared<FTldmSliderKnob>());
+		UWidget* Drop = BuildGlass(nullptr, 999.f, FMargin(0.f), ETldmGlassKind::Control, TldmColors::IsDark(), TldmColors::Clear());
+		Drop->SetVisibility(ESlateVisibility::Collapsed);
+		FTldmGlassPiece* Piece = FindGlass(Drop);
+		Piece->bFreeShape = true;
+		Piece->LensPart = ETldmLensPart::Lens;
+		Piece->LensZoom = 0.2f;
+		AddToOverlay(Knob, Drop, HAlign_Fill, VAlign_Fill);
+		UTldmBackdropCapture* Capture = WidgetTree->ConstructWidget<UTldmBackdropCapture>(UTldmBackdropCapture::StaticClass());
+		Capture->SetVisibility(ESlateVisibility::Collapsed);
+		Liquid->Solid = Thumb;
+		Liquid->Glass = Drop;
+		Liquid->Capture = Capture;
+	}
+	AddToOverlay(Knob, Thumb, HAlign_Fill, VAlign_Fill); // above the glass, so it can fade without leaving a hole
+	AddH(Row, MakeSizeBox(Knob, ThumbSize, ThumbSize));
 	UHorizontalBoxSlot* After = AddH(Row, MakeSpacer(0.f, 1.f), FMargin(0.f), true);
 
 	struct FSlide
@@ -1333,21 +1557,33 @@ UWidget* UTldmScreen::MakeSlider(const FString& Title, const FString& Body, floa
 	};
 	TSharedRef<FSlide> Slide = MakeShared<FSlide>();
 	TWeakObjectPtr<UTextBlock> WeakPercent(Percent);
-	TWeakObjectPtr<UHorizontalBoxSlot> WeakBefore(Before);
-	TWeakObjectPtr<UHorizontalBoxSlot> WeakAfter(After);
-	TWeakObjectPtr<UWidget> WeakThumb(Thumb);
+	const TArray<TWeakObjectPtr<UHorizontalBoxSlot>> WeakBefore = { Before, FillBefore };
+	const TArray<TWeakObjectPtr<UHorizontalBoxSlot>> WeakAfter = { After, FillAfter };
+	auto Lift = [this, Liquid, WeakThumb = TWeakObjectPtr<UWidget>(Thumb)](bool bUp)
+	{
+		if (Liquid)
+		{
+			Liquid->Lift.Target = bUp ? 1.f : 0.f;
+		}
+		else if (WeakThumb.IsValid())
+		{
+			SetSpringTarget(WeakThumb.Get(), bUp ? FVector2D(1.18f, 1.18f) : FVector2D(1.f, 1.f));
+		}
+	};
 	auto Show = [WeakPercent, WeakBefore, WeakAfter](float NewValue)
 	{
 		FSlateChildSize Size(ESlateSizeRule::Fill);
-		if (WeakBefore.IsValid()) { Size.Value = NewValue; WeakBefore->SetSize(Size); }
-		if (WeakAfter.IsValid()) { Size.Value = 1.f - NewValue; WeakAfter->SetSize(Size); }
+		Size.Value = NewValue;
+		for (const TWeakObjectPtr<UHorizontalBoxSlot>& Each : WeakBefore) { if (Each.IsValid()) { Each->SetSize(Size); } }
+		Size.Value = 1.f - NewValue;
+		for (const TWeakObjectPtr<UHorizontalBoxSlot>& Each : WeakAfter) { if (Each.IsValid()) { Each->SetSize(Size); } }
 		if (WeakPercent.IsValid()) { WeakPercent->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(NewValue * 100.f)))); }
 	};
 	Show(FMath::Clamp(Value, 0.f, 1.f));
 
 	UTldmTouchPad* Pad = MakeTouchPad();
 	TWeakObjectPtr<UTldmTouchPad> WeakPad(Pad);
-	Pad->OnPad = [this, Slide, Show, WeakPad, WeakThumb, OnChange = MoveTemp(OnChange)](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
+	Pad->OnPad = [Slide, Show, Lift, WeakPad, OnChange = MoveTemp(OnChange)](ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size)
 	{
 		UTldmTouchPad* Touched = WeakPad.Get();
 		if (!Touched)
@@ -1374,7 +1610,7 @@ UWidget* UTldmScreen::MakeSlider(const FString& Title, const FString& Body, floa
 				Slide->Scroll = Cast<UScrollBox>(Parent);
 			}
 			Slide->StartOffset = Slide->Scroll.IsValid() ? Slide->Scroll->GetScrollOffset() : 0.f;
-			if (WeakThumb.IsValid()) { SetSpringTarget(WeakThumb.Get(), FVector2D(1.18f, 1.18f)); }
+			Lift(true);
 			break;
 
 		case ETldmPadEvent::Moved:
@@ -1388,7 +1624,7 @@ UWidget* UTldmScreen::MakeSlider(const FString& Title, const FString& Body, floa
 				else if (FMath::Abs(Travel.Y) > 14.f)
 				{
 					Slide->bScrolling = true;
-					if (WeakThumb.IsValid()) { SetSpringTarget(WeakThumb.Get(), FVector2D(1.f, 1.f)); }
+					Lift(false);
 				}
 			}
 			if (Slide->bDragging)
@@ -1403,7 +1639,7 @@ UWidget* UTldmScreen::MakeSlider(const FString& Title, const FString& Body, floa
 			break;
 
 		case ETldmPadEvent::Released:
-			if (WeakThumb.IsValid()) { SetSpringTarget(WeakThumb.Get(), FVector2D(1.f, 1.f)); }
+			Lift(false);
 			if (!Slide->bScrolling)
 			{
 				Show(NewValue);
@@ -1415,14 +1651,77 @@ UWidget* UTldmScreen::MakeSlider(const FString& Title, const FString& Body, floa
 
 	UOverlay* Stack = MakeOverlay();
 	AddToOverlay(Stack, MakeSizeBox(MakeBox(TldmColors::Line(), TrackHeight * 0.5f, FMargin(0.f)), 0.f, TrackHeight), HAlign_Fill, VAlign_Center);
+	AddToOverlay(Stack, FillRow, HAlign_Fill, VAlign_Center);
+	if (Liquid)
+	{
+		AddToOverlay(Stack, Liquid->Capture.Get(), HAlign_Fill, VAlign_Fill, FMargin(-Dp(20.f), -Dp(8.f))); // the glass reaches past the ends of the track
+	}
 	AddToOverlay(Stack, Row, HAlign_Fill, VAlign_Center);
 	AddToOverlay(Stack, Pad, HAlign_Fill, VAlign_Fill);
 
 	UVerticalBox* Box = MakeVBox();
 	AddV(Box, Head);
-	AddV(Box, MakeText(Body, 19, TldmColors::Muted()), FMargin(0.f, 2.f, 0.f, 0.f));
-	AddV(Box, MakeSizeBox(Stack, 0.f, TouchHeight));
+	AddV(Box, MakeSizeBox(Stack, 0.f, Dp(48.f)));
 	return Box;
+}
+
+UWidget* UTldmScreen::MakeSwitchRow(const FString& Title, bool bOn, TFunction<void(bool)> OnChange)
+{
+	constexpr float Travel = Dp(24.f);
+	UBorder* Track = MakeBox(FLinearColor::White, Dp(18.f), FMargin(0.f));
+	UWidget* Thumb = MakeSizeBox(MakeBox(TldmColors::White(), Dp(14.f), FMargin(0.f)), Dp(28.f), Dp(28.f));
+	Track->SetBrushColor(bOn ? TldmColors::Strong() : TldmColors::Line());
+	SetSpringFeel(Thumb, 420.f, 26.f);
+	SnapSpring(Thumb, FVector2D(1.f, 1.f), FVector2D(bOn ? Travel : 0.f, 0.f));
+	UOverlay* Switch = MakeOverlay();
+	AddToOverlay(Switch, Track, HAlign_Fill, VAlign_Fill);
+	AddToOverlay(Switch, Thumb, HAlign_Left, VAlign_Center, FMargin(Dp(4.f), 0.f, 0.f, 0.f));
+
+	UHorizontalBox* Row = MakeHBox();
+	AddH(Row, MakeText(Title, 16.5f, TldmColors::Ink(), ETldmFont::TextBold), FMargin(0.f, 0.f, Dp(16.f), 0.f), true);
+	AddH(Row, MakeSizeBox(Switch, Dp(60.f), Dp(36.f)));
+
+	TSharedRef<bool> bState = MakeShared<bool>(bOn);
+	TWeakObjectPtr<UBorder> WeakTrack(Track);
+	TWeakObjectPtr<UWidget> WeakThumb(Thumb);
+	return MakeSizeBox(MakeButton(Row, TldmColors::Clear(), Dp(14.f), FMargin(0.f),
+		[this, bState, WeakTrack, WeakThumb, OnChange = MoveTemp(OnChange)]()
+		{
+			*bState = !*bState;
+			if (WeakTrack.IsValid()) { WeakTrack->SetBrushColor(*bState ? TldmColors::Strong() : TldmColors::Line()); }
+			if (WeakThumb.IsValid()) { SetSpringTarget(WeakThumb.Get(), FVector2D(1.f, 1.f), FVector2D(*bState ? Travel : 0.f, 0.f)); }
+			if (OnChange) { OnChange(*bState); }
+		}), 0.f, Dp(60.f));
+}
+
+void UTldmScreen::TickSliders(float DeltaTime)
+{
+	SliderKnobs.RemoveAll([](const TSharedRef<FTldmSliderKnob>& Knob) { return !Knob->Solid.IsValid() || !Knob->Glass.IsValid() || !Knob->Capture.IsValid(); });
+	for (const TSharedRef<FTldmSliderKnob>& Knob : SliderKnobs)
+	{
+		FTldmGlassSpring& Spring = Knob->Lift;
+		if (Spring.Target <= 0.f && Spring.Value < 0.01f && FMath::Abs(Spring.Velocity) < 0.1f)
+		{
+			Spring.Snap(0.f);
+		}
+		Spring.Step(0.30f, 0.62f, DeltaTime); // swings a little past its size, like the other glass
+		const float Clear = FMath::Clamp(Spring.Value * 1.6f, 0.f, 1.f);
+		const bool bGlass = Clear > 0.01f;
+		Knob->Copies = bGlass ? Knob->Copies + 1 : 0;
+		const bool bReady = Knob->Copies > CopyFrames;
+		Knob->Capture->SetVisibility(bGlass ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		Knob->Glass->SetVisibility(bGlass ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		Knob->Glass->SetRenderOpacity(bReady ? 1.f : 0.f);
+		Knob->Solid->SetRenderOpacity(bReady ? 1.f - Clear : 1.f);
+		if (FTldmGlassPiece* Piece = FindGlass(Knob->Glass.Get()))
+		{
+			// From the disc at rest to a wide drop, large enough to show the track bending at its rim.
+			const FVector4 Rect(0.0, 0.0, FMath::Lerp(Dp(18.f), Dp(27.f), Spring.Value), FMath::Lerp(Dp(18.f), Dp(20.f), Spring.Value));
+			Piece->Shape = Rect;
+			Piece->Lens = Rect;
+			Piece->LensLift = Clear;
+		}
+	}
 }
 
 void UTldmScreen::TickSegmented(float DeltaTime)
@@ -1436,11 +1735,20 @@ void UTldmScreen::TickSegmented(float DeltaTime)
 		Lens.Tick(DeltaTime);
 		if (FTldmGlassPiece* Piece = FindGlass(Control->Glass.Get()))
 		{
-			Piece->Lens = Lens.GetRect(SegmentedHeight, 6.f, 6.f);
+			Piece->Lens = Lens.GetRect(SegmentedHeight, SegmentedInset, SegmentedInset);
+			Piece->LensCorner = SegmentedRadius - SegmentedInset;
 			Piece->LensLift = Lens.Lift.Value;
-			Piece->LensTint = BrassGlass();
+			Piece->LensTint = TldmColors::Strong(); // alpha 1: paint, not tinted glass
 			Piece->Glow = Lens.Glow;
 			Piece->Touch = Lens.Touch;
+		}
+		// The lifted lens is clear, so its label goes back to the colour of the others for as long.
+		const FLinearColor Chosen = FMath::Lerp(TldmColors::OnStrong(), TldmColors::Ink(), FMath::Clamp(Lens.Lift.Value, 0.f, 1.f));
+		for (int32 k = 0; k < Control->Labels.Num(); ++k)
+		{
+			const FLinearColor Color = k == Lens.Index ? Chosen : TldmColors::Ink();
+			if (Control->Labels[k].IsValid()) { Control->Labels[k]->SetColorAndOpacity(FSlateColor(Color)); }
+			if (Control->Icons[k].IsValid()) { Control->Icons[k]->SetColorAndOpacity(Color); }
 		}
 		if (Control->bPending)
 		{

@@ -4,9 +4,7 @@
 #include "UI/TldmScreen.h"
 #include "TldmAboutScreen.generated.h"
 
-class UTextBlock;
-
-/** About tab: a short main page with four categories (Profile, How to play, Settings, Team and course), each on its own sub page. */
+/** About tab: four rows, each opening its own page (progress, how to play, settings, team). */
 UCLASS()
 class TLDM_AR_API UTldmAboutScreen : public UTldmScreen
 {
@@ -17,17 +15,20 @@ protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
-	void BuildMain(UVerticalBox* Content);
-	/** What the visitor has learned, points per vehicle and suggested next steps. */
-	void BuildProfile(UVerticalBox* Content);
+	void BuildMain(UCanvasPanel* Root);
+	void BuildProgress(UVerticalBox* Content);
 	void BuildGuide(UVerticalBox* Content);
+	void BuildSettings(UVerticalBox* Content);
 	void BuildTeam(UVerticalBox* Content);
-	UWidget* MakeCategoryRow(const FString& Icon, const FString& Title, const FString& Body, ETldmAboutPage Page);
-	UWidget* MakeSettings();
-	UWidget* MakeCard(UWidget* Content);
-	UWidget* MakeMemberRow(const FString& Photo, const FString& Initials, const FString& Name, const FString& Role);
+	UWidget* MakePageRow(const FString& Title, const FString& Text, ETldmAboutPage Page);
+	/** One vehicle: points, and how far they reach towards each skin. */
+	UWidget* MakeVehicleProgress(int32 Index, const FTldmExhibit& Exhibit);
+	/** Version, last check and the buttons. Changes when a check ends. */
+	void RefreshUpdates();
+	/** Clearing progress takes two taps, so a stray touch cannot wipe it. */
+	void RefreshClear(bool bArmed, bool bCleared);
 
-	UPROPERTY() TObjectPtr<UTextBlock> UpdateStatus;
-	UPROPERTY() TObjectPtr<UWidget> DownloadButton;
+	UPROPERTY() TObjectPtr<UVerticalBox> UpdateArea;
+	UPROPERTY() TObjectPtr<UVerticalBox> ClearArea;
 	int32 SeenUpdateRevision = -1;
 };

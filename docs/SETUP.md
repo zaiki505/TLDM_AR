@@ -65,6 +65,15 @@ The Unreal splash is replaced by the app's own launch image:
 
 After the launch image, the app shows its animated startup screen (`UI/TldmSplashScreen`) and then opens Home. On Android 8 and later, some launchers draw an adaptive icon. If the Unreal icon still appears there, set the foreground and background images in **Project Settings > Platforms > Android > Icons**.
 
+### Interface pictures and fonts
+
+The interface reads PNG files from `Content/UI/Icons` and fonts from `Content/UI/Fonts` while it runs. They are not Unreal assets.
+
+- `Tools/Interface/make_pictures.py` draws the small parts and the sky behind the turntable (`ui`, `hero`, `tools.png`).
+- `Tools/Interface/make_fonts.py` cuts the font files.
+- `vehicles` holds one Blender render of each vehicle in each skin, in three views. Render them again when a model or a skin changes. `guide` holds the three pictures of How to play.
+- `Tools/LiquidGlass/make_glass_material.py` builds the glass, scroll edge, turntable sky and table shadow materials. Run it in the editor after a change there.
+
 ## 5. Virtual scenes and vehicle models
 
 ### Scenes for when the camera is off

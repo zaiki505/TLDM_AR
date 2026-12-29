@@ -3,77 +3,60 @@
 #include "Core/TldmGameInstance.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
-#include "Components/SizeBox.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 
-namespace
-{
-	// Same navy as the Android launch image, so the hand-over is invisible.
-	FLinearColor SplashNavy() { return FLinearColor(FColor(16, 33, 61)); }
-
-	float EaseOutBack(float T)
-	{
-		// Slight overshoot gives the logo a soft "settle".
-		const float C1 = 1.70158f;
-		const float C3 = C1 + 1.f;
-		const float X = FMath::Clamp(T, 0.f, 1.f) - 1.f;
-		return 1.f + C3 * X * X * X + C1 * X * X;
-	}
-}
-
 void UTldmSplashScreen::BuildUI(UCanvasPanel* Root)
 {
-	AddToCanvas(Root, MakeBox(SplashNavy(), 0.f, FMargin(0.f)), FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+	// Everything is placed from the middle of the screen, as Android places the launch image.
+	// Tools/LaunchImage/make_launch_image.py uses the same numbers. Change both together.
+	constexpr float Waterline = 80.f;           // dp below the middle
+	const FAnchors Middle(0.5f, 0.5f);
+	const FString Ship = TEXT("vehicles/patrol-vessel_navy-grey_side");
+	UCanvasPanel* Scene = MakeScenery();
+	AddToCanvas(Root, Scene, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
 
-	UVerticalBox* Center = MakeVBox();
-	Logo = MakeIconBadge(TEXT("anchor"), 110.f, 190.f, 56.f, TldmColors::White(0.08f), TldmColors::Brass());
-	AddV(Center, Logo, FMargin(0.f, 0.f, 0.f, 40.f), HAlign_Center);
+	// The same in both themes, because the launch image cannot know the theme.
+	AddToCanvas(Scene, MakeBox(TldmColors::Hex(0xC3D2DD), 0.f, FMargin(0.f)), FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+	AddToCanvas(Scene, MakeGradient(TldmColors::Hex(0xC3D2DD), TldmColors::Hex(0xE6ECF0)), FAnchors(0.f, 0.5f, 1.f, 0.5f),
+		FMargin(0.f, Dp(Waterline - 470.f), 0.f, Dp(470.f)));
+	if (UImage* Name = MakePicture(TEXT("ui/name"), Dp(360.f), TldmColors::Navy()))
+	{
+		AddToCanvas(Scene, Name, Middle, FMargin(Dp(-180.f), Dp(-338.f), 0.f, 0.f), FVector2D::ZeroVector, true);
+	}
+	if (UImage* Vehicle = MakePicture(Ship, Dp(430.f)))
+	{
+		AddToCanvas(Scene, Vehicle, Middle, FMargin(Dp(-216.f), Dp(Waterline - 163.f), 0.f, 0.f), FVector2D::ZeroVector, true);
+	}
 
-	UVerticalBox* Text = MakeVBox();
-	AddV(Text, MakeText(TEXT("TLDM AR"), 64, TldmColors::White(), true, false, ETextJustify::Center), FMargin(0.f), HAlign_Center);
-	AddV(Text, MakeText(TEXT("Royal Malaysian Navy Museum"), 24, TldmColors::White(0.75f), false, false, ETextJustify::Center),
-		FMargin(0.f, 10.f, 0.f, 0.f), HAlign_Center);
-	Dots = MakeText(TEXT("o  o  o"), 26, TldmColors::Brass(), true, false, ETextJustify::Center);
-	AddV(Text, Dots, FMargin(0.f, 40.f, 0.f, 0.f), HAlign_Center);
-	Titles = Text;
-	AddV(Center, Text, FMargin(0.f), HAlign_Center);
+	UCanvasPanel* Sea = MakeScenery();
+	AddToCanvas(Sea, MakeBox(TldmColors::Navy(), 0.f, FMargin(0.f)), FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+	AddToCanvas(Sea, MakeGradient(TldmColors::SeaTop(), TldmColors::Navy()), FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(0.f, 0.f, 0.f, Dp(210.f)));
+	// The small picture, enlarged: soft, like a reflection.
+	if (UImage* Mirror = MakePicture(TEXT("vehicles/patrol-vessel_navy-grey_small"), Dp(430.f), TldmColors::White(0.1f)))
+	{
+		Mirror->SetRenderScale(FVector2D(1.f, -1.f));
+		AddToCanvas(Sea, Mirror, FAnchors(0.5f, 0.f), FMargin(Dp(-216.f), Dp(-76.f), 0.f, 0.f), FVector2D::ZeroVector, true);
+	}
+	AddToCanvas(Scene, Sea, FAnchors(0.f, 0.5f, 1.f, 1.f), FMargin(0.f, Dp(Waterline), 0.f, 0.f));
 
-	AddToCanvas(Root, Center, FAnchors(0.5f, 0.45f), FMargin(0.f), FVector2D(0.5f, 0.5f), true);
-
-	UVerticalBox* Footer = MakeVBox();
-	AddV(Footer, MakeText(TEXT("JEVENGERS  \u00B7  BITM3113"), 17, TldmColors::White(0.5f), true, false, ETextJustify::Center), FMargin(0.f), HAlign_Center);
-	AddV(Footer, MakeText(FString::Printf(TEXT("Version %s"), *UTldmGameInstance::GetAppVersion()), 16, TldmColors::White(0.35f), false, false,
-		ETextJustify::Center), FMargin(0.f, 6.f, 0.f, 0.f), HAlign_Center);
-	AddToCanvas(Root, Footer, FAnchors(0.5f, 1.f), FMargin(0.f, -60.f, 0.f, 0.f), FVector2D(0.5f, 1.f), true);
-
-	Logo->SetRenderScale(FVector2D(0.7f, 0.7f));
-	Logo->SetRenderOpacity(0.f);
-	Titles->SetRenderOpacity(0.f);
+	UVerticalBox* Lines = MakeVBox();
+	AddV(Lines, MakeText(TEXT("Royal Malaysian Navy Museum"), 19.f, TldmColors::White(), ETldmFont::Title, false));
+	AddV(Lines, MakeText(FString::Printf(TEXT("Version %s, by JEVENGERS"), *UTldmGameInstance::GetAppVersion()), 16.f, TldmColors::GlassMute(), ETldmFont::Text, false),
+		FMargin(0.f, Dp(2.f), 0.f, 0.f));
+	Lines->SetRenderOpacity(0.f);
+	Words = Lines;
+	AddToCanvas(Scene, Lines, FAnchors(0.f, 1.f), FMargin(Dp(20.f), Dp(-40.f), 0.f, 0.f), FVector2D(0.f, 1.f), true);
 }
 
 void UTldmSplashScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	Time += InDeltaTime;
-
-	// Logo pops in first, then the titles fade up a moment later.
-	const float LogoAlpha = FMath::Clamp(Time / 0.6f, 0.f, 1.f);
-	const float Scale = FMath::Lerp(0.7f, 1.f, EaseOutBack(LogoAlpha));
-	if (Logo)
+	if (Words)
 	{
-		Logo->SetRenderScale(FVector2D(Scale, Scale));
-		Logo->SetRenderOpacity(LogoAlpha);
-	}
-	if (Titles)
-	{
-		const float TitleAlpha = FMath::Clamp((Time - 0.35f) / 0.5f, 0.f, 1.f);
-		Titles->SetRenderOpacity(TitleAlpha);
-		Titles->SetRenderTranslation(FVector2D(0.f, 20.f * (1.f - TitleAlpha)));
-	}
-	if (Dots)
-	{
-		static const TCHAR* Frames[] = { TEXT("O  o  o"), TEXT("o  O  o"), TEXT("o  o  O") };
-		Dots->SetText(FText::FromString(Frames[static_cast<int32>(Time * 3.f) % 3]));
+		Words->SetRenderOpacity(FMath::Clamp((Time - 0.2f) / 0.5f, 0.f, 1.f));
 	}
 }

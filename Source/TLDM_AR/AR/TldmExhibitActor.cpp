@@ -17,9 +17,16 @@ namespace
 	constexpr float MaxSpeed = 35.f;          // cm/s
 	constexpr float TurnRate = 70.f;          // deg/s at full rudder
 	constexpr float BoundaryRadius = 110.f;   // fallback edge when there is no camera view (exhibit page preview)
-	// Command boundary: the camera view plus a margin, as a share of the screen width past each edge.
-	constexpr float ViewSoftMargin = 0.10f;   // past this the vehicle turns back
-	constexpr float ViewHardMargin = 0.18f;   // past this it cannot move further out
+	// Command boundary with the camera on: how far the middle of the vehicle may pass an edge, as a share of the screen width.
+	constexpr float ViewSoftMargin = 0.f;     // past this the vehicle turns back
+	constexpr float ViewHardMargin = 0.08f;   // past this it cannot move further out
+	// Command boundary in the virtual scene, where the camera follows the vehicle: a circle around the start point.
+	// It holds every mission marker and ends before the trees of the airstrip and the edge of the deck.
+	constexpr float SceneRadius = 145.f;
+	constexpr float DeckRadius = 92.f;
+	constexpr float SceneTurnRoom = 22.f;     // the turn back starts this far before the limit
+	constexpr float DeckHangarX = 62.f;       // the hangar face is at 94 cm, and the rotor needs 30 of that
+	constexpr float DeckYaw = 150.f;          // how the helicopter is parked on the deck (VirtualModelYaw)
 	constexpr float MaxRangeCm = 300.f;       // real-world cm from the start, so it never shrinks into the distance
 	constexpr float RangeTurnShare = 0.85f;   // the turn back starts here, well before the hard range stops it
 	// Free water of the virtual harbour (Tools/Scenes/harbour.py), in model space around the start point. The quay lies
@@ -33,6 +40,15 @@ namespace
 	constexpr float HarbourMooringX = 125.f;  // on both sides
 	constexpr float HarbourTurnRoom = 18.f;   // the turn back starts this far before a limit
 
+	// The fence that shows when the vehicle meets one of these limits.
+	constexpr int32 BarrierPostCount = 17;
+	constexpr float BarrierSpacing = 5.f;
+	constexpr float BarrierHeight = 13.f;
+	constexpr float BarrierDepth = 2.f;       // thick enough to see from the side, along the fence
+	constexpr float BarrierWidth = 2.6f;
+	constexpr float BarrierSeconds = 1.4f;
+	constexpr float BarrierRipple = 0.05f;    // seconds until the next post follows
+
 	/** How far the point is past the free water after that shrinks by Room on every side. Zero or less is free. */
 	float PastHarbour(const FVector2D& Pos, float Room)
 	{
@@ -45,15 +61,15 @@ namespace
 	constexpr float ReturnMinSeconds = 0.4f;
 	constexpr float ReturnCmPerSecond = 150.f; // model-space cm; long trips are capped by ReturnMaxSeconds
 	constexpr float HoverAltitude = 28.f;
-	constexpr float PinBaseScale = 0.024f;    // 2.4 cm sphere
-	constexpr float PinPulseRange = 120.f;    // camera distance that makes pins pulse
 	constexpr float SonarDuration = 1.8f;
+	constexpr int32 SonarDashCount = 48;
+	const FVector SonarOrigin(25.f, 0.f, 4.8f); // the bow, a little above the sea of the harbour
 	constexpr float PartAnimSeconds = 4.f;    // how long a Discover part animation runs
 	constexpr float MarkerAltitude = 32.f;    // default height of an aerial marker
 	// Engine loops are quiet enough to leave the cues and the text cards in front.
-	constexpr float EngineIdleVolume = 0.22f;
-	constexpr float EngineFullVolume = 0.45f;
-	constexpr float EngineReadingShare = 0.45f; // softer outside Command, where the visitor reads
+	constexpr float EngineIdleVolume = 0.55f;
+	constexpr float EngineFullVolume = 1.f;
+	constexpr float EngineReadingShare = 0.5f; // softer outside Command, where the visitor reads
 	const FName KeepColorTag(TEXT("TldmKeepColor"));
 	const FName MarkerShadeTag(TEXT("TldmMarkerShade")); // a darker part of a marker, so its shape shows without light
 	constexpr float MarkerShade = 0.6f;
@@ -83,10 +99,12 @@ ATldmExhibitActor::ATldmExhibitActor()
 
 	// ConstructorHelpers create hard references, so the packager cooks these engine assets.
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MaterialFinder(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	CubeMesh = CubeFinder.Object;
+	PlaneMesh = PlaneFinder.Object;
 	CylinderMesh = CylinderFinder.Object;
 	SphereMesh = SphereFinder.Object;
 	BaseMaterial = MaterialFinder.Object;
@@ -101,13 +119,14 @@ ATldmExhibitActor::ATldmExhibitActor()
 	SimRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SimRoot"));
 	SimRoot->SetupAttachment(ModelPivot);
 
-	// Dark display base. Doubles as a cheap contact shadow so the model does not look like it floats.
-	BaseDisc = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BaseDisc"));
-	BaseDisc->SetupAttachment(ModelPivot);
-	BaseDisc->SetStaticMesh(CylinderMesh);
-	BaseDisc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	BaseDisc->SetCastShadow(false);
-	BaseDisc->SetRelativeLocation(FVector(0.f, 0.f, -0.1f)); // top at z = 0.1, so wheels stand on it
+	// Soft contact shadow, so the model does not look like it floats over the table.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ShadowFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	Shadow = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Shadow"));
+	Shadow->SetupAttachment(ModelPivot);
+	Shadow->SetStaticMesh(ShadowFinder.Object);
+	Shadow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Shadow->SetCastShadow(false);
+	Shadow->SetRelativeLocation(FVector(0.f, 0.f, 0.1f));
 }
 
 // ---------------------------------------------------------------------------
@@ -141,21 +160,24 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 
 	if (Data.IsShip())
 	{
-		// Sonar ring is shared by placeholder and custom ships. Flat disc that expands from the bow, just above the waterline.
-		SonarRing = AddPart(SimRoot, CylinderMesh, FVector(25.f, 0.f, 4.8f), FVector(0.1f, 0.1f, 0.004f), FRotator::ZeroRotator, TldmColors::Cyan());
-		SonarRing->SetVisibility(false);
+		// Sonar ring is shared by placeholder and custom ships. A thin circle that expands from the bow, just above the waterline, so the sea stays visible inside it.
+		// Flat strips, because the unlit side of a box shows as a black line under the circle.
+		SonarRing = AddPivot(SimRoot, SonarOrigin);
+		for (int32 i = 0; i < SonarDashCount; ++i)
+		{
+			SonarDashes.Add(AddPart(SonarRing, PlaneMesh, FVector::ZeroVector, FVector(0.001f), FRotator(0.f, 360.f / SonarDashCount * i, 0.f), TldmColors::White()));
+		}
+		SonarRing->SetVisibility(false, true);
 	}
 
-	const float BaseSize = Data.IsShip() ? 0.85f : (Data.IsPlane() ? 0.95f : 0.62f);
-	BaseDisc->SetRelativeScale3D(FVector(BaseSize, BaseSize, 0.004f));
-	if (UMaterialInstanceDynamic* M = GetColorMaterial(C(24, 29, 38)))
-	{
-		BaseDisc->SetMaterial(0, M);
-	}
+	// The shadow fades out towards its edge, so it is larger than the vehicle's footprint. X is the nose.
+	Shadow->SetRelativeScale3D(Data.IsShip() ? FVector(1.f, 0.4f, 1.f) : (Data.IsPlane() ? FVector(0.95f, 1.1f, 1.f) : FVector(0.8f, 0.5f, 1.f)));
+	UMaterialInterface* ShadowMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/Materials/M_TldmShadow.M_TldmShadow"));
+	Shadow->SetMaterial(0, ShadowMaterial);
+	Shadow->SetVisibility(ShadowMaterial != nullptr);
 
 	if (!bPreview)
 	{
-		BuildHotspots();
 		UTldmGameInstance* GI = GetGameInstance<UTldmGameInstance>();
 		USoundBase* EngineLoop = GI ? GI->LoadSound(IsShip() ? TEXT("ENG_Ship") : (IsPlane() ? TEXT("ENG_Plane") : TEXT("ENG_Helicopter"))) : nullptr;
 		if (EngineLoop && !EngineAudio)
@@ -173,6 +195,11 @@ void ATldmExhibitActor::Build(const FTldmExhibit& InData, bool bInPreview, const
 	}
 	RevealedHotspots.Init(false, Data.Hotspots.Num());
 	ComputePivotHeight();
+	MeasureOutline();
+	if (!bPreview)
+	{
+		BuildBarrier();
+	}
 	PlanePitch = Data.GroundPitch; // parked on its tail wheel from the first frame
 	PlaneRoll = 0.f;
 }
@@ -187,7 +214,7 @@ void ATldmExhibitActor::ComputePivotHeight()
 	for (USceneComponent* Child : Below)
 	{
 		UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(Child);
-		if (!Prim || !Prim->IsVisible() || HotspotPins.Contains(Cast<UStaticMeshComponent>(Prim)))
+		if (!Prim || !Prim->IsVisible())
 		{
 			continue;
 		}
@@ -196,6 +223,93 @@ void ATldmExhibitActor::ComputePivotHeight()
 		Box += PivotToWorld.InverseTransformPosition(WorldBox.Max);
 	}
 	PivotHeight = Box.IsValid ? FMath::Clamp(static_cast<float>(Box.GetCenter().Z), 0.f, 80.f) : 15.f;
+}
+
+void ATldmExhibitActor::MeasureOutline()
+{
+	Outline.Reset();
+	FBox Body(ForceInit);
+	const FTransform SimToWorld = SimRoot->GetComponentTransform();
+	for (const TObjectPtr<UStaticMeshComponent>& Part : Parts)
+	{
+		if (!Part || !Part->GetStaticMesh() || !Part->IsVisible())
+		{
+			continue;
+		}
+		const FBox Box = Part->GetStaticMesh()->GetBoundingBox().TransformBy(Part->GetComponentTransform().GetRelativeTransform(SimToWorld));
+		if (RotorPivot && Part->IsAttachedTo(RotorPivot))
+		{
+			// The blades sweep a full circle, wherever they stand now.
+			const FVector Hub = SimToWorld.InverseTransformPosition(RotorPivot->GetComponentLocation());
+			// The box is too small a measure when the blades stand at an angle, and its corners too large, so the sphere around the part counts too.
+			const double Corner = FVector2D(FMath::Max(Box.Max.X - Hub.X, Hub.X - Box.Min.X), FMath::Max(Box.Max.Y - Hub.Y, Hub.Y - Box.Min.Y)).Size();
+			const FBoxSphereBounds Sphere = Part->GetStaticMesh()->GetBounds().TransformBy(Part->GetComponentTransform().GetRelativeTransform(SimToWorld));
+			const double Radius = FMath::Min(Corner, FVector2D(Sphere.Origin - Hub).Size() + Sphere.SphereRadius);
+			for (int32 i = 0; i < 16; ++i)
+			{
+				const double Angle = 2.0 * UE_DOUBLE_PI * i / 16.0;
+				Outline.Add(Hub + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), 0.0));
+			}
+			continue;
+		}
+		Body += Box;
+	}
+	if (!Body.IsValid)
+	{
+		return;
+	}
+	const double MidZ = Body.GetCenter().Z;
+	const double MidX = Body.GetCenter().X;
+	const double MidY = Body.GetCenter().Y;
+	const double HalfY = Body.GetExtent().Y;
+	if (IsPlane())
+	{
+		// The corners of the box are empty air. Measured on the Twin Pioneer: the wing tips lie a little ahead of the middle,
+		// and the tail is a third as wide, with fins up to the top. The flaps hang on the wing, so they tell its height.
+		const double Length = Body.GetSize().X;
+		const double WingZ = FlapPivot ? SimToWorld.InverseTransformPosition(FlapPivot->GetComponentLocation()).Z : MidZ;
+		for (const double Side : { -1.0, 1.0 })
+		{
+			Outline.Add(FVector(MidX + 0.02 * Length, MidY + Side * HalfY, WingZ));
+			Outline.Add(FVector(MidX + 0.19 * Length, MidY + Side * HalfY, WingZ));
+			Outline.Add(FVector(Body.Min.X, MidY + Side * 0.34 * HalfY, MidZ));
+			Outline.Add(FVector(Body.Min.X, MidY + Side * 0.34 * HalfY, Body.Max.Z));
+		}
+		Outline.Add(FVector(Body.Max.X, MidY, 0.5 * MidZ));
+	}
+	else
+	{
+		for (const double X : { Body.Min.X, Body.Max.X })
+		{
+			for (const double Side : { -1.0, 1.0 })
+			{
+				Outline.Add(FVector(X, MidY + Side * HalfY, MidZ));
+			}
+		}
+		if (IsShip())
+		{
+			// The foot of the stern and of the bow come lowest on screen when that end is near the camera.
+			Outline.Add(FVector(Body.Min.X, MidY - HalfY, Body.Min.Z));
+			Outline.Add(FVector(Body.Min.X, MidY + HalfY, Body.Min.Z));
+			Outline.Add(FVector(Body.Max.X, MidY, Body.Min.Z));
+		}
+		else
+		{
+			Outline.Add(FVector(Body.Min.X, MidY, Body.Max.Z)); // the tail rotor
+		}
+	}
+	Outline.Add(FVector(MidX, MidY, Body.Min.Z));
+	Outline.Add(FVector(MidX, MidY, Body.Max.Z));
+}
+
+void ATldmExhibitActor::GetOutline(TArray<FVector>& OutPoints) const
+{
+	OutPoints.Reset(Outline.Num());
+	const FTransform Pose = SimRoot->GetRelativeTransform();
+	for (const FVector& Point : Outline)
+	{
+		OutPoints.Add(Pose.TransformPosition(Point));
+	}
 }
 
 FLinearColor ATldmExhibitActor::Skinned(const FLinearColor& Default, bool bPrimary) const
@@ -265,11 +379,18 @@ void ATldmExhibitActor::ClearModel()
 	}
 	Parts.Reset();
 	Pivots.Reset();
-	HotspotPins.Reset();
 	RotorPivot = nullptr;
 	TailRotorPivot = nullptr;
 	RadarPivot = nullptr;
 	SonarRing = nullptr;
+	SonarDashes.Reset();
+	SonarTime = -1.f; // a pulse ends with the model it belongs to
+	for (UStaticMeshComponent* Post : BarrierPosts)
+	{
+		if (Post) { Post->DestroyComponent(); }
+	}
+	BarrierPosts.Reset();
+	BarrierTime = -1.f;
 	PropPivots.Reset();
 	FlapPivot = nullptr;
 	GunPivot = nullptr;
@@ -582,16 +703,6 @@ void ATldmExhibitActor::BuildShip()
 	AddPart(SimRoot, CubeMesh, FVector(-6.f, -7.f, 17.f), FVector(0.06f, 0.025f, 0.02f), FRotator::ZeroRotator, Orange);
 }
 
-void ATldmExhibitActor::BuildHotspots()
-{
-	const FLinearColor Brass = TldmColors::Brass();
-	for (const FTldmHotspot& Spot : Data.Hotspots)
-	{
-		UStaticMeshComponent* Pin = AddPart(SimRoot, SphereMesh, Spot.Offset, FVector(PinBaseScale), FRotator::ZeroRotator, Brass);
-		HotspotPins.Add(Pin);
-	}
-}
-
 // ---------------------------------------------------------------------------
 // User transform
 // ---------------------------------------------------------------------------
@@ -601,6 +712,20 @@ void ATldmExhibitActor::SetUserScale(float InScale)
 	UserScale = FMath::Clamp(InScale, 0.25f, 4.f);
 	ModelPivot->SetRelativeScale3D(FVector(UserScale));
 	ApplyUserRotation(); // the pivot point moves with the scale
+}
+
+void ATldmExhibitActor::ResizeInPlace(float InScale)
+{
+	const float Before = UserScale;
+	SetUserScale(InScale);
+	if (!bLiftWithScene)
+	{
+		// With the camera on, a vehicle that was driven away keeps its place in the room. It would slide out of view otherwise.
+		// In a virtual scene everything grows together, and the camera follows.
+		const float Share = Before / UserScale;
+		SimPosition *= Share;
+		ReturnFrom *= Share;
+	}
 }
 
 void ATldmExhibitActor::SetUserLift(float InLift)
@@ -616,9 +741,9 @@ void ATldmExhibitActor::ResetView()
 	CenterVehicle();
 }
 
-void ATldmExhibitActor::SetBaseVisible(bool bVisible)
+void ATldmExhibitActor::SetShadowVisible(bool bVisible)
 {
-	BaseDisc->SetVisibility(bVisible);
+	Shadow->SetVisibility(bVisible);
 }
 
 void ATldmExhibitActor::SetUserYaw(float InYaw)
@@ -657,22 +782,22 @@ void ATldmExhibitActor::LevelUserRotation()
 
 int32 ATldmExhibitActor::FindHotspotAtScreen(const APlayerController* PC, const FVector2D& ScreenPos, float MaxDistancePx, bool bIncludeHidden) const
 {
-	// Screen-space distance instead of a physics ray: a 2.4 cm sphere is too small to hit
-	// reliably with a fingertip, but "nearest pin within a thumb's width" always feels right.
+	// Screen-space distance instead of a physics ray: "the nearest part within a thumb's width" always feels right.
 	if (!PC || !bHotspotsVisible)
 	{
 		return INDEX_NONE;
 	}
 	int32 Best = INDEX_NONE;
 	float BestDist = MaxDistancePx;
-	for (int32 i = 0; i < HotspotPins.Num(); ++i)
+	for (int32 i = 0; i < Data.Hotspots.Num(); ++i)
 	{
 		if (bDiscoveryMode && !bIncludeHidden && !IsHotspotRevealed(i))
 		{
 			continue;
 		}
 		FVector2D Projected;
-		if (HotspotPins[i] && PC->ProjectWorldLocationToScreen(HotspotPins[i]->GetComponentLocation(), Projected, false))
+		FVector World;
+		if (GetHotspotWorldLocation(i, World) && PC->ProjectWorldLocationToScreen(World, Projected, false))
 		{
 			const float Dist = static_cast<float>(FVector2D::Distance(Projected, ScreenPos));
 			if (Dist < BestDist)
@@ -693,10 +818,9 @@ void ATldmExhibitActor::SetHotspotRevealed(int32 Index, bool bRevealed)
 	}
 }
 
-void ATldmExhibitActor::PlayPartAnimation(const FString& Animation, int32 HotspotIndex)
+void ATldmExhibitActor::PlayPartAnimation(const FString& Animation)
 {
 	StopPartAnimation();
-	PulseHotspot = HotspotIndex;
 	PartAnim = Animation.IsEmpty() ? FString(TEXT("Pulse")) : Animation;
 	PartAnimTime = 0.f;
 	PartAnimDuration = PartAnimSeconds;
@@ -727,7 +851,7 @@ void ATldmExhibitActor::PlayPartAnimation(const FString& Animation, int32 Hotspo
 	}
 	else
 	{
-		PartAnimDuration = 2.f; // Pulse: the pin glows and swells.
+		PartAnimDuration = 2.f; // Pulse: no part moves.
 	}
 }
 
@@ -751,7 +875,6 @@ void ATldmExhibitActor::StopPartAnimation()
 	}
 	PartAnimTime = -1.f;
 	PartAnim.Reset();
-	PulseHotspot = INDEX_NONE;
 	GunYaw = 0.f;
 	if (GunPivot)
 	{
@@ -780,25 +903,12 @@ void ATldmExhibitActor::TickPartAnimation(float DeltaSeconds)
 
 bool ATldmExhibitActor::GetHotspotWorldLocation(int32 Index, FVector& OutLocation) const
 {
-	if (!HotspotPins.IsValidIndex(Index) || !HotspotPins[Index])
+	if (!Data.Hotspots.IsValidIndex(Index) || !SimRoot)
 	{
 		return false;
 	}
-	OutLocation = HotspotPins[Index]->GetComponentLocation();
+	OutLocation = SimRoot->GetComponentTransform().TransformPosition(Data.Hotspots[Index].Offset);
 	return true;
-}
-
-void ATldmExhibitActor::SetSelectedHotspot(int32 Index)
-{
-	SelectedHotspot = Index;
-	for (int32 i = 0; i < HotspotPins.Num(); ++i)
-	{
-		const FLinearColor Color = (i == SelectedHotspot) ? TldmColors::Cyan() : TldmColors::Brass();
-		if (UMaterialInstanceDynamic* M = GetColorMaterial(Color))
-		{
-			HotspotPins[i]->SetMaterial(0, M);
-		}
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -849,7 +959,7 @@ void ATldmExhibitActor::TriggerAction(ETldmAction Action)
 		if (SonarRing)
 		{
 			SonarTime = 0.f;
-			SonarRing->SetVisibility(true);
+			SonarRing->SetVisibility(true, true);
 			if (UTldmGameInstance* GI = GetGameInstance<UTldmGameInstance>())
 			{
 				GI->PlaySound(ETldmSound::Sonar);
@@ -885,25 +995,14 @@ bool ATldmExhibitActor::IsActionActive(ETldmAction Action) const
 
 FString ATldmExhibitActor::GetActionLabel(ETldmAction Action, bool bActive) const
 {
-	if (IsPlane())
-	{
-		switch (Action)
-		{
-		case ETldmAction::Rotor:   return bActive ? TEXT("Stop engines") : TEXT("Start engines");
-		case ETldmAction::Flaps:   return bActive ? TEXT("Flaps up") : TEXT("Flaps down");
-		case ETldmAction::TakeOff: return bActive ? TEXT("Land") : TEXT("Take off");
-		case ETldmAction::Patrol:  return bActive ? TEXT("Stop circuit") : TEXT("Fly circuit");
-		default: break;
-		}
-	}
 	switch (Action)
 	{
-	case ETldmAction::Rotor:   return bActive ? TEXT("Stop rotor") : TEXT("Start rotor");
+	case ETldmAction::Rotor:   return IsPlane() ? TEXT("Engines") : TEXT("Rotor");
 	case ETldmAction::TakeOff: return bActive ? TEXT("Land") : TEXT("Take off");
-	case ETldmAction::Radar:   return bActive ? TEXT("Radar off") : TEXT("Radar on");
-	case ETldmAction::Sonar:   return TEXT("Sonar ping");
-	case ETldmAction::Patrol:  return bActive ? TEXT("Stop patrol") : TEXT("Patrol");
-	case ETldmAction::Flaps:   return bActive ? TEXT("Flaps up") : TEXT("Flaps down");
+	case ETldmAction::Radar:   return TEXT("Radar");
+	case ETldmAction::Sonar:   return TEXT("Sonar");
+	case ETldmAction::Patrol:  return IsPlane() ? TEXT("Circuit") : TEXT("Patrol");
+	case ETldmAction::Flaps:   return TEXT("Flaps");
 	}
 	return FString();
 }
@@ -990,7 +1089,7 @@ void ATldmExhibitActor::ShowMissionMarkers(const FTldmMission& Mission)
 		return;
 	}
 	const FLinearColor Buoy = C(232, 116, 40);
-	const FLinearColor Aerial = C(250, 196, 72); // brighter than the app's brass, to stand out against trees
+	const FLinearColor Aerial = TldmColors::GlassMute(); // gold is for the next step
 	const FLinearColor Pad = C(220, 224, 228);
 	const FLinearColor Target = C(196, 204, 212);
 
@@ -1070,7 +1169,7 @@ void ATldmExhibitActor::SetMissionStep(int32 ActiveStep)
 		Root->SetVisibility(!bDone, true);
 		TArray<USceneComponent*> MarkerChildren;
 		Root->GetChildrenComponents(true, MarkerChildren);
-		const FLinearColor Color = bActive ? TldmColors::Cyan() : (MarkerColors.IsValidIndex(StepIndex) ? MarkerColors[StepIndex] : TldmColors::Brass());
+		const FLinearColor Color = bActive ? C(250, 196, 72) : (MarkerColors.IsValidIndex(StepIndex) ? MarkerColors[StepIndex] : TldmColors::Brass());
 		UMaterialInstanceDynamic* Bright = GetMarkerMaterial(Color);
 		UMaterialInstanceDynamic* Dark = GetMarkerMaterial(FLinearColor(Color.R * MarkerShade, Color.G * MarkerShade, Color.B * MarkerShade));
 		for (USceneComponent* Child : MarkerChildren)
@@ -1113,7 +1212,6 @@ void ATldmExhibitActor::Tick(float DeltaSeconds)
 	TickAnimations(DeltaSeconds);
 	TickPartAnimation(DeltaSeconds);
 	TickMovement(DeltaSeconds);
-	TickHotspots(DeltaSeconds);
 	TickEngineSound(DeltaSeconds);
 }
 
@@ -1215,12 +1313,25 @@ void ATldmExhibitActor::TickAnimations(float DeltaSeconds)
 		if (Alpha >= 1.f)
 		{
 			SonarTime = -1.f;
-			SonarRing->SetVisibility(false);
+			SonarRing->SetVisibility(false, true);
 		}
 		else
 		{
-			const float Size = FMath::Lerp(0.1f, 2.2f, FMath::Sqrt(Alpha));
-			SonarRing->SetRelativeScale3D(FVector(Size, Size, 0.004f));
+			// The circle lies on the water. The hull rolls and pitches, which would push one side of a wide circle under the sea.
+			const FTransform Hull = SimRoot->GetRelativeTransform();
+			FVector Bow = Hull.TransformPosition(SonarOrigin);
+			Bow.Z = GetModelLift() + SonarOrigin.Z;
+			SonarRing->SetRelativeTransform(FTransform(FRotator(0.f, Heading, 0.f), Bow).GetRelativeTransform(Hull));
+
+			// The circle gets thinner on its way out, until it is gone.
+			const float Radius = FMath::Lerp(5.f, 110.f, FMath::Sqrt(Alpha));
+			const float Width = 2.f * (1.f - Alpha * Alpha); // stays wide for a while: thinner than a pixel it breaks up into dots
+			const float Length = 2.f * (Radius + Width * 0.5f) * FMath::Tan(UE_PI / SonarDashCount);
+			for (UStaticMeshComponent* Dash : SonarDashes)
+			{
+				Dash->SetRelativeLocation(Dash->GetRelativeRotation().Vector() * Radius);
+				Dash->SetRelativeScale3D(FVector(Width / 100.f, Length / 100.f, 1.f));
+			}
 		}
 	}
 }
@@ -1287,6 +1398,7 @@ void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 		}
 		else
 		{
+			TickBarrier(DeltaSeconds, false);
 			TickReturnToStart(DeltaSeconds);
 			return;
 		}
@@ -1326,15 +1438,18 @@ void ATldmExhibitActor::TickMovement(float DeltaSeconds)
 	// Ships need way on to turn. Helicopters can turn on the spot.
 	const float TurnScale = bHeli ? 1.f : (0.25f + 0.75f * SpeedFactor);
 	const bool bLeavingWater = IsInHarbour() && PastHarbour(SimPosition, HarbourTurnRoom) > 0.f;
-	if (!bLeavingWater) // the helm cannot hold the ship against the quay
+	const bool bLeavingScene = bLiftWithScene && PastSceneLimit(SimPosition, SceneTurnRoom) > 0.f;
+	if (!bLeavingWater && !bLeavingScene) // the helm cannot hold the vehicle against the quay or the limit of the scene
 	{
 		Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
 	}
 
-	// Soft boundary keeps the vehicle in view: a little past any screen edge, it turns back
-	// towards the middle of the screen. In the harbour it also turns back before the edge of the water.
+	// Soft boundary keeps the vehicle in view: at the edge of the screen, or of its space in the virtual scene,
+	// it turns back towards the middle. In the harbour it also turns back before the edge of the water.
 	const FVector2D Home = bLeavingWater ? FVector2D::ZeroVector : GetViewHome();
-	if (bLeavingWater || IsPastSoftBoundary(SimPosition, LastSimZ))
+	const bool bAtEdge = bLeavingWater || IsPastSoftBoundary(SimPosition, LastSimZ);
+	TickBarrier(DeltaSeconds, bAtEdge);
+	if (bAtEdge)
 	{
 		const FVector2D ToHome = Home - SimPosition;
 		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(ToHome.Y, ToHome.X)));
@@ -1430,10 +1545,15 @@ void ATldmExhibitActor::TickPlaneMovement(float DeltaSeconds)
 
 	// Planes turn with airspeed. On the ground, steering is limited to taxi turns.
 	const float TurnScale = bOnGround ? 0.5f * SpeedFactor : (0.4f + 0.6f * SpeedFactor);
-	Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
+	if (!bLiftWithScene || PastSceneLimit(SimPosition, SceneTurnRoom) <= 0.f) // as above: the helm cannot hold it at the limit
+	{
+		Heading += EffRudder * TurnRate * TurnScale * DeltaSeconds;
+	}
 
 	const FVector2D Home = GetViewHome();
-	if (IsPastSoftBoundary(SimPosition, LastSimZ))
+	const bool bAtEdge = IsPastSoftBoundary(SimPosition, LastSimZ);
+	TickBarrier(DeltaSeconds, bAtEdge);
+	if (bAtEdge)
 	{
 		const FVector2D ToHome = Home - SimPosition;
 		const float HomeHeading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(ToHome.Y, ToHome.X)));
@@ -1501,6 +1621,10 @@ float ATldmExhibitActor::GetViewOverflow(const FVector& ModelPoint) const
 
 FVector2D ATldmExhibitActor::GetViewHome() const
 {
+	if (bLiftWithScene)
+	{
+		return FVector2D::ZeroVector;
+	}
 	// The start point while it is on screen. When the phone has moved away from it, the floor under
 	// the middle of the screen, so the vehicle always comes back into view.
 	if (GetViewOverflow(FVector::ZeroVector) <= 0.f)
@@ -1543,8 +1667,24 @@ FVector2D ATldmExhibitActor::GetViewHome() const
 	return Home;
 }
 
+float ATldmExhibitActor::PastSceneLimit(const FVector2D& Pos, float Room) const
+{
+	const bool bDeck = !IsShip() && !IsPlane();
+	float Past = static_cast<float>(Pos.Size()) - ((bDeck ? DeckRadius : SceneRadius) - Room);
+	if (bDeck)
+	{
+		// The hangar stands at the front of the deck, which lies at an angle to the helicopter's own axes.
+		Past = FMath::Max(Past, static_cast<float>(Pos.GetRotated(DeckYaw).X) - (DeckHangarX - Room));
+	}
+	return Past;
+}
+
 bool ATldmExhibitActor::IsPastSoftBoundary(const FVector2D& Pos, float Z) const
 {
+	if (bLiftWithScene)
+	{
+		return PastSceneLimit(Pos, SceneTurnRoom) > 0.f; // the camera follows, so the edge of the screen does not matter
+	}
 	// The turn must start before the hard range, or a vehicle held at the range never turns and stays stuck.
 	if (Pos.Size() > RangeTurnShare * MaxRangeCm / FMath::Max(UserScale, 0.01f))
 	{
@@ -1560,8 +1700,9 @@ bool ATldmExhibitActor::IsPastSoftBoundary(const FVector2D& Pos, float Z) const
 
 void ATldmExhibitActor::ApplyHardBoundary(const FVector2D& OldPos, float Z, const FVector2D& Home)
 {
-	const float Overflow = GetViewOverflow(FVector(SimPosition.X, SimPosition.Y, Z));
-	const bool bPastHard = Overflow < 0.f
+	const float Overflow = bLiftWithScene ? 0.f : GetViewOverflow(FVector(SimPosition.X, SimPosition.Y, Z));
+	const bool bPastHard = bLiftWithScene ? PastSceneLimit(SimPosition, 0.f) > 0.f
+		: Overflow < 0.f
 		? SimPosition.Size() > BoundaryRadius * 1.25f
 		: (Overflow > ViewHardMargin || SimPosition.Size() > MaxRangeCm / FMath::Max(UserScale, 0.01f));
 	// Moving back towards the view is always allowed, so moving the phone never traps the vehicle.
@@ -1573,6 +1714,159 @@ void ATldmExhibitActor::ApplyHardBoundary(const FVector2D& OldPos, float Z, cons
 	if (IsInHarbour() && PastHarbour(SimPosition, 0.f) > FMath::Max(0.f, PastHarbour(OldPos, 0.f)))
 	{
 		SimPosition = OldPos;
+	}
+}
+
+FVector2D ATldmExhibitActor::FindBarrier(float& OutRoom) const
+{
+	const FVector2D Outward = SimPosition.GetSafeNormal();
+	if (IsInHarbour() && PastHarbour(SimPosition, HarbourTurnRoom) > 0.f)
+	{
+		OutRoom = HarbourTurnRoom;
+		return SimPosition.Size() > HarbourRadius - HarbourTurnRoom ? Outward : FVector2D(0.0, -1.0); // the quay lies along X
+	}
+	if (bLiftWithScene)
+	{
+		OutRoom = SceneTurnRoom;
+		if (!IsShip() && !IsPlane())
+		{
+			const double ToHangar = SimPosition.GetRotated(DeckYaw).X - DeckHangarX;
+			if (ToHangar > SimPosition.Size() - DeckRadius)
+			{
+				return FVector2D(1.0, 0.0).GetRotated(-DeckYaw);
+			}
+		}
+		return Outward;
+	}
+	OutRoom = 8.f;
+	const FVector2D FromHome = SimPosition - GetViewHome();
+	return FromHome.GetSafeNormal();
+}
+
+float ATldmExhibitActor::AddBarrierPoints(TArray<FVector>& OutPoints) const
+{
+	if (BarrierTime < 0.f || BarrierPosts.Num() == 0)
+	{
+		return 0.f;
+	}
+	const int32 Middle = BarrierPosts.Num() / 2;
+	for (const int32 i : { Middle - 2, Middle, Middle + 2 })
+	{
+		FVector Post = BarrierPosts[i]->GetRelativeLocation();
+		Post.Z = i == Middle ? BarrierTop : LastSimZ;
+		OutPoints.Add(Post);
+	}
+	return FMath::SmoothStep(0.f, 0.45f, BarrierTime) * (1.f - FMath::SmoothStep(0.45f, BarrierSeconds, BarrierTime));
+}
+
+void ATldmExhibitActor::BuildBarrier()
+{
+	// Made with the vehicle and hidden, so their material is ready before the first meeting with an edge.
+	for (int32 i = 0; i < BarrierPostCount; ++i)
+	{
+		UStaticMeshComponent* Post = AddPart(ModelPivot, CubeMesh, FVector::ZeroVector, FVector(0.01f), FRotator::ZeroRotator, TldmColors::Barrier(), false);
+		Parts.Remove(Post); // not a part of the vehicle
+		Post->SetVisibility(false);
+		Post->SetMaterial(0, GetMarkerMaterial(TldmColors::Barrier()));
+		BarrierPosts.Add(Post);
+	}
+	// A material is only prepared once something is drawn with it, and until then it is black. So one post, far too small
+	// to see, stands over the vehicle until it has been drawn (TickBarrier hides it).
+	BarrierPosts[0]->SetRelativeLocation(FVector(0.f, 0.f, 2.f * PivotHeight + 2.f));
+	BarrierPosts[0]->SetRelativeScale3D(FVector(0.00002f));
+	BarrierPosts[0]->SetVisibility(true);
+	bBarrierDrawn = false;
+}
+
+void ATldmExhibitActor::TickBarrier(float DeltaSeconds, bool bAtEdge)
+{
+	if (bAtEdge && BarrierTime < 0.f && bSimActive && !bAutoPatrol && !bPreview && Speed > 1.f)
+	{
+		float Room = 0.f;
+		const FVector2D Out = FindBarrier(Room);
+		const float HeadingRad = FMath::DegreesToRadians(Heading);
+		if (FVector2D::DotProduct(Out, FVector2D(FMath::Cos(HeadingRad), FMath::Sin(HeadingRad))) > 0.1) // not while it is already leaving the edge
+		{
+			++BarrierHits;
+			BarrierTime = 0.f;
+
+			// The fence stands just ahead of the hull, along the edge.
+			double Reach = 0.0;
+			for (const FVector& Point : Outline)
+			{
+				Reach = FMath::Max(Reach, FVector2D(Point.X, Point.Y).Size());
+			}
+			const FVector2D Middle = SimPosition + Out * (Reach + Room * 0.6f);
+			const FVector2D Along(-Out.Y, Out.X);
+			const bool bRound = FVector2D::DotProduct(Out, SimPosition.GetSafeNormal()) > 0.999;
+			const double Radius = FMath::Max(Middle.Size(), 1.0);
+			const float Foot = GetModelLift() + (IsShip() ? 4.5f : FMath::Max(Altitude - 4.f, 0.f));
+			BarrierTop = Foot + BarrierHeight;
+			for (int32 i = 0; i < BarrierPosts.Num(); ++i)
+			{
+				const double Step = (i - (BarrierPosts.Num() - 1) * 0.5) * BarrierSpacing;
+				FVector2D At = Middle + Along * Step;
+				FVector2D Facing = Out;
+				if (bRound)
+				{
+					Facing = Out.GetRotated(FMath::RadiansToDegrees(Step / Radius));
+					At = Facing * Radius;
+				}
+				BarrierPosts[i]->SetRelativeScale3D(FVector(BarrierDepth / 100.f, BarrierWidth / 100.f, 0.f)); // grows from its foot below
+				BarrierPosts[i]->SetRelativeLocationAndRotation(FVector(At.X, At.Y, Foot), FRotator(0.f, static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Facing.Y, Facing.X))), 0.f));
+			}
+
+			// For the glow at the edge of the screen (UTldmARScreen).
+			if (const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+			{
+				const FTransform Pivot = ModelPivot->GetComponentTransform();
+				const FVector2D Ahead = SimPosition + Out * 10.0;
+				FVector2D From;
+				FVector2D To;
+				if (PC->ProjectWorldLocationToScreen(Pivot.TransformPosition(FVector(SimPosition.X, SimPosition.Y, LastSimZ)), From, false)
+					&& PC->ProjectWorldLocationToScreen(Pivot.TransformPosition(FVector(Ahead.X, Ahead.Y, LastSimZ)), To, false))
+				{
+					const FVector2D Way = To - From;
+					BarrierSide = FMath::Abs(Way.X) >= FMath::Abs(Way.Y) ? (Way.X < 0.0 ? 0 : 1) : (Way.Y < 0.0 ? 2 : 3);
+				}
+			}
+		}
+	}
+	if (BarrierTime < 0.f)
+	{
+		if (!bBarrierDrawn && BarrierPosts.Num() > 0 && BarrierPosts[0]->WasRecentlyRendered(0.1f))
+		{
+			bBarrierDrawn = true;
+			BarrierPosts[0]->SetVisibility(false);
+		}
+		return;
+	}
+
+	BarrierTime += DeltaSeconds;
+	const float Middle = (BarrierPosts.Num() - 1) * 0.5f;
+	for (int32 i = 0; i < BarrierPosts.Num(); ++i)
+	{
+		// It springs up where the vehicle meets it and runs outwards along the edge, lower and lower.
+		const float Out = FMath::Abs(i - Middle);
+		const float Age = BarrierTime - Out * BarrierRipple;
+		const float Life = BarrierSeconds - Middle * BarrierRipple;
+		const float Rise = FMath::SmoothStep(0.f, 0.12f, Age) * (1.f - FMath::SmoothStep(Life * 0.45f, Life, Age));
+		const float Height = BarrierHeight * (1.f - 0.75f * Out / FMath::Max(Middle, 1.f)) * Rise;
+		UStaticMeshComponent* Post = BarrierPosts[i];
+		Post->SetVisibility(Height > 0.1f);
+		FVector At = Post->GetRelativeLocation();
+		// The mesh is centred, so the foot is kept by moving it up half its height.
+		At.Z += 0.5f * (Height - static_cast<float>(Post->GetRelativeScale3D().Z) * 100.f);
+		Post->SetRelativeLocation(At);
+		Post->SetRelativeScale3D(FVector(BarrierDepth / 100.f, BarrierWidth / 100.f, Height / 100.f));
+	}
+	if (BarrierTime >= BarrierSeconds)
+	{
+		BarrierTime = -1.f;
+		for (UStaticMeshComponent* Post : BarrierPosts)
+		{
+			Post->SetVisibility(false);
+		}
 	}
 }
 
@@ -1641,47 +1935,4 @@ bool ATldmExhibitActor::FitPointsToScreen(const TArray<FVector>& ModelPoints, co
 	}
 	SetUserScale(Original);
 	return bAllFit;
-}
-
-void ATldmExhibitActor::TickHotspots(float DeltaSeconds)
-{
-	if (HotspotPins.Num() == 0)
-	{
-		return;
-	}
-
-	FVector CameraLocation = FVector::ZeroVector;
-	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
-	{
-		CameraLocation = Cam->GetCameraLocation();
-	}
-
-	// Counter part of the pinch scale so pins stay tappable on tiny or huge models.
-	const float Compensation = 1.f / FMath::Sqrt(FMath::Max(UserScale, 0.2f));
-	const bool bAnyVisible = bHotspotsVisible && !bPreview;
-
-	for (int32 i = 0; i < HotspotPins.Num(); ++i)
-	{
-		UStaticMeshComponent* Pin = HotspotPins[i];
-		const bool bVisible = bAnyVisible && (!bDiscoveryMode || IsHotspotRevealed(i));
-		Pin->SetVisibility(bVisible);
-		if (!bVisible)
-		{
-			continue;
-		}
-		float Pulse = 1.f;
-		if (i == PulseHotspot)
-		{
-			Pulse = 1.4f + 0.5f * (0.5f + 0.5f * FMath::Sin(Time * 10.f)); // just found: strong beat
-		}
-		else if (i == SelectedHotspot)
-		{
-			Pulse = 1.35f;
-		}
-		else if (FVector::Dist(CameraLocation, Pin->GetComponentLocation()) < PinPulseRange)
-		{
-			Pulse = 1.f + 0.25f * (0.5f + 0.5f * FMath::Sin(Time * 5.f + i));
-		}
-		Pin->SetRelativeScale3D(FVector(PinBaseScale * Compensation * Pulse));
-	}
 }

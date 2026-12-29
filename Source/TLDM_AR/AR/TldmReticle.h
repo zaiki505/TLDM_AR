@@ -10,7 +10,7 @@ class UMaterialInstanceDynamic;
 
 /**
  * 3D placement ring projected onto detected surfaces.
- * Amber = searching or invalid surface. Cyan = valid plane, tap to place.
+ * White = searching or invalid surface. Gold = valid plane, ready to place.
  */
 UCLASS()
 class TLDM_AR_API ATldmReticle : public AActor

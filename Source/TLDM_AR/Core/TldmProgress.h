@@ -116,8 +116,6 @@ public:
 	const FTldmSkin* GetSelectedSkin(const FString& ExhibitId) const;
 	/** Ignored if the skin is still locked. */
 	bool SelectSkin(const FString& ExhibitId, const FString& SkinId);
-	/** Next unlocked skin after the selected one, wrapping round. Null if only one is unlocked. */
-	const FTldmSkin* GetNextUnlockedSkin(const FString& ExhibitId) const;
 	/** Next locked skin of this vehicle, for "300 more points to unlock Gold". Null when all are unlocked. */
 	const FTldmSkin* GetNextLockedSkin(const FString& ExhibitId) const;
 
