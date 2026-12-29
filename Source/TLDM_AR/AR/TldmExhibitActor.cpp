@@ -56,9 +56,9 @@ namespace
 	constexpr float PartAnimSeconds = 4.f;    // how long a Discover part animation runs
 	constexpr float MarkerAltitude = 32.f;    // default height of an aerial marker
 	// Engine loops are quiet enough to leave the cues and the text cards in front.
-	constexpr float EngineIdleVolume = 0.22f;
-	constexpr float EngineFullVolume = 0.45f;
-	constexpr float EngineReadingShare = 0.45f; // softer outside Command, where the visitor reads
+	constexpr float EngineIdleVolume = 0.55f;
+	constexpr float EngineFullVolume = 1.f;
+	constexpr float EngineReadingShare = 0.5f; // softer outside Command, where the visitor reads
 	const FName KeepColorTag(TEXT("TldmKeepColor"));
 	const FName MarkerShadeTag(TEXT("TldmMarkerShade")); // a darker part of a marker, so its shape shows without light
 	constexpr float MarkerShade = 0.6f;

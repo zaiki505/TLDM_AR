@@ -64,7 +64,31 @@ def fade_end(x, seconds=0.08):
     return x
 
 
-def save(name, x, peak):
+def louder(x, drive, lift):
+    """Makes a sound louder on a phone. Its small speaker hardly plays anything below 400 Hz, so lift raises what lies
+    above that (in dB) and the deep end, which only uses up room, comes down. drive then pushes the whole sound (in dB)
+    against a limiter, which turns the level down smoothly around each peak instead of cutting the peak off.
+    Everything is computed on a circle, so loops stay seamless."""
+    stereo = x if x.ndim == 2 else x[:, None]
+    n = len(stereo)
+    f = np.maximum(np.fft.rfftfreq(n, 1 / RATE), 1.0)
+    db = lift / (1 + (420 / f) ** 2) - 8 / (1 + (f / 90) ** 2) - lift * 0.7 / (1 + (7000 / f) ** 2)
+    y = np.fft.irfft(np.fft.rfft(stereo, axis=0) * (10 ** (db / 20))[:, None], n, axis=0)
+    y *= 10 ** (drive / 20) / np.max(np.abs(y))
+    hop = 64
+    blocks = int(np.ceil(n / hop))
+    level = np.max(np.abs(y), axis=1)
+    peaks = np.array([level[i * hop:(i + 1) * hop].max() for i in range(blocks)])
+    reach = 14  # blocks to each side, about 20 ms
+    held = np.max([np.roll(peaks, k) for k in range(-reach - 1, reach + 2)], axis=0)
+    gain = np.mean([np.roll(1 / np.maximum(held, 1.0), k) for k in range(-reach, reach + 1)], axis=0)
+    y *= np.interp(np.arange(n), (np.arange(blocks) + 0.5) * hop, gain, period=blocks * hop)[:, None]
+    return y if x.ndim == 2 else y[:, 0]
+
+
+def save(name, x, peak, drive=0.0, lift=0.0):
+    if drive or lift:
+        x = louder(x, drive, lift)
     x = x / np.max(np.abs(x)) * peak
     data = np.round(x * 32767).astype("<i2")
     with wave.open(os.path.join(OUT, name + ".wav"), "wb") as f:
@@ -80,7 +104,7 @@ def success():
     b = np.zeros(int(0.9 * RATE))
     place(b, tone(N["A4"], 0.7, BELL, 0.22), 0.0, 0.8)
     place(b, tone(N["D5"], 0.78, BELL, 0.28), 0.11)
-    save("SFX_Success", fade_end(room(b)), 0.7)
+    save("SFX_Success", fade_end(room(b)), 0.89, 11, 5)
 
 
 def failure():
@@ -88,7 +112,7 @@ def failure():
     b = np.zeros(int(0.75 * RATE))
     place(b, tone(N["E4"], 0.4, SOFT, 0.13, 0.010), 0.0, 0.9)
     place(b, tone(N["B3"], 0.55, SOFT, 0.19, 0.010), 0.15)
-    save("SFX_Failure", fade_end(room(b, level=0.10)), 0.6)
+    save("SFX_Failure", fade_end(room(b, level=0.10)), 0.89, 10, 13)
 
 
 def unlock():
@@ -98,7 +122,7 @@ def unlock():
         place(b, tone(N[n], 1.4, BELL, 0.45), i * 0.10, 0.7 + 0.1 * i)
     for i, n in enumerate(["Fs5", "A5", "D6"]):
         place(b, tone(N[n], 1.2, SOFT, 0.30), 0.42 + i * 0.07, 0.22)
-    save("SFX_Unlock", fade_end(room(b, 0.9, 0.25), 0.25), 0.75)
+    save("SFX_Unlock", fade_end(room(b, 0.9, 0.25), 0.25), 0.89, 10, 6)
 
 
 def reveal():
@@ -107,7 +131,7 @@ def reveal():
     ping = tone(N["A5"], 0.6, [(1, 1.0, 1.0), (1.003, 0.5, 1.0), (2, 0.10, 3.0)], 0.16, 0.006)
     place(b, ping, 0.0)
     place(b, ping, 0.30, 0.28)
-    save("SFX_Reveal", fade_end(room(b, 0.6, 0.30), 0.15), 0.6)
+    save("SFX_Reveal", fade_end(room(b, 0.6, 0.30), 0.15), 0.89, 6, 1)
 
 
 def ambient():
@@ -155,7 +179,7 @@ def ambient():
     for ch in (left, right):
         sea = np.fft.irfft(np.fft.rfft(rng.standard_normal(total)) * shape, total)
         ch += 0.045 * sea / np.std(sea) * waves
-    save("MUS_Ambient", np.stack([left, right], axis=1), 0.55)
+    save("MUS_Ambient", np.stack([left, right], axis=1), 0.75, 6, 11)
 
 
 def sonar():
@@ -166,7 +190,7 @@ def sonar():
     sweep[-2000:] *= np.linspace(1, 0, 2000)
     for k, start in enumerate((0.0, 0.55, 1.05)):
         place(b, sweep, start, 0.30 ** k)
-    save("SFX_Sonar", fade_end(room(b, 1.0, 0.35), 0.3), 0.6)
+    save("SFX_Sonar", fade_end(room(b, 1.0, 0.35), 0.3), 0.89, 6, 3)
 
 
 # ---- Engines ----------------------------------------------------------------
@@ -210,7 +234,7 @@ def engine_ship():
     clock = np.arange(LOOP) / LOOP
     wash = unit(shaped(r.standard_normal(LOOP), bumps((700, 1.3, 1.0), (2400, 0.8, 0.35))))
     wash *= 0.75 + 0.18 * np.sin(2 * np.pi * 3 * clock) + 0.07 * np.sin(2 * np.pi * 7 * clock + 2)
-    save("ENG_Ship", np.tanh(0.75 * diesel) + 0.22 * wash, 0.7)
+    save("ENG_Ship", np.tanh(0.75 * diesel) + 0.22 * wash, 0.89, 6, 8)
 
 
 def engine_helicopter():
@@ -228,7 +252,7 @@ def engine_helicopter():
     tail = sum(np.sin(2 * np.pi * 96 * k * t) / k for k in range(1, 9))
     hiss = unit(shaped(r.standard_normal(LOOP), bumps((3200, 0.8, 1.0))))
     x = air * (0.18 + 1.25 * chop * blade) + 0.8 * thump + 0.085 * whine + 0.12 * tail + 0.05 * hiss
-    save("ENG_Helicopter", np.tanh(0.8 * x), 0.7)
+    save("ENG_Helicopter", np.tanh(0.8 * x), 0.89, 5, 6)
 
 
 def engine_plane():
@@ -242,7 +266,7 @@ def engine_plane():
     t = np.arange(LOOP) / RATE
     props = sum(np.sin(2 * np.pi * f * k * t) / k ** 1.2 for f in (48.0, 48.375) for k in range(1, 8))
     air = unit(shaped(r.standard_normal(LOOP), bumps((900, 1.2, 1.0))))
-    save("ENG_Plane", np.tanh(0.7 * (0.8 * a + 0.7 * b + 0.22 * props)) + 0.10 * air, 0.7)
+    save("ENG_Plane", np.tanh(0.7 * (0.8 * a + 0.7 * b + 0.22 * props)) + 0.10 * air, 0.89, 5, 7)
 
 
 SOUNDS = {
