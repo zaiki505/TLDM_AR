@@ -112,6 +112,28 @@ struct FTldmSegmented
 	float StartOffset = 0.f;
 };
 
+/**
+ * The lens of a bar, drawn once more above the bar's words (see UTldmScreen::MakeLensTop). Between the two a copy of the
+ * screen is taken, so the lens bends the real icons and labels. Both are collapsed at rest: a copy costs time on a phone.
+ */
+struct FTldmLensTop
+{
+	TWeakObjectPtr<UWidget> Bar;       // the glass this lens belongs to. Null if the owner calls UpdateLensTop itself
+	TWeakObjectPtr<UWidget> Glass;
+	TWeakObjectPtr<UWidget> Capture;
+	int32 Copies = 0;                  // the first copy is ready one frame after the capture is shown
+};
+
+/** The knob of a slider. Pressed, it turns from a plain disc into a drop of clear glass that bends the track under it. */
+struct FTldmSliderKnob
+{
+	TWeakObjectPtr<UWidget> Solid;
+	TWeakObjectPtr<UWidget> Glass;
+	TWeakObjectPtr<UWidget> Capture;   // copies the page with the track, before the knob is drawn
+	FTldmGlassSpring Lift;             // 0 at rest, 1 while held
+	int32 Copies = 0;
+};
+
 /** Progressive blur at the top and bottom of a scroll area. It grows in only when there is content past that edge. */
 struct FTldmScrollEdges
 {
@@ -294,6 +316,15 @@ protected:
 	/** Thin line between rows. */
 	UWidget* MakeLine();
 	/**
+	 * Adds a lens above everything Layers holds so far. It shows nothing until UpdateLensTop gives it a lifted lens.
+	 * Empty where the device cannot bend the picture; the bar's own lens then does all the work.
+	 */
+	FTldmLensTop MakeLensTop(UOverlay* Layers, bool bDarkTone);
+	/** For a bar made with MakeLiquidGlass or MakePageGlass: the lens then follows the bar's lens by itself. */
+	void AddLensTop(UWidget* Bar);
+	/** Shows the bar's lens with the top one while it is lifted. Tint is the colour of the lifted lens. */
+	void UpdateLensTop(FTldmLensTop& Top, FTldmGlassPiece& Bar, const FLinearColor& Tint);
+	/**
 	 * Segmented control: equal-width options in one bar of glass. The filled option lifts into a lens under the finger,
 	 * can be dragged, and OnSelect is called once, when it has arrived at the new option.
 	 */
@@ -337,6 +368,9 @@ private:
 	TArray<FTldmGlassBlur> GlassBlurs;
 	TArray<FTldmGlassPiece> GlassPieces;
 	TArray<TSharedPtr<FTldmSegmented>> SegmentedControls;
+	void TickSliders(float DeltaTime);
+	TArray<FTldmLensTop> LensTops;
+	TArray<TSharedRef<FTldmSliderKnob>> SliderKnobs;
 	TArray<FTldmScrollEdges> ScrollEdges;
 	FLinearColor PageColor = FLinearColor(0.f, 0.f, 0.f, 0.f); // set by MakePageColumn
 	UPROPERTY() TObjectPtr<UWidget> EdgeShadow;

@@ -66,6 +66,7 @@ private:
 
 	FTldmGlassPiece Glass;
 	FTldmGlassLens Lens;
+	FTldmLensTop LensTop;
 	bool bShown = false;
 	bool bOverScene = true;
 };

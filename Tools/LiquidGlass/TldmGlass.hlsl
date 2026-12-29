@@ -10,7 +10,9 @@
 //   Look      corner radius, layout units per design point, extra tint for text panels 0..1, selected pill strength
 //   Tint      colour of the glass, alpha is the strength. At 1 it is plain paint in exactly this colour.
 //   Lens      centre x, centre y, half width, half height (half width 0 means no lens)
-//   LensMore  corner radius of the lens (0 means fully round), rest unused
+//   LensMore  corner radius of the lens (0 means fully round), magnification of the lens 0..1,
+//             what to draw: 0 glass and lens, 1 only the lens, 2 only the glass with its resting pill. rest unused.
+//             A lens that is drawn alone lies above the words and bends them too (see UTldmScreen::MakeLensTop).
 //   LensTint  colour of the selected pill, alpha is the strength
 //   State     lens lift 0..1, touch glow 0..1, touch x, touch y
 //   Drop      second blob that flows into the glass: centre x, y, radius (0 means none), how softly it joins
@@ -114,6 +116,8 @@ if (min(D, LD) > 30.0 * Point)
 float Cover = 1.0 - smoothstep(-Edge, Edge, D);
 float LensCover = 1.0 - smoothstep(-Edge, Edge, LD);
 float Lift = saturate(State.x);
+float Alone = step(0.5, LensMore.z) * step(LensMore.z, 1.5);
+Cover *= 1.0 - Alone;
 float Deep = max(-D, 0.0);
 float Short = min(Shape.z, Shape.w);
 float Glow = State.y * exp(-dot(P - State.zw, P - State.zw) / max(min(Short * Short, 6000.0) * 1.4, 1.0));
@@ -140,7 +144,7 @@ float3 Page = 0.0;
 float Weight = 0.0;
 // The pattern turns from pixel to pixel. A fixed one prints ghost copies of the text behind the bar.
 float Turn = frac(52.9829189 * frac(dot(floor(Here), float2(0.06711056, 0.00583715)))) * 6.2831853;
-const int Taps = Flat.a > 0.5 ? 0 : 32;
+const int Taps = Flat.a > 0.5 || Alone > 0.5 ? 0 : 32;
 for (int i = 0; i < Taps; ++i)
 {
 	float R = sqrt((i + 0.5) / Taps);
@@ -174,24 +178,30 @@ Face = G.Colour(Face, LensTint.rgb, LensCover * LensTint.a * (1.0 - Lift));
 
 // 5. Lens while touched: the page again, sharp, bent at the lens rim, colours slightly split there.
 float3 Colour = Face;
-float LensAlpha = LensCover * Lift;
-if (Lift > 0.001 && Lens.z > 0.5)
+// A lens that is drawn alone never fades. At a lift of 0 it shows exactly what is under it, so it grows out of the pill.
+float LensAlpha = LensMore.z > 1.5 ? 0.0 : LensCover * lerp(Lift, 1.0, Alone);
+float Shown = lerp(1.0, Lift, Alone);
+if (Lift > 0.001 && Lens.z > 0.5 && LensMore.z < 1.5)
 {
 	float M = 2.0 * Lens.w;
 	float Inside = max(-LD, 0.0);
-	float LensBend = G.Bend(Inside, 0.22 * M, 0.30 * M) * Lift;
+	// Strong at the round ends, where words and tracks slide in. Less above and below, or the edge mirrors the words.
+	float LensBend = G.Bend(Inside, 0.22 * M, lerp(0.30, 0.13 + 0.17 * LN.x * LN.x, Alone) * M) * Lift;
 	float Split = LensBend * 0.10 * LN.x * LN.x;   // round ends only: on the flat edges it shows as coloured dashes
+	float2 Seen = Here - (P - Lens.xy) * LensMore.y * Lift * PxPerUnit;
 	float3 Clear = Flat.rgb;
 	if (Flat.a <= 0.5)
 	{
-		Clear.r = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend - Split) * PxPerUnit) * InvTex, 0).r;
-		Clear.g = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * LensBend * PxPerUnit) * InvTex, 0).g;
-		Clear.b = Texture2DSampleLevel(Tex, TexSampler, (Here - LN * (LensBend + Split) * PxPerUnit) * InvTex, 0).b;
+		Clear.r = Texture2DSampleLevel(Tex, TexSampler, (Seen - LN * (LensBend - Split) * PxPerUnit) * InvTex, 0).r;
+		Clear.g = Texture2DSampleLevel(Tex, TexSampler, (Seen - LN * LensBend * PxPerUnit) * InvTex, 0).g;
+		Clear.b = Texture2DSampleLevel(Tex, TexSampler, (Seen - LN * (LensBend + Split) * PxPerUnit) * InvTex, 0).b;
 	}
 	// Clear and bent near the rim, calmer in the middle, so page text does not run into the words on top.
-	Clear = lerp(Clear, Face, lerp(0.30, 0.78, smoothstep(0.04 * M, 0.30 * M, Inside)));
-	Clear = G.Colour(Clear, LensTint.rgb, LensTint.a * 0.45);
-	Clear += G.Rim(LN, Inside, Point) * 0.9;
+	// A lens that is drawn alone has the words under it, so it is clear all over.
+	Clear = lerp(Clear, Face, lerp(0.30, 0.78, smoothstep(0.04 * M, 0.30 * M, Inside)) * (1.0 - Alone));
+	Clear = G.Colour(Clear, LensTint.rgb, LensTint.a * lerp(0.45, 1.0, Alone) * Shown);
+	Clear -= Alone * Shown * (1.0 - Dark) * 0.12 * exp(-Inside / (1.5 * Point)); // a white rim is lost on a pale page
+	Clear += G.Rim(LN, Inside, Point) * 0.9 * Shown;
 	Face *= 1.0 - exp(-max(LD, 0.0) / (4.0 * Point)) * 0.10 * Lift * (1.0 - LensCover);
 	Colour = lerp(Face, Clear, LensAlpha);
 }
@@ -199,7 +209,11 @@ if (Lift > 0.001 && Lens.z > 0.5)
 // 6. Put together. Shadow only outside, because it would look like dirt through the glass.
 float2 SN;
 float SD = G.Box(P - Shape.xy - float2(0.0, 4.0 * Point), Shape.zw, Look.x, SN);
-float Shadow = exp(-max(SD, 0.0) / (5.0 * Point)) * lerp(0.10, 0.30, Dark);
+if (Alone > 0.5)
+{
+	SD = G.Box(P - Lens.xy - float2(0.0, 4.0 * Point), Lens.zw, min(Lens.z, Lens.w), SN);
+}
+float Shadow = exp(-max(SD, 0.0) / (5.0 * Point)) * lerp(0.10, 0.30, Dark) * lerp(1.0, Lift, Alone);
 Shadow *= saturate((min(Quad.x * 0.5 - abs(P.x), Quad.y * 0.5 - abs(P.y))) / (6.0 * Point));
 
 float Solid = max(Cover, LensAlpha);

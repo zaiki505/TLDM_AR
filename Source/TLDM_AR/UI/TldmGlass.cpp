@@ -130,7 +130,7 @@ void FTldmGlassPiece::PushToMaterial()
 	Glass->SetVectorParameterValue(TEXT("Look"), FLinearColor(Corner, TldmGlass::UnitsPerPoint, Kind == ETldmGlassKind::Panel ? 1.f : 0.f, LensRest));
 	Glass->SetVectorParameterValue(TEXT("Tint"), TldmGlass::ToDisplay(Tint));
 	Glass->SetVectorParameterValue(TEXT("Lens"), ToParam(Lens));
-	Glass->SetVectorParameterValue(TEXT("LensMore"), FLinearColor(LensCorner, 0.f, 0.f, 0.f));
+	Glass->SetVectorParameterValue(TEXT("LensMore"), FLinearColor(LensCorner, LensZoom, static_cast<float>(LensPart), 0.f));
 	Glass->SetVectorParameterValue(TEXT("LensTint"), TldmGlass::ToDisplay(LensTint));
 	Glass->SetVectorParameterValue(TEXT("State"), FLinearColor(FMath::Clamp(LensLift, 0.f, 1.f), FMath::Max(Glow.Value, 0.f), Touch.X, Touch.Y));
 	Glass->SetVectorParameterValue(TEXT("Drop"), ToParam(Drop));
