@@ -47,9 +47,13 @@ FReply UTldmTouchPad::Begin(const FGeometry& Geometry, const FPointerEvent& Even
 
 FReply UTldmTouchPad::Move(const FGeometry& Geometry, const FPointerEvent& Event)
 {
-	if (!bPressed || static_cast<int32>(Event.GetPointerIndex()) != Pointer)
+	if (!bPressed)
 	{
 		return FReply::Unhandled();
+	}
+	if (static_cast<int32>(Event.GetPointerIndex()) != Pointer)
+	{
+		return FReply::Handled(); // the second finger must not reach a scroll box around the pad
 	}
 	Emit(ETldmPadEvent::Moved, Geometry, Event);
 	return FReply::Handled();
@@ -57,9 +61,13 @@ FReply UTldmTouchPad::Move(const FGeometry& Geometry, const FPointerEvent& Event
 
 FReply UTldmTouchPad::End(const FGeometry& Geometry, const FPointerEvent& Event)
 {
-	if (!bPressed || static_cast<int32>(Event.GetPointerIndex()) != Pointer)
+	if (!bPressed)
 	{
 		return FReply::Unhandled();
+	}
+	if (static_cast<int32>(Event.GetPointerIndex()) != Pointer)
+	{
+		return FReply::Handled(); // the second finger must not reach a scroll box around the pad
 	}
 	bPressed = false;
 	Emit(ETldmPadEvent::Released, Geometry, Event);
