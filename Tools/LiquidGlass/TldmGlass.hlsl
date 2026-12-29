@@ -41,9 +41,10 @@ struct FGlass
 		return lerp(Luma(C).xxx, C, S);
 	}
 	// A colour that keeps the light and dark of what is under it, so it reads as tinted glass and not as paint.
+	// It never gets darker than the colour itself: the navy words on a gold button must stay readable on the dark pages.
 	float3 Colour(float3 Under, float3 C, float Amount)
 	{
-		return lerp(Under, C * lerp(0.62 + 0.75 * Luma(Under), 1.0, smoothstep(0.9, 1.0, Amount)), Amount);
+		return lerp(Under, C * lerp(clamp(0.62 + 0.75 * Luma(Under), 1.0, 1.15), 1.0, smoothstep(0.9, 1.0, Amount)), Amount);
 	}
 	// Dims a colour to a limit without changing its hue. A limit per channel turns blue water green.
 	float3 Hold(float3 C, float Limit)
@@ -73,15 +74,6 @@ struct FGlass
 FGlass G;
 
 float PxPerUnit = Quad.z;
-if (Quad.x < 1.0)
-{
-	// The first frame of a new piece: the app does not know its size yet, so it is measured here.
-	// Quad.y is 1 for a piece whose shape is known. Otherwise Shape.x is the room around the glass.
-	float Known = Quad.y;
-	Quad.xy = 1.0 / max(float2(length(float2(ddx(UV.x), ddy(UV.x))), length(float2(ddx(UV.y), ddy(UV.y)))), 1e-5) / max(PxPerUnit, 0.01);
-	Shape = Known > 0.5 ? Shape : float4(0.0, 0.0, max(Quad.xy * 0.5 - Shape.x, 1.0));
-	Look.x = Look.x < 0.0 ? min(Shape.z, Shape.w) : min(Look.x, min(Shape.z, Shape.w));
-}
 float2 P = (UV - 0.5) * Quad.xy;
 float Inset = step(1.5, Quad.w);
 float Dark = Quad.w - 2.0 * Inset;

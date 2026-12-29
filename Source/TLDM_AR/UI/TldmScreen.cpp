@@ -30,6 +30,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Layout/ArrangedChildren.h"
 #include "Framework/Application/SlateUser.h"
 #include "Fonts/CompositeFont.h"
 #include "Fonts/SlateFontInfo.h"
@@ -808,6 +809,55 @@ void UTldmScreen::ShowPanel(UWidget* Panel, bool bShow, ESlateVisibility ShownAs
 	}
 }
 
+void UTldmScreen::LayOutNewGlass()
+{
+	const TSharedPtr<SWidget> Root = GetCachedWidget();
+	if (!Root)
+	{
+		return;
+	}
+	TMap<const SWidget*, FVector2D> Sizes;
+	TFunction<void(const TSharedRef<SWidget>&, const FGeometry&)> Arrange = [&](const TSharedRef<SWidget>& Widget, const FGeometry& Geometry)
+	{
+		Sizes.Add(&Widget.Get(), FVector2D(Geometry.GetLocalSize()));
+		FArrangedChildren Children(EVisibility::Visible);
+		Widget->ArrangeChildren(Geometry, Children, true);
+		for (int32 i = 0; i < Children.Num(); ++i)
+		{
+			Arrange(Children[i].Widget, Children[i].Geometry);
+		}
+	};
+	const auto SizeOf = [&Sizes](const UWidget* Widget)
+	{
+		const TSharedPtr<SWidget> Slate = Widget ? Widget->GetCachedWidget() : nullptr;
+		const FVector2D* Size = Slate ? Sizes.Find(Slate.Get()) : nullptr;
+		return Size ? *Size : FVector2D::ZeroVector;
+	};
+
+	ForceLayoutPrepass();
+	Arrange(Root.ToSharedRef(), GetCachedGeometry());
+	for (const TWeakObjectPtr<UTextBlock>& Text : NewTexts)
+	{
+		const double Width = SizeOf(Text.Get()).X;
+		if (Width > 0.0 && Text->GetCachedGeometry().GetLocalSize().X <= 0.0)
+		{
+			Text->SetWrapTextAt(static_cast<float>(Width));
+			FixedTexts.Add(Text);
+		}
+	}
+	NewTexts.Reset();
+	if (FixedTexts.Num() > 0) // the line breaks change the heights
+	{
+		ForceLayoutPrepass();
+		Sizes.Reset();
+		Arrange(Root.ToSharedRef(), GetCachedGeometry());
+	}
+	for (FTldmGlassPiece& Piece : GlassPieces)
+	{
+		Piece.FirstSize = SizeOf(Piece.Image.Get());
+	}
+}
+
 void UTldmScreen::TickGlass(float DeltaTime)
 {
 	GlassPieces.RemoveAll([](const FTldmGlassPiece& Piece) { return !Piece.Root.IsValid() || !Piece.Image.IsValid(); });
@@ -820,10 +870,15 @@ void UTldmScreen::TickGlass(float DeltaTime)
 			UpdateLensTop(Top, *Bar, Bar->LensTint.CopyWithNewOpacity(Bar->LensTint.A >= 1.f && Bar->Page.A >= 1.f ? 0.f : Bar->LensTint.A * 0.12f));
 		}
 	}
-	if (bNewGlass)
+	for (const TWeakObjectPtr<UTextBlock>& Text : FixedTexts)
+	{
+		if (Text.IsValid()) { Text->SetWrapTextAt(0.f); } // laid out by now, so it follows its own width again
+	}
+	FixedTexts.Reset();
+	if (bNewGlass && GetCachedGeometry().GetLocalSize().X > 0.0)
 	{
 		bNewGlass = false;
-		ForceLayoutPrepass(); // a panel rebuilt during this tick would otherwise be drawn once without its sizes
+		LayOutNewGlass();
 	}
 	const float ScreenScale = static_cast<float>(GetCachedGeometry().GetAccumulatedLayoutTransform().GetScale());
 	for (FTldmGlassPiece& Piece : GlassPieces)
@@ -896,6 +951,10 @@ UTextBlock* UTldmScreen::MakeText(const FString& Text, float Px, const FLinearCo
 	Block->SetColorAndOpacity(FSlateColor(Color));
 	Block->SetJustification(Justify);
 	Block->SetAutoWrapText(bWrap);
+	if (bWrap)
+	{
+		NewTexts.Add(Block);
+	}
 	return Block;
 }
 

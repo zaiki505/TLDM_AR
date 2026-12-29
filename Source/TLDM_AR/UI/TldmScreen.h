@@ -368,6 +368,10 @@ private:
 	TArray<FTldmGlassBlur> GlassBlurs;
 	TArray<FTldmGlassPiece> GlassPieces;
 	bool bNewGlass = false;        // glass was built since the last tick
+	TArray<TWeakObjectPtr<UTextBlock>> NewTexts;   // wrapped text that has no line breaks yet
+	TArray<TWeakObjectPtr<UTextBlock>> FixedTexts; // text whose line breaks LayOutNewGlass has set for one frame
+	/** Gives a panel that was rebuilt in this tick its sizes and line breaks now. Slate would have them one frame late. */
+	void LayOutNewGlass();
 	TArray<TSharedPtr<FTldmSegmented>> SegmentedControls;
 	void TickSliders(float DeltaTime);
 	TArray<FTldmLensTop> LensTops;

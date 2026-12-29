@@ -66,7 +66,9 @@ struct FTldmGlassPiece
 	FVector4 Shape = FVector4(0.f, 0.f, 0.f, 0.f);         // centre x, y, half width, half height
 	FVector4 Drop = FVector4(0.f, 0.f, 0.f, 0.f);          // second blob: centre x, y, radius, how softly it joins
 
-	/** ScreenScale is the scale of the screen's layout, for a piece that has not been laid out yet. */
+	FVector2D FirstSize = FVector2D::ZeroVector;           // its size in the first frame, before Slate has laid it out
+
+	/** ScreenScale is the scale of the screen's layout, for a piece that has only its FirstSize yet. */
 	void PushToMaterial(float ScreenScale = 0.f);
 };
 
