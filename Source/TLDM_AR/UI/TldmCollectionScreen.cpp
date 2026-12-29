@@ -100,7 +100,7 @@ void UTldmCollectionScreen::RefreshList()
 		AddV(Empty, MakeText(FString::Printf(TEXT("No exhibit called \u201C%s\u201D"), *Query), 24.f, TldmColors::Ink(), ETldmFont::Title));
 		AddV(Empty, MakeText(TEXT("The app has one ship, one helicopter and one aeroplane."), 17.f, TldmColors::Mute()), FMargin(0.f, Dp(10.f), 0.f, Dp(24.f)));
 		AddV(Empty, MakePlainButton(FString(), TEXT("Show all three"), [PC]() { PC->ShowScreen(ETldmScreen::Collection, ETldmTransition::None); },
-			TldmColors::Ink(), TldmColors::Line()));
+			TldmColors::Ink()));
 		AddV(List, Empty, FMargin(Dp(20.f), 0.f));
 	}
 }

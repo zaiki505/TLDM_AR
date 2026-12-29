@@ -202,10 +202,10 @@ protected:
 	/** Icon above a small label, for tabs and tools. */
 	UWidget* MakeStackedLabel(const FString& Icon, const FString& Label, float Px, float IconSize, const FLinearColor& Color,
 		UImage** OutIcon = nullptr, UTextBlock** OutLabel = nullptr);
-	/** The main button of a page: gold, full width, 50 high. */
-	UWidget* MakeMainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, float Height = 50.f);
+	/** The main button of a page: gold glass, full width, 50 high. Over a picture it bends what lies behind it. */
+	UWidget* MakeMainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, bool bOverPicture = false);
 	/** Any other button on a page. */
-	UWidget* MakePlainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, const FLinearColor& Ink, const FLinearColor& Outline);
+	UWidget* MakePlainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, const FLinearColor& Ink);
 	/** Round glass Back button for pages. */
 	UWidget* MakeBackButton(const FLinearColor& Page, TFunction<void()> OnClick);
 	UVerticalBox* MakeVBox();
@@ -262,6 +262,10 @@ protected:
 	 * takes the input itself, so a drag that starts on it still scrolls the page.
 	 */
 	UWidget* MakeGlassButton(UButton* Button, float Radius, const FLinearColor& Page, const FLinearColor& Tint = FLinearColor(0.f, 0.f, 0.f, 0.f));
+	/** The same over a picture, which the glass bends. Needs AddBackdropCapture behind it. Dark glass, or light glass in the colour of the tint. */
+	UWidget* MakeLiquidButton(UButton* Button, float Radius, const FLinearColor& Tint = FLinearColor(0.f, 0.f, 0.f, 0.f));
+	/** Makes another widget than the button itself stretch while the button is held. */
+	void SetElasticVisual(const UButton* Button, UWidget* Visual);
 	/** Copies everything drawn on this page so far, for the glass that comes after it. Fills the canvas. */
 	UTldmBackdropCapture* AddBackdropCapture(UCanvasPanel* Root);
 	/** The glass made for this widget, or null (also null in the frosted fallback). Do not keep the pointer. */

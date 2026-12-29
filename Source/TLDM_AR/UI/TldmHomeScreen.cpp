@@ -45,6 +45,7 @@ void UTldmHomeScreen::BuildUI(UCanvasPanel* Root)
 {
 	Scenery = MakeScenery();
 	AddToCanvas(Root, Scenery, FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
+	AddBackdropCapture(Root); // the buttons on the sea bend this picture
 	Front = MakeCanvas();
 	AddToCanvas(Root, MakeSafe(Front, true, false), FAnchors(0.f, 0.f, 1.f, 1.f), FMargin(0.f));
 	Rebuild(false);
@@ -138,9 +139,9 @@ void UTldmHomeScreen::Rebuild(bool bArriving)
 	AddV(Lower, MakeText(Exhibit->Name, 24.f, TldmColors::White(), ETldmFont::Title, false));
 	AddV(Lower, MakeText(Exhibit->Era, 16.f, TldmColors::GlassMute(), ETldmFont::Text, false), FMargin(0.f, Dp(1.f), 0.f, 0.f));
 	UHorizontalBox* Actions = MakeHBox();
-	AddShare(Actions, MakeMainButton(TEXT("ar"), TEXT("Start in AR"), [PC]() { PC->LaunchAR(); }), 1.7f);
-	AddShare(Actions, MakeSizeBox(MakeButton(MakeLabel(FString(), TEXT("Details"), 16.5f, TldmColors::White()), TldmColors::GlassButton(), Dp(14.f), FMargin(0.f),
-		[PC, Index]() { PC->OpenExhibit(Index); }), 0.f, Dp(50.f)), 1.f, FMargin(Dp(12.f), 0.f, 0.f, 0.f));
+	AddShare(Actions, MakeMainButton(TEXT("ar"), TEXT("Start in AR"), [PC]() { PC->LaunchAR(); }, true), 1.7f);
+	AddShare(Actions, MakeSizeBox(MakeLiquidButton(MakeButton(MakeLabel(FString(), TEXT("Details"), 16.5f, TldmColors::White()), TldmColors::Clear(), Dp(14.f), FMargin(0.f),
+		[PC, Index]() { PC->OpenExhibit(Index); }), Dp(14.f)), 0.f, Dp(50.f)), 1.f, FMargin(Dp(12.f), 0.f, 0.f, 0.f));
 	AddV(Lower, Actions, FMargin(0.f, Dp(bUpdate ? 14.f : 18.f), 0.f, Dp(16.f)));
 	AddV(Lower, MakePicker());
 	AddToCanvas(Front, Lower, Bottom, FMargin(Dp(20.f), -Deck + Dp(bUpdate ? 16.f : 24.f), Dp(20.f), 0.f), FVector2D::ZeroVector, true);
@@ -151,8 +152,8 @@ UWidget* UTldmHomeScreen::MakeUpdateBar()
 	UTldmGameInstance* GI = GetTldmGameInstance();
 	UHorizontalBox* Row = MakeHBox();
 	AddH(Row, MakeText(FString::Printf(TEXT("Version %s is ready"), *GI->GetLatestVersion()), 16.f, TldmColors::Navy(), ETldmFont::TextBold), FMargin(0.f), true);
-	AddH(Row, MakeSizeBox(MakeButton(MakeLabel(FString(), TEXT("Download"), 15.f, TldmColors::OnBrass()), TldmColors::Brass(), Dp(12.f), FMargin(Dp(14.f), 0.f),
-		[GI]() { GI->OpenUpdateDownload(); }), 0.f, Dp(48.f)), FMargin(Dp(8.f), 0.f, 0.f, 0.f));
+	AddH(Row, MakeSizeBox(MakeGlassButton(MakeButton(MakeLabel(FString(), TEXT("Download"), 15.f, TldmColors::OnBrass()), TldmColors::Clear(), Dp(12.f), FMargin(Dp(14.f), 0.f),
+		[GI]() { GI->OpenUpdateDownload(); }), Dp(12.f), TldmColors::Hex(0xDDE4E9), TldmColors::BrassGlass()), 0.f, Dp(48.f)), FMargin(Dp(8.f), 0.f, 0.f, 0.f));
 	AddH(Row, MakeSizeBox(MakeButton(MakeLabel(TEXT("close"), FString(), 0.f, TldmColors::Navy(), Dp(24.f)), TldmColors::Clear(), Dp(24.f), FMargin(0.f),
 		[this, GI]()
 		{
@@ -181,7 +182,7 @@ UWidget* UTldmHomeScreen::MakePicker()
 		AddToOverlay(Cell, MakeText(Exhibits[i].GetShortName(), 13.5f, bChosen ? TldmColors::Navy() : TldmColors::White(), ETldmFont::TextBold, false, ETextJustify::Center),
 			HAlign_Center, VAlign_Bottom, FMargin(0.f, 0.f, 0.f, Dp(3.f)));
 		// Every third is as wide as the others whatever its name, so the row does not jump.
-		AddH(Row, MakeButton(MakeSizeBox(Cell, 0.f, Dp(70.f)), bChosen ? TldmColors::Hex(0xDDE4E9) : TldmColors::White(0.12f), Dp(14.f), FMargin(0.f),
+		AddH(Row, MakeLiquidButton(MakeButton(MakeSizeBox(Cell, 0.f, Dp(70.f)), TldmColors::Clear(), Dp(14.f), FMargin(0.f),
 			[this, PC, i]()
 			{
 				if (i != PC->GetSelectedIndex())
@@ -189,7 +190,7 @@ UWidget* UTldmHomeScreen::MakePicker()
 					PC->SelectExhibit(i);
 					Rebuild(true);
 				}
-			}), FMargin(i > 0 ? Dp(12.f) : 0.f, 0.f, 0.f, 0.f), true);
+			}), Dp(14.f), bChosen ? TldmColors::Hex(0xDDE4E9, 0.8f) : TldmColors::Clear()), FMargin(i > 0 ? Dp(12.f) : 0.f, 0.f, 0.f, 0.f), true);
 	}
 	return Row;
 }

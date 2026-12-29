@@ -62,6 +62,9 @@ namespace TldmColors
 	// ---- Glass over the 3D scene -------------------------------------------------
 	/** Secondary text on dark glass. */
 	inline FLinearColor GlassMute() { return Hex(0xC6D2DF); }
+	/** Tints for glass buttons. They let some of the light and dark behind the glass through, so it reads as coloured glass and not as paint. */
+	inline FLinearColor BrassGlass() { return Hex(0xDBA94D, 0.86f); }
+	inline FLinearColor LitGlass()   { return White(0.6f); }
 	/** Fill of a button that lies on a dark glass panel. */
 	inline FLinearColor GlassButton() { return White(0.13f); }
 	inline FLinearColor RightFill() { return Hex(0xE4F3EB); }

@@ -71,6 +71,7 @@ private:
 	struct FActionButton
 	{
 		TWeakObjectPtr<UButton> Button;
+		TWeakObjectPtr<UWidget> Glass;
 		TWeakObjectPtr<UImage> Icon;
 		TWeakObjectPtr<UTextBlock> Label;
 		ETldmAction Action = ETldmAction::Rotor;
@@ -124,7 +125,7 @@ private:
 
 	// ---- Builders ----
 	/** Round button of tinted glass, drawn 42 wide in a touch area of 48. */
-	UWidget* MakeRound(const FString& Icon, ETldmGlassKind Kind, TFunction<void()> OnClick);
+	UWidget* MakeRound(const FString& Icon, TFunction<void()> OnClick);
 	/** Button on a sheet, 48 high. Gold for the main one. */
 	UWidget* MakeSheetButton(const FString& Label, bool bMain, TFunction<void()> OnClick);
 	/** Two buttons side by side, the main one a little wider. */
@@ -136,9 +137,11 @@ private:
 	/** "Camouflage skin unlocked" with its picture. Null if no skin was unlocked. */
 	UWidget* MakePrize();
 	/** One of the vehicle's actions, or a tool: icon above a small label. Lit while it is on. */
-	UWidget* MakeTool(const FString& Icon, const FString& Label, const FVector2D& Size, float Radius, bool bOn, bool bOwnGlass,
+	UWidget* MakeTool(const FString& Icon, const FString& Label, const FVector2D& Size, float Radius, bool bOn, bool bInMenu,
 		TFunction<void()> OnClick, FActionButton* Out = nullptr);
-	UWidget* MakeAction(ETldmAction Action, const FVector2D& Size, float Radius, bool bOwnGlass);
+	/** Dark glass, or light glass while the thing is on. */
+	void SetLit(UWidget* Glass, UButton* Button, bool bOn);
+	UWidget* MakeAction(ETldmAction Action, const FVector2D& Size, float Radius, bool bInMenu);
 
 	// ---- Movement ----
 	void HandleModePad(ETldmPadEvent Event, const FVector2D& Local, const FVector2D& Size);

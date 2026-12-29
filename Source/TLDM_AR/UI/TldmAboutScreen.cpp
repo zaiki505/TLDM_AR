@@ -335,7 +335,7 @@ void UTldmAboutScreen::RefreshUpdates()
 	{
 		AddV(UpdateArea, MakeMainButton(TEXT("download"), TEXT("Download"), [GI]() { GI->OpenUpdateDownload(); }), FMargin(0.f, 0.f, 0.f, Dp(12.f)));
 	}
-	AddV(UpdateArea, MakePlainButton(TEXT("update"), TEXT("Check now"), [GI]() { GI->CheckForUpdates(); }, TldmColors::Ink(), TldmColors::Line()));
+	AddV(UpdateArea, MakePlainButton(TEXT("update"), TEXT("Check now"), [GI]() { GI->CheckForUpdates(); }, TldmColors::Ink()));
 }
 
 void UTldmAboutScreen::RefreshClear(bool bArmed, bool bCleared)
@@ -355,7 +355,7 @@ void UTldmAboutScreen::RefreshClear(bool bArmed, bool bCleared)
 			Progress->ResetAll();
 		}
 		RefreshClear(!bArmed, bArmed);
-	}, Color, bCleared ? TldmColors::Line() : TldmColors::Red()));
+	}, Color));
 }
 
 // ---------------------------------------------------------------------------

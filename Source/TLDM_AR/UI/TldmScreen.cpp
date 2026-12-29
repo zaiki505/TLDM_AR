@@ -690,14 +690,26 @@ UWidget* UTldmScreen::MakePageGlass(UWidget* Content, float Radius, const FLinea
 UWidget* UTldmScreen::MakeGlassButton(UButton* Button, float Radius, const FLinearColor& Page, const FLinearColor& Tint)
 {
 	UWidget* Root = MakePageGlass(Button, Radius, Page, Tint);
+	SetElasticVisual(Button, Root); // the glass moves, and the button inside it moves along
+	return Root;
+}
+
+UWidget* UTldmScreen::MakeLiquidButton(UButton* Button, float Radius, const FLinearColor& Tint)
+{
+	UWidget* Root = MakeLiquidGlass(Button, Radius, FMargin(0.f), ETldmGlassKind::Control, Tint.A <= 0.f, Tint);
+	SetElasticVisual(Button, Root);
+	return Root;
+}
+
+void UTldmScreen::SetElasticVisual(const UButton* Button, UWidget* Visual)
+{
 	for (FTldmElastic& Entry : Elastics)
 	{
 		if (Entry.Button.Get() == Button)
 		{
-			Entry.Visual = Root; // the glass moves, and the button inside it moves along
+			Entry.Visual = Visual;
 		}
 	}
-	return Root;
 }
 
 UTldmBackdropCapture* UTldmScreen::AddBackdropCapture(UCanvasPanel* Root)
@@ -977,26 +989,17 @@ UWidget* UTldmScreen::MakeStackedLabel(const FString& Icon, const FString& Label
 	return Box;
 }
 
-UWidget* UTldmScreen::MakeMainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, float Height)
+UWidget* UTldmScreen::MakeMainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, bool bOverPicture)
 {
-	return MakeSizeBox(MakeButton(MakeLabel(Icon, Label, 16.5f, TldmColors::OnBrass()), TldmColors::Brass(), Dp(14.f), FMargin(Dp(12.f), 0.f),
-		MoveTemp(OnClick)), 0.f, Dp(Height));
+	UButton* Button = MakeButton(MakeLabel(Icon, Label, 16.5f, TldmColors::OnBrass()), TldmColors::Clear(), Dp(14.f), FMargin(Dp(12.f), 0.f), MoveTemp(OnClick));
+	return MakeSizeBox(bOverPicture ? MakeLiquidButton(Button, Dp(14.f), TldmColors::BrassGlass())
+		: MakeGlassButton(Button, Dp(14.f), TldmColors::Page(), TldmColors::BrassGlass()), 0.f, Dp(50.f));
 }
 
-UWidget* UTldmScreen::MakePlainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, const FLinearColor& Ink, const FLinearColor& Outline)
+UWidget* UTldmScreen::MakePlainButton(const FString& Icon, const FString& Label, TFunction<void()> OnClick, const FLinearColor& Ink)
 {
 	UButton* Button = MakeButton(MakeLabel(Icon, Label, 16.5f, Ink), TldmColors::Clear(), Dp(14.f), FMargin(Dp(12.f), 0.f), MoveTemp(OnClick));
-	UOverlay* Stack = MakeOverlay();
-	AddToOverlay(Stack, MakeOutlineBox(TldmColors::Plate(), Outline, Dp(14.f), FMargin(0.f)), HAlign_Fill, VAlign_Fill);
-	AddToOverlay(Stack, Button, HAlign_Fill, VAlign_Fill);
-	for (FTldmElastic& Entry : Elastics)
-	{
-		if (Entry.Button.Get() == Button)
-		{
-			Entry.Visual = Stack; // the outline moves along
-		}
-	}
-	return MakeSizeBox(Stack, 0.f, Dp(50.f));
+	return MakeSizeBox(MakeGlassButton(Button, Dp(14.f), TldmColors::Page()), 0.f, Dp(50.f));
 }
 
 UWidget* UTldmScreen::MakeBackButton(const FLinearColor& Page, TFunction<void()> OnClick)

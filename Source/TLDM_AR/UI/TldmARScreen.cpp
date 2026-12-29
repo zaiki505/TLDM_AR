@@ -189,17 +189,17 @@ void UTldmARScreen::BuildUI(UCanvasPanel* Root)
 	OnModeChanged();
 }
 
-UWidget* UTldmARScreen::MakeRound(const FString& Icon, ETldmGlassKind Kind, TFunction<void()> OnClick)
+UWidget* UTldmARScreen::MakeRound(const FString& Icon, TFunction<void()> OnClick)
 {
 	UButton* Button = MakeButton(MakeLabel(Icon, FString(), 0.f, TldmColors::White(), Dp(22.f)), TldmColors::Clear(), 999.f, FMargin(0.f), MoveTemp(OnClick));
-	return MakeSizeBox(MakeLiquid(MakeLiquidGlass(Button, 999.f, FMargin(0.f), Kind, true), Button, FMargin(Dp(3.f))), Dp(48.f), Dp(48.f));
+	return MakeSizeBox(MakeLiquid(MakeLiquidGlass(Button, 999.f, FMargin(0.f), ETldmGlassKind::Control, true), Button, FMargin(Dp(3.f))), Dp(48.f), Dp(48.f));
 }
 
 UWidget* UTldmARScreen::MakeSheetButton(const FString& Label, bool bMain, TFunction<void()> OnClick)
 {
 	UButton* Button = MakeButton(MakeLabel(FString(), Label, 15.5f, bMain ? TldmColors::OnBrass() : TldmColors::White()), TldmColors::Clear(), Dp(14.f),
 		FMargin(Dp(6.f), 0.f), MoveTemp(OnClick));
-	UWidget* Glass = MakeLiquidGlass(Button, Dp(14.f), FMargin(0.f), ETldmGlassKind::Inset, true, bMain ? TldmColors::Brass() : TldmColors::Clear());
+	UWidget* Glass = MakeLiquidGlass(Button, Dp(14.f), FMargin(0.f), ETldmGlassKind::Control, !bMain, bMain ? TldmColors::BrassGlass() : TldmColors::Clear());
 	return MakeSizeBox(MakeLiquid(Glass, Button), 0.f, Dp(48.f));
 }
 
@@ -251,34 +251,47 @@ UWidget* UTldmARScreen::MakePrize()
 	return Row;
 }
 
-UWidget* UTldmARScreen::MakeTool(const FString& Icon, const FString& Label, const FVector2D& Size, float Radius, bool bOn, bool bOwnGlass,
+UWidget* UTldmARScreen::MakeTool(const FString& Icon, const FString& Label, const FVector2D& Size, float Radius, bool bOn, bool bInMenu,
 	TFunction<void()> OnClick, FActionButton* Out)
 {
 	const FLinearColor Color = bOn ? TldmColors::Navy() : TldmColors::White();
 	UImage* IconImage = nullptr;
 	UTextBlock* Text = nullptr;
 	// White, and tinted by state, so it can change without being rebuilt.
-	UButton* Button = MakeButton(MakeStackedLabel(Icon, Label, 12.f, Dp(bOwnGlass ? 20.f : 22.f), Color, &IconImage, &Text),
+	UButton* Button = MakeButton(MakeStackedLabel(Icon, Label, 12.f, Dp(bInMenu ? 22.f : 20.f), Color, &IconImage, &Text),
 		TldmColors::White(), Radius, FMargin(0.f), MoveTemp(OnClick));
-	Button->SetBackgroundColor(bOn ? TldmColors::White(0.92f) : TldmColors::Clear());
+	UWidget* Glass = MakeLiquidGlass(Button, Radius, FMargin(0.f), ETldmGlassKind::Control, true);
+	SetLit(Glass, Button, bOn);
 	if (Out)
 	{
+		Out->Glass = Glass;
 		Out->Button = Button;
 		Out->Icon = IconImage;
 		Out->Label = Text;
 	}
-	UWidget* Visual = bOwnGlass ? MakeLiquidGlass(Button, Radius, FMargin(0.f), ETldmGlassKind::Control, true) : Button;
-	return MakeSizeBox(MakeLiquid(Visual, Button), static_cast<float>(Size.X), static_cast<float>(Size.Y));
+	// In the tools menu the buttons lie close together, so each leaves a little room around its glass.
+	return MakeSizeBox(MakeLiquid(Glass, Button, FMargin(bInMenu ? Dp(1.5f) : 0.f)), static_cast<float>(Size.X), static_cast<float>(Size.Y));
 }
 
-UWidget* UTldmARScreen::MakeAction(ETldmAction Action, const FVector2D& Size, float Radius, bool bOwnGlass)
+void UTldmARScreen::SetLit(UWidget* Glass, UButton* Button, bool bOn)
+{
+	FTldmGlassPiece* Piece = FindGlass(Glass);
+	if (Piece)
+	{
+		Piece->bDark = !bOn;
+		Piece->Tint = bOn ? TldmColors::LitGlass() : TldmColors::Clear();
+	}
+	Button->SetBackgroundColor(bOn && !Piece ? TldmColors::White(0.92f) : TldmColors::Clear());
+}
+
+UWidget* UTldmARScreen::MakeAction(ETldmAction Action, const FVector2D& Size, float Radius, bool bInMenu)
 {
 	ATldmPlayerController* PC = GetAppController();
 	const ATldmExhibitActor* Exhibit = PC->GetPlacedExhibit();
 	const bool bOn = Exhibit->IsActionActive(Action);
 	FActionButton Entry;
 	Entry.Action = Action;
-	UWidget* Tool = MakeTool(ActionIconName(Action, Exhibit->IsPlane(), bOn), Exhibit->GetActionLabel(Action, bOn), Size, Radius, bOn, bOwnGlass,
+	UWidget* Tool = MakeTool(ActionIconName(Action, Exhibit->IsPlane(), bOn), Exhibit->GetActionLabel(Action, bOn), Size, Radius, bOn, bInMenu,
 		[PC, Action]() { PC->TriggerAction(Action); }, &Entry);
 	ActionButtons.Add(Entry);
 	return Tool;
@@ -433,7 +446,7 @@ void UTldmARScreen::RebuildCommandActions()
 		UHorizontalBox* Row = MakeHBox();
 		for (int32 i = RowIndex * 2; i < FMath::Min(RowIndex * 2 + 2, Actions.Num()); ++i)
 		{
-			AddH(Row, MakeAction(Actions[i], FVector2D(Dp(56.f), Dp(48.f)), Dp(15.f), true), FMargin(i % 2 ? Dp(8.f) : 0.f, 0.f, 0.f, 0.f));
+			AddH(Row, MakeAction(Actions[i], FVector2D(Dp(56.f), Dp(48.f)), Dp(15.f), false), FMargin(i % 2 ? Dp(8.f) : 0.f, 0.f, 0.f, 0.f));
 		}
 		AddV(CommandActions, Row, FMargin(0.f, 0.f, 0.f, RowIndex > 0 ? Dp(8.f) : 0.f), HAlign_Center);
 	}
@@ -594,7 +607,7 @@ void UTldmARScreen::RebuildTools()
 	ToolsButton->ClearChildren();
 	UButton* Button = MakeButton(MakeLabel(bToolsOpen ? TEXT("close") : TEXT("tools"), FString(), 0.f, bToolsOpen ? TldmColors::Navy() : TldmColors::White(), Dp(26.f)),
 		TldmColors::Clear(), 999.f, FMargin(0.f), [this]() { SetToolsOpen(!bToolsOpen); });
-	UWidget* Disc = MakeLiquidGlass(Button, 999.f, FMargin(0.f), ETldmGlassKind::Control, true, bToolsOpen ? TldmColors::White() : TldmColors::Clear());
+	UWidget* Disc = MakeLiquidGlass(Button, 999.f, FMargin(0.f), ETldmGlassKind::Control, !bToolsOpen, bToolsOpen ? TldmColors::LitGlass() : TldmColors::Clear());
 	AddToOverlay(ToolsButton, MakeSizeBox(MakeLiquid(Disc, Button), LevelBarHeight, LevelBarHeight), HAlign_Fill, VAlign_Fill);
 
 	if (!bToolsOpen)
@@ -604,11 +617,11 @@ void UTldmARScreen::RebuildTools()
 	ToolsColumn->ClearChildren();
 	const FVector2D Cell(Dp(48.f), Dp(52.f));
 	UVerticalBox* Column = MakeVBox();
-	AddV(Column, MakeTool(PC->IsCameraOn() ? TEXT("camera") : TEXT("camera_off"), TEXT("Camera"), Cell, Dp(24.f), PC->IsCameraOn(), false,
+	AddV(Column, MakeTool(PC->IsCameraOn() ? TEXT("camera") : TEXT("camera_off"), TEXT("Camera"), Cell, Dp(24.f), PC->IsCameraOn(), true,
 		[this, PC]() { SetToolsOpen(false); PC->ToggleCamera(); }));
-	AddV(Column, MakeTool(TEXT("palette"), TEXT("Skin"), Cell, Dp(24.f), false, false,
+	AddV(Column, MakeTool(TEXT("palette"), TEXT("Skin"), Cell, Dp(24.f), false, true,
 		[this, PC]() { SetToolsOpen(false); PC->ClearHotspot(); bSkinsOpen = true; }));
-	AddV(Column, MakeTool(TEXT("reset"), TEXT("Reset"), Cell, Dp(24.f), false, false,
+	AddV(Column, MakeTool(TEXT("reset"), TEXT("Reset"), Cell, Dp(24.f), false, true,
 		[this, PC]() { SetToolsOpen(false); PC->ResetView(); }));
 	const ATldmExhibitActor* Exhibit = PC->GetPlacedExhibit();
 	if (Exhibit && PC->IsInspectMode()) // in Command they stand beside the helm
@@ -618,7 +631,7 @@ void UTldmARScreen::RebuildTools()
 		{
 			if (Action != ETldmAction::Patrol) // driving, so only in Command
 			{
-				AddV(Column, MakeAction(Action, Cell, Dp(24.f), false));
+				AddV(Column, MakeAction(Action, Cell, Dp(24.f), true));
 			}
 		}
 	}
@@ -808,11 +821,10 @@ void UTldmARScreen::RefreshTop(ESheet Sheet)
 	HudStats = nullptr;
 	HudTime = nullptr;
 
-	auto MakeTextButton = [this](const FString& Label, float Width, float Height, ETldmGlassKind Kind, const FLinearColor& Tint, const FLinearColor& Ink, TFunction<void()> OnClick)
+	auto MakeTextButton = [this](const FString& Label, float Width, float Height, float Radius, const FLinearColor& Tint, const FLinearColor& Ink, TFunction<void()> OnClick)
 	{
-		const float Radius = Kind == ETldmGlassKind::Inset ? Dp(14.f) : 999.f;
 		UButton* Button = MakeButton(MakeLabel(FString(), Label, 15.f, Ink), TldmColors::Clear(), Radius, FMargin(0.f), MoveTemp(OnClick));
-		return MakeSizeBox(MakeLiquid(MakeLiquidGlass(Button, Radius, FMargin(0.f), Kind, true, Tint), Button, FMargin(0.f, Dp((48.f - Height) * 0.5f))), Dp(Width), Dp(48.f));
+		return MakeSizeBox(MakeLiquid(MakeLiquidGlass(Button, Radius, FMargin(0.f), ETldmGlassKind::Control, Tint.A <= 0.f, Tint), Button, FMargin(0.f, Dp((48.f - Height) * 0.5f))), Dp(Width), Dp(48.f));
 	};
 
 	// ---- Mission ----
@@ -827,7 +839,7 @@ void UTldmARScreen::RefreshTop(ESheet Sheet)
 		UHorizontalBox* Line = MakeHBox();
 		AddH(Line, Words, FMargin(0.f, Dp(6.f), 0.f, Dp(4.f)), true);
 		AddH(Line, HudTime, FMargin(Dp(8.f), 0.f));
-		AddH(Line, MakeTextButton(TEXT("Stop"), 58.f, 38.f, ETldmGlassKind::Inset, TldmColors::Clear(), TldmColors::White(), [PC]() { PC->StopMission(); }));
+		AddH(Line, MakeTextButton(TEXT("Stop"), 58.f, 38.f, Dp(14.f), TldmColors::Clear(), TldmColors::White(), [PC]() { PC->StopMission(); }));
 		UVerticalBox* Body = MakeVBox();
 		AddV(Body, Line);
 		AddV(Body, MakeTicks(Run.GetStepIndex(), Run.GetStepCount(), TldmColors::Brass(), TldmColors::White(0.28f)), FMargin(0.f, Dp(1.f), Dp(10.f), 0.f));
@@ -836,7 +848,7 @@ void UTldmARScreen::RefreshTop(ESheet Sheet)
 	}
 
 	UHorizontalBox* Bar = MakeHBox();
-	AddH(Bar, MakeRound(TEXT("back"), ETldmGlassKind::Control, [PC]() { PC->GoBack(); }), FMargin(-Dp(3.f), 0.f, Dp(4.f), 0.f));
+	AddH(Bar, MakeRound(TEXT("back"), [PC]() { PC->GoBack(); }), FMargin(-Dp(3.f), 0.f, Dp(4.f), 0.f));
 	auto AddPill = [this, Bar](UWidget* Content, bool bFill)
 	{
 		UOverlay* Middle = MakeOverlay();
@@ -853,7 +865,7 @@ void UTldmARScreen::RefreshTop(ESheet Sheet)
 		AddPill(Words, true);
 		if (PC->HasMission())
 		{
-			AddH(Bar, MakeTextButton(TEXT("Start mission"), 122.f, 42.f, ETldmGlassKind::Control, TldmColors::Brass(), TldmColors::OnBrass(), [PC]() { PC->StartMission(); }),
+			AddH(Bar, MakeTextButton(TEXT("Start mission"), 122.f, 42.f, 999.f, TldmColors::BrassGlass(), TldmColors::OnBrass(), [PC]() { PC->StartMission(); }),
 				FMargin(Dp(8.f), 0.f, 0.f, 0.f));
 		}
 	}
@@ -984,7 +996,7 @@ UWidget* UTldmARScreen::MakeSkinPicker()
 
 	UHorizontalBox* Head = MakeHBox();
 	AddH(Head, MakeSheetTitle(TEXT("Choose a skin")), FMargin(0.f), true);
-	AddH(Head, MakeRound(TEXT("close"), ETldmGlassKind::Inset, [this]() { bSkinsOpen = false; }));
+	AddH(Head, MakeRound(TEXT("close"), [this]() { bSkinsOpen = false; }));
 
 	UHorizontalBox* Row = MakeHBox();
 	for (const FTldmSkin& Skin : Progress->GetSkins())
@@ -992,8 +1004,12 @@ UWidget* UTldmARScreen::MakeSkinPicker()
 		const bool bChosen = Selected && Selected->Id == Skin.Id;
 		const bool bUnlocked = Progress->IsSkinUnlocked(Exhibit->Id, Skin);
 		UOverlay* Frame = MakeOverlay();
-		AddToOverlay(Frame, MakeOutlineBox(bChosen ? TldmColors::Hex(0xDDE4E9) : TldmColors::GlassButton(), bChosen ? TldmColors::Brass() : TldmColors::Clear(), Dp(12.f),
-			FMargin(0.f), nullptr, Dp(3.f)), HAlign_Fill, VAlign_Fill);
+		AddToOverlay(Frame, MakeLiquidGlass(nullptr, Dp(12.f), FMargin(0.f), ETldmGlassKind::Control, !bChosen, bChosen ? TldmColors::Hex(0xDDE4E9, 0.8f) : TldmColors::Clear()),
+			HAlign_Fill, VAlign_Fill);
+		if (bChosen)
+		{
+			AddToOverlay(Frame, MakeOutlineBox(TldmColors::Clear(), TldmColors::Brass(), Dp(12.f), FMargin(0.f), nullptr, Dp(3.f)), HAlign_Fill, VAlign_Fill);
+		}
 		if (UImage* Picture = MakePicture(FString::Printf(TEXT("vehicles/%s_%s_above"), *Exhibit->Id, *Skin.Id), Dp(76.f),
 			bUnlocked ? FLinearColor::White : FLinearColor(0.6f, 0.65f, 0.7f, 0.5f)))
 		{
@@ -1249,9 +1265,9 @@ void UTldmARScreen::RebuildCard()
 		AddV(Titles, MakeSheetTitle(Spot.Title));
 		AddV(Titles, MakeText(FString::Printf(TEXT("Part %d of %d"), CardHotspot + 1, Exhibit->Hotspots.Num()), 14.f, TldmColors::GlassMute(), ETldmFont::Text, false));
 		AddH(Head, Titles, FMargin(0.f), true);
-		AddH(Head, MakeRound(TEXT("prev"), ETldmGlassKind::Inset, [this]() { StepHotspot(-1); }));
-		AddH(Head, MakeRound(TEXT("next"), ETldmGlassKind::Inset, [this]() { StepHotspot(1); }));
-		AddH(Head, MakeRound(TEXT("close"), ETldmGlassKind::Inset, [PC]() { PC->ClearHotspot(); }));
+		AddH(Head, MakeRound(TEXT("prev"), [this]() { StepHotspot(-1); }));
+		AddH(Head, MakeRound(TEXT("next"), [this]() { StepHotspot(1); }));
+		AddH(Head, MakeRound(TEXT("close"), [PC]() { PC->ClearHotspot(); }));
 		AddV(CardBody, MakeText(Spot.Body, 15.f, TldmColors::White()), FMargin(0.f, Dp(8.f), 0.f, 0.f));
 		return;
 	}
@@ -1261,7 +1277,7 @@ void UTldmARScreen::RebuildCard()
 	if (bOpen)
 	{
 		AddH(Head, MakeText(Quiz.Question, 16.5f, TldmColors::White(), ETldmFont::TextBold), FMargin(0.f), true);
-		AddH(Head, MakeRound(TEXT("close"), ETldmGlassKind::Inset, [PC]() { PC->ClearHotspot(); }), FMargin(Dp(6.f), 0.f, 0.f, 0.f)); // moves on to the next part
+		AddH(Head, MakeRound(TEXT("close"), [PC]() { PC->ClearHotspot(); }), FMargin(Dp(6.f), 0.f, 0.f, 0.f)); // moves on to the next part
 	}
 	else if (Quiz.IsValid())
 	{
@@ -1299,7 +1315,7 @@ void UTldmARScreen::RebuildCard()
 				QuizAward = PC->AnswerQuiz(CardHotspot, i, bQuizCorrect).PointsAwarded;
 				RebuildCard();
 			});
-			Answer = MakeLiquid(MakeLiquidGlass(Button, Dp(13.f), FMargin(0.f), ETldmGlassKind::Inset, true), Button);
+			Answer = MakeLiquid(MakeLiquidGlass(Button, Dp(13.f), FMargin(0.f), ETldmGlassKind::Control, true), Button);
 		}
 		else
 		{
@@ -1686,7 +1702,7 @@ void UTldmARScreen::UpdateActions()
 		}
 		const bool bOn = Exhibit->IsActionActive(Entry.Action);
 		const FLinearColor Color = bOn ? TldmColors::Navy() : TldmColors::White();
-		Button->SetBackgroundColor(bOn ? TldmColors::White(0.92f) : TldmColors::Clear());
+		SetLit(Entry.Glass.Get(), Button, bOn);
 		Label->SetText(FText::FromString(Exhibit->GetActionLabel(Entry.Action, bOn)));
 		Label->SetColorAndOpacity(FSlateColor(Color));
 		if (UImage* Icon = Entry.Icon.Get())
