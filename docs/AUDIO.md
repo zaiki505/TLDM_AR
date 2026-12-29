@@ -31,7 +31,7 @@ The app loads `/Game/Audio/<Name>.<Name>`, so the folder and the name must match
 3. Drag the WAV files in. Unreal creates one Sound Wave asset per file.
 4. Rename each asset to the name in the table above (F2).
 5. Open `MUS_Ambient` and the three `ENG_` sounds, and tick **Looping** in the Details panel, then save. The cues must **not** loop.
-6. Optional: lower a cue that is too loud with **Volume** on the same panel. The music already plays at 35 % volume.
+6. Optional: lower a cue that is too loud with **Volume** on the same panel. Record or export new files with peaks near full scale, because the app does not make a sound louder than its file.
 7. Save all, then press Play. Answer a question or tap a hidden part to hear the cues.
 
 The app changes the pitch and volume of an engine loop with the throttle (`TickEngineSound` in `Source/TLDM_AR/AR/TldmExhibitActor.cpp`), so record or pick a loop at a steady cruise. Engines are softer in Explore and Discover, where the visitor reads.

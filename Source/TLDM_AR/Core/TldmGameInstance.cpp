@@ -102,7 +102,7 @@ namespace
 {
 	// By ETldmVolume: names in the settings file, and the loudest each slider goes.
 	const TCHAR* const VolumeKeys[] = { TEXT("VolumeMusic"), TEXT("VolumeVehicles"), TEXT("VolumeEffects") };
-	constexpr float VolumeMax[] = { 0.7f, 2.f, 1.3f }; // the cues are recorded louder, so 1.3 is their limit before they distort
+	constexpr float VolumeMax[] = { 0.8f, 1.f, 1.f }; // the files are already as loud as they can be (see louder in make_sounds.py): more than 1 would distort
 	static_assert(UE_ARRAY_COUNT(VolumeKeys) == static_cast<int32>(ETldmVolume::Count), "One key per volume group");
 	static_assert(UE_ARRAY_COUNT(VolumeMax) == static_cast<int32>(ETldmVolume::Count), "One maximum per volume group");
 }
@@ -291,7 +291,7 @@ void UTldmGameInstance::PreviewVolume(ETldmVolume Group)
 		if (Engine)
 		{
 			// As loud as the engine at full throttle, fading out by itself.
-			PreviewComponent = UGameplayStatics::SpawnSound2D(this, Engine, Gain * 0.45f);
+			PreviewComponent = UGameplayStatics::SpawnSound2D(this, Engine, Gain);
 			if (PreviewComponent)
 			{
 				PreviewComponent->FadeOut(2.f, 0.f);
