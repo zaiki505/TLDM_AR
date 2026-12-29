@@ -1274,6 +1274,7 @@ void UTldmARScreen::RebuildCard()
 	const FTldmExhibit* Exhibit = PC->GetSelectedExhibit();
 	const FTldmHotspot& Spot = Exhibit->Hotspots[CardHotspot];
 	CardBody->ClearChildren();
+	CardMorph.bNewWords = true;
 	UHorizontalBox* Head = MakeHBox();
 	AddV(CardBody, Head);
 
@@ -1516,7 +1517,7 @@ void UTldmARScreen::TickMorph(FMorph& Morph, float DeltaTime)
 		const FGeometry& Page = GetCachedGeometry();
 		const FGeometry& Words = Panel->GetCachedGeometry();
 		const FVector2D Size(Words.GetLocalSize());
-		if (Morph.Age > DeltaTime * 1.5f && Size.X > 1.0 && Size.Y > 1.0)
+		if (!Morph.bNewWords && Morph.Age > DeltaTime * 1.5f && Size.X > 1.0 && Size.Y > 1.0)
 		{
 			Morph.Rest = FVector2D(Page.AbsoluteToLocal(Words.LocalToAbsolute(Size * 0.5))) - FVector2D(Page.GetLocalSize()) * 0.5 - Morph.Shift;
 			Morph.RestHalf = Size * 0.5;
@@ -1533,7 +1534,8 @@ void UTldmARScreen::TickMorph(FMorph& Morph, float DeltaTime)
 		const float Filled = Morph.RestHalf.X > 0.0
 			? static_cast<float>(FMath::Min(Morph.HalfX.Value / Morph.RestHalf.X, Morph.HalfY.Value / Morph.RestHalf.Y)) : 0.f;
 		const float WordAlpha = Morph.Age > 0.10f ? FMath::Clamp((Filled - 0.90f) / 0.10f, 0.f, 1.f) : 0.f;
-		Panel->SetRenderOpacity(FMath::Max(Panel->GetRenderOpacity(), WordAlpha));
+		Panel->SetRenderOpacity(Morph.bNewWords ? 0.f : FMath::Max(Panel->GetRenderOpacity(), WordAlpha));
+		Morph.bNewWords = false;
 	}
 	else
 	{

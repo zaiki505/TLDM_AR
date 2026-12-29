@@ -98,6 +98,7 @@ private:
 		float Age = 0.f;                   // seconds since it started to open or close
 		bool bOpen = false;
 		bool bHeld = false;
+		bool bNewWords = false;            // the text was just rebuilt; it has its line breaks one frame later
 		bool bTookOver = false;            // it started as another panel, so it must not fade in
 	};
 
