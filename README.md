@@ -93,6 +93,6 @@ How to publish a release is in [docs/RELEASES.md](docs/RELEASES.md). How to push
 
 - Interface icons: [Material Icons](https://fonts.google.com/icons) by Google, Apache License 2.0. See `Content/UI/Icons/LICENSE.txt`.
 - Built with Unreal Engine. Unreal Engine is a trademark of Epic Games, Inc.
-- Exhibit facts come from public museum and aviation history sources. Check them against the museum labels before submission.
+- Exhibit facts come from public museum and aviation history sources.
 
 This is a student project for coursework. It is not an official product of the Royal Malaysian Navy, the Royal Malaysian Air Force, or the museum.
